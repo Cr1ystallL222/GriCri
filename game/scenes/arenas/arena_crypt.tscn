@@ -1,7 +1,7 @@
 [gd_scene load_steps=38 format=3]
 
 [ext_resource type="Script" path="res://scenes/arenas/arena_crypt.gd" id="Arena"]
-[ext_resource type="PackedScene" path="res://scenes/arenas/crypt_test_pawn.tscn" id="Pawn"]
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="Player"]
 [ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="HUD"]
 [ext_resource type="PackedScene" path="res://scenes/ui/wave_rewards.tscn" id="Rewards"]
 [ext_resource type="Script" path="res://scripts/resources/wave_data.gd" id="WaveType"]
@@ -108,7 +108,7 @@ size = Vector3(1.35, 0.012, 1.35)
 
 [node name="ArenaCrypt" type="Node3D"]
 script = ExtResource("Arena")
-player_scene = ExtResource("Pawn")
+player_scene = ExtResource("Player")
 waves = Array[ExtResource("WaveType")]([ExtResource("Wave1"), ExtResource("Wave2"), ExtResource("Wave3")])
 upgrades = Array[ExtResource("UpgradeType")]([ExtResource("Upgrade1"), ExtResource("Upgrade2"), ExtResource("Upgrade3"), ExtResource("Upgrade4")])
 curses = Array[ExtResource("CurseType")]([ExtResource("Curse1"), ExtResource("Curse2"), ExtResource("Curse3")])
@@ -391,5 +391,7 @@ position = Vector3(0, 0.04, 4.8)
 [node name="Actors" type="Node3D" parent="."]
 
 [node name="HUD" parent="." instance=ExtResource("HUD")]
+layer = 11
 
 [node name="WaveRewards" parent="." instance=ExtResource("Rewards")]
+layer = 12
