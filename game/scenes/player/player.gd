@@ -36,9 +36,12 @@ extends CharacterBody3D
 @onready var health_component: HealthComponent = $HealthComponent
 @onready var hurtbox: HurtboxComponent = $PlayerHurtbox
 @onready var gib_spawner: GibSpawner = $GibSpawner
+@onready var combat_audio: CombatAudio = $CombatAudio
 @onready var psx_rect: ColorRect = $PSXOverlay/ColorRect
 
 var current_stamina: float = 100.0
+var move_speed_multiplier: float = 1.0
+var stamina_regen_multiplier: float = 1.0
 var _stamina_delay_timer: float = 0.0
 
 var _dash_timer: float = 0.0
@@ -58,12 +61,16 @@ func _ready() -> void:
 
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
-	combat.setup(self, gib_spawner)
+	combat.setup(self, gib_spawner, combat_audio)
 	hurtbox.owner_actor = self
 	hurtbox.hit_received.connect(_on_hurtbox_hit_received)
 
 	health_component.health_changed.connect(_on_health_changed)
 	health_component.died.connect(_on_died)
+
+	EventBus.upgrade_selected.connect(_on_upgrade_selected)
+	EventBus.curse_applied.connect(_on_curse_applied)
+	_apply_existing_run_modifiers()
 
 	EventBus.player_health_changed.emit(health_component.current_hp, health_component.max_hp)
 	EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
@@ -77,10 +84,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
 
-	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
-		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+		if mb.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and mb.button_index == MOUSE_BUTTON_LEFT:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		if mb.pressed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				combat.cycle_weapon(-1)
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				combat.cycle_weapon(1)
 		return
 
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -107,6 +120,7 @@ func _physics_process(delta: float) -> void:
 			_dash_timer = dash_duration
 			_dash_cooldown_timer = dash_cooldown
 			add_camera_shake(0.12)
+			combat_audio.play(&"dash_whoosh", -5.0, 0.08)
 
 	if _dash_timer > 0.0:
 		velocity.x = _dash_direction.x * dash_speed
@@ -119,7 +133,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y = jump_velocity
 
 		var accel: float = acceleration if is_on_floor() else air_acceleration
-		var speed_mult: float = 0.65 if combat.is_blocking() else 1.0
+		var speed_mult: float = (0.65 if combat.is_blocking() else 1.0) * move_speed_multiplier
 		var target_vel: Vector3 = wish_dir * (walk_speed * speed_mult)
 		velocity.x = lerpf(velocity.x, target_vel.x, minf(1.0, accel * delta))
 		velocity.z = lerpf(velocity.z, target_vel.z, minf(1.0, accel * delta))
@@ -178,7 +192,7 @@ func _update_stamina(delta: float) -> void:
 		_stamina_delay_timer -= delta
 		return
 	if current_stamina < max_stamina:
-		current_stamina = minf(max_stamina, current_stamina + stamina_regen_rate * delta)
+		current_stamina = minf(max_stamina, current_stamina + stamina_regen_rate * stamina_regen_multiplier * delta)
 		EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
 
 
@@ -256,3 +270,46 @@ func _on_health_changed(current: float, max_hp: float) -> void:
 func _on_died(_last_damage: DamageData) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	EventBus.player_died.emit()
+
+
+func _apply_existing_run_modifiers() -> void:
+	for upg: Resource in GameManager.active_upgrades:
+		_on_upgrade_selected(upg)
+	for curse: Resource in GameManager.active_curses:
+		_on_curse_applied(curse)
+
+
+func _on_upgrade_selected(upgrade_data: Resource) -> void:
+	if upgrade_data is UpgradeData:
+		_apply_modifier_dict((upgrade_data as UpgradeData).stat_modifiers)
+
+
+func _on_curse_applied(curse_data: Resource) -> void:
+	if curse_data is CurseData:
+		var c: CurseData = curse_data as CurseData
+		_apply_modifier_dict(c.downside_modifiers)
+		_apply_modifier_dict(c.upside_modifiers)
+
+
+func _apply_modifier_dict(mods: Dictionary) -> void:
+	if mods.has("player_max_hp_multiplier"):
+		var mult: float = float(mods["player_max_hp_multiplier"])
+		health_component.max_hp = maxf(20.0, health_component.max_hp * mult)
+		health_component.current_hp = minf(health_component.current_hp, health_component.max_hp)
+		EventBus.player_health_changed.emit(health_component.current_hp, health_component.max_hp)
+	if mods.has("player_max_hp_bonus"):
+		var bonus: float = float(mods["player_max_hp_bonus"])
+		health_component.max_hp = maxf(20.0, health_component.max_hp + bonus)
+		if bonus > 0.0:
+			health_component.current_hp = minf(health_component.max_hp, health_component.current_hp + bonus)
+		else:
+			health_component.current_hp = minf(health_component.current_hp, health_component.max_hp)
+		EventBus.player_health_changed.emit(health_component.current_hp, health_component.max_hp)
+	if mods.has("player_stamina_multiplier"):
+		max_stamina = maxf(30.0, max_stamina * float(mods["player_stamina_multiplier"]))
+		current_stamina = minf(current_stamina, max_stamina)
+		EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
+	if mods.has("player_stamina_regen_multiplier"):
+		stamina_regen_multiplier *= float(mods["player_stamina_regen_multiplier"])
+	if mods.has("player_move_speed_multiplier"):
+		move_speed_multiplier *= float(mods["player_move_speed_multiplier"])

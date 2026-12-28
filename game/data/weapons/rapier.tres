@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/weapon_data.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://scenes/player/weapons/rapier_vm.tscn" id="2_vm"]
+
+[resource]
+script = ExtResource("1_script")
+id = &"rapier"
+display_name = "Готическая рапира"
+description = "Сверхбыстрые колющие выпады, минимальный расход стамины и самое широкое окно идеального парирования."
+viewmodel_scene = ExtResource("2_vm")
+light_damage = 16.0
+heavy_damage = 42.0
+execution_damage = 195.0
+knockback_force = 3.2
+dismember_chance = 0.22
+attack_speed = 1.55
+heavy_charge_time = 0.3
+reach = 2.65
+light_stamina_cost = 7.0
+heavy_stamina_cost = 18.0
+parry_window = 0.34
+parry_stun_duration = 2.2

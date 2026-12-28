@@ -1,0 +1,39 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/rapier_blade.obj" id="1_blade_mesh"]
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/rapier_guard.obj" id="2_guard_mesh"]
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/rapier_grip.obj" id="3_grip_mesh"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/dark_steel.png" id="4_steel_tex"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/aged_bronze.png" id="5_bronze_tex"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/leather_wrap.png" id="6_leather_tex"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_blade"]
+albedo_texture = ExtResource("4_steel_tex")
+metallic = 0.78
+roughness = 0.28
+texture_filter = 0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_guard"]
+albedo_texture = ExtResource("5_bronze_tex")
+metallic = 0.72
+roughness = 0.38
+texture_filter = 0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_grip"]
+albedo_texture = ExtResource("6_leather_tex")
+roughness = 0.9
+texture_filter = 0
+
+[node name="RapierVM" type="Node3D"]
+
+[node name="Blade" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_blade")
+mesh = ExtResource("1_blade_mesh")
+
+[node name="SweptHilt" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_guard")
+mesh = ExtResource("2_guard_mesh")
+
+[node name="Grip" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_grip")
+mesh = ExtResource("3_grip_mesh")

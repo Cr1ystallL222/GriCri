@@ -1,8 +1,8 @@
 class_name CombatController
 extends Node3D
 
-## Управляет оружием ближнего боя, лёгкой серией, заряженным тяжёлым ударом,
-## блоком, идеальным парированием и казнями оглушённых врагов.
+## Управляет 4 видами оружия ближнего боя, лёгкой серией, заряженным тяжёлым ударом,
+## блоком, идеальным парированием, казнями оглушённых врагов, модификаторами и SFX.
 
 enum CombatState {
 	IDLE,
@@ -25,10 +25,17 @@ enum CombatState {
 
 var player: PlayerController
 var gib_spawner: GibSpawner
+var combat_audio: CombatAudio
 
 var current_weapon_index: int = 0
 var current_weapon: WeaponData
 var state: CombatState = CombatState.IDLE
+
+# Модификаторы от апгрейдов и проклятий Кровавого алтаря
+var damage_multiplier: float = 1.0
+var attack_speed_multiplier: float = 1.0
+var parry_window_multiplier: float = 1.0
+var dismember_chance_bonus: float = 0.0
 
 var _viewmodel_instance: Node3D = null
 var _mount_rest_pos: Vector3 = Vector3.ZERO
@@ -49,21 +56,32 @@ func _ready() -> void:
 	_mount_rest_rot = weapon_mount.rotation
 	melee_hitbox.hit_landed.connect(_on_hitbox_hit_landed)
 
+	EventBus.upgrade_selected.connect(_on_upgrade_selected)
+	EventBus.curse_applied.connect(_on_curse_applied)
+
+	_apply_existing_run_modifiers()
+
 	if weapons.is_empty():
-		var sword: WeaponData = load("res://data/weapons/short_sword.tres") as WeaponData
-		var axe: WeaponData = load("res://data/weapons/greataxe.tres") as WeaponData
-		if sword != null:
-			weapons.append(sword)
-		if axe != null:
-			weapons.append(axe)
+		var default_paths: Array[String] = [
+			"res://data/weapons/short_sword.tres",
+			"res://data/weapons/greataxe.tres",
+			"res://data/weapons/rapier.tres",
+			"res://data/weapons/warhammer.tres",
+		]
+		for path: String in default_paths:
+			if ResourceLoader.exists(path):
+				var weapon_res: WeaponData = load(path) as WeaponData
+				if weapon_res != null:
+					weapons.append(weapon_res)
 
 	if not weapons.is_empty():
-		equip_weapon(0)
+		equip_weapon(0, false)
 
 
-func setup(owner_player: PlayerController, spawner: GibSpawner) -> void:
+func setup(owner_player: PlayerController, spawner: GibSpawner, audio: CombatAudio = null) -> void:
 	player = owner_player
 	gib_spawner = spawner
+	combat_audio = audio
 	melee_hitbox.owner_actor = owner_player
 
 
@@ -72,7 +90,7 @@ func add_look_sway(mouse_delta: Vector2) -> void:
 	_sway_offset.y = clampf(_sway_offset.y + mouse_delta.y * 0.0014, -0.04, 0.04)
 
 
-func equip_weapon(index: int) -> void:
+func equip_weapon(index: int, play_sfx: bool = true) -> void:
 	if index < 0 or index >= weapons.size():
 		return
 	if state == CombatState.SWINGING:
@@ -92,7 +110,16 @@ func equip_weapon(index: int) -> void:
 			weapon_mount.add_child(_viewmodel_instance)
 
 	_update_hitbox_reach()
+	if play_sfx and combat_audio != null:
+		combat_audio.play(&"weapon_draw", -6.0, 0.06)
 	EventBus.weapon_changed.emit(current_weapon)
+
+
+func cycle_weapon(direction: int) -> void:
+	if weapons.size() <= 1:
+		return
+	var next_idx: int = posmod(current_weapon_index + direction, weapons.size())
+	equip_weapon(next_idx)
 
 
 func _update_hitbox_reach() -> void:
@@ -152,7 +179,7 @@ func _handle_weapon_switch_input() -> void:
 func _process_idle_input() -> void:
 	if Input.is_action_just_pressed("block_parry"):
 		state = CombatState.BLOCKING
-		_parry_window_timer = current_weapon.parry_window
+		_parry_window_timer = current_weapon.parry_window * parry_window_multiplier
 		return
 
 	if Input.is_action_just_pressed("attack_primary"):
@@ -163,12 +190,13 @@ func _process_idle_input() -> void:
 func _process_charging(delta: float) -> void:
 	if Input.is_action_just_pressed("block_parry"):
 		state = CombatState.BLOCKING
-		_parry_window_timer = current_weapon.parry_window
+		_parry_window_timer = current_weapon.parry_window * parry_window_multiplier
 		return
 
 	_charge_timer += delta
 	if not Input.is_action_pressed("attack_primary"):
-		var is_heavy: bool = _charge_timer >= current_weapon.heavy_charge_time
+		var effective_charge: float = current_weapon.heavy_charge_time / maxf(0.4, attack_speed_multiplier)
+		var is_heavy: bool = _charge_timer >= effective_charge
 		_start_swing(is_heavy)
 
 
@@ -179,13 +207,14 @@ func _start_swing(is_heavy: bool) -> void:
 		return
 
 	_swing_is_heavy = is_heavy
-	var speed: float = maxf(0.25, current_weapon.attack_speed)
+	var speed: float = maxf(0.25, current_weapon.attack_speed * attack_speed_multiplier)
 	_swing_duration = (0.34 if is_heavy else 0.22) / speed
 	_state_timer = _swing_duration
 	state = CombatState.SWINGING
 
+	var base_dmg: float = current_weapon.heavy_damage if is_heavy else current_weapon.light_damage
 	var dmg: DamageData = DamageData.new()
-	dmg.amount = current_weapon.heavy_damage if is_heavy else current_weapon.light_damage
+	dmg.amount = base_dmg * damage_multiplier
 	dmg.knockback_force = current_weapon.knockback_force * (1.55 if is_heavy else 1.0)
 	dmg.is_heavy = is_heavy
 	dmg.is_execution = false
@@ -194,6 +223,9 @@ func _start_swing(is_heavy: bool) -> void:
 	melee_hitbox.damage_data = dmg
 	melee_hitbox.set_active(true)
 
+	if combat_audio != null:
+		combat_audio.play(&"swing_heavy" if is_heavy else &"swing_light", -5.0, 0.1)
+
 	player.add_camera_shake(0.14 if is_heavy else 0.05)
 
 
@@ -201,7 +233,7 @@ func _process_swinging(delta: float) -> void:
 	_state_timer -= delta
 	if _state_timer <= 0.0:
 		melee_hitbox.set_active(false)
-		var speed: float = maxf(0.25, current_weapon.attack_speed)
+		var speed: float = maxf(0.25, current_weapon.attack_speed * attack_speed_multiplier)
 		_state_timer = (0.28 if _swing_is_heavy else 0.14) / speed
 		state = CombatState.RECOVERING
 		_combo_step = (_combo_step + 1) % 3
@@ -226,6 +258,9 @@ func try_parry_incoming(damage_data: DamageData) -> bool:
 	player.add_camera_shake(0.32)
 	player.trigger_screen_flash(Color(1.0, 0.86, 0.42), 0.35)
 
+	if combat_audio != null:
+		combat_audio.play(&"parry_clang", -2.0, 0.05)
+
 	var attacker: Node = damage_data.source
 	if attacker != null and attacker.has_method("on_parried"):
 		attacker.call("on_parried", current_weapon.parry_stun_duration)
@@ -246,7 +281,7 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 
 	if is_stunned_target and not damage_data.is_execution:
 		var exec_dmg: DamageData = DamageData.new()
-		exec_dmg.amount = current_weapon.execution_damage
+		exec_dmg.amount = current_weapon.execution_damage * damage_multiplier
 		exec_dmg.knockback_force = current_weapon.knockback_force * 2.0
 		exec_dmg.is_heavy = true
 		exec_dmg.is_execution = true
@@ -261,6 +296,8 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 		player.trigger_hitstop(0.095)
 		player.add_camera_shake(0.5)
 		player.trigger_screen_flash(Color(0.85, 0.08, 0.08), 0.32)
+		if combat_audio != null:
+			combat_audio.play(&"execution_crunch", -1.5, 0.06)
 		EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, damage_data.hit_point)
 		return
 
@@ -269,11 +306,14 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 	player.trigger_hitstop(hitstop_time)
 	player.add_camera_shake(0.32 if damage_data.is_heavy else 0.16)
 
+	if combat_audio != null:
+		combat_audio.play(&"hit_heavy" if damage_data.is_heavy else &"hit_flesh", -3.0, 0.1)
+
 	if gib_spawner != null:
 		gib_spawner.spawn_hit_sparks(damage_data.hit_point, damage_data.hit_normal)
 
 	if hurtbox.dismemberable and damage_data.can_dismember:
-		var chance: float = current_weapon.dismember_chance * (1.6 if damage_data.is_heavy else 1.0)
+		var chance: float = (current_weapon.dismember_chance + dismember_chance_bonus) * (1.6 if damage_data.is_heavy else 1.0)
 		if randf() <= clampf(chance, 0.0, 1.0):
 			EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, damage_data.hit_point)
 
@@ -289,6 +329,36 @@ func _is_target_stunned(target: Node) -> bool:
 	return false
 
 
+func _apply_existing_run_modifiers() -> void:
+	for upg: Resource in GameManager.active_upgrades:
+		_on_upgrade_selected(upg)
+	for curse: Resource in GameManager.active_curses:
+		_on_curse_applied(curse)
+
+
+func _on_upgrade_selected(upgrade_data: Resource) -> void:
+	if upgrade_data is UpgradeData:
+		_apply_modifier_dict((upgrade_data as UpgradeData).stat_modifiers)
+
+
+func _on_curse_applied(curse_data: Resource) -> void:
+	if curse_data is CurseData:
+		var c: CurseData = curse_data as CurseData
+		_apply_modifier_dict(c.downside_modifiers)
+		_apply_modifier_dict(c.upside_modifiers)
+
+
+func _apply_modifier_dict(mods: Dictionary) -> void:
+	if mods.has("player_damage_multiplier"):
+		damage_multiplier *= float(mods["player_damage_multiplier"])
+	if mods.has("player_attack_speed_multiplier"):
+		attack_speed_multiplier *= float(mods["player_attack_speed_multiplier"])
+	if mods.has("player_parry_window_multiplier"):
+		parry_window_multiplier *= float(mods["player_parry_window_multiplier"])
+	if mods.has("player_dismember_chance_bonus"):
+		dismember_chance_bonus += float(mods["player_dismember_chance_bonus"])
+
+
 func _update_viewmodel_pose(delta: float) -> void:
 	_sway_offset = _sway_offset.lerp(Vector2.ZERO, minf(1.0, delta * 10.0))
 
@@ -298,33 +368,41 @@ func _update_viewmodel_pose(delta: float) -> void:
 
 	match state:
 		CombatState.CHARGING:
-			# Замах вверх и назад для рубящего удара лезвием сверху вниз
-			var t: float = clampf(_charge_timer / maxf(0.05, current_weapon.heavy_charge_time), 0.0, 1.0)
-			target_pos += Vector3(0.08 * t, 0.24 * t, 0.12 * t)
-			target_rot += Vector3(0.65 * t, -0.15 * t, -0.22 * t)
+			var effective_charge: float = current_weapon.heavy_charge_time / maxf(0.4, attack_speed_multiplier)
+			var t: float = clampf(_charge_timer / maxf(0.05, effective_charge), 0.0, 1.0)
+			if current_weapon.id == &"rapier":
+				# Отвод рапиры назад для пронзающего выпада
+				target_pos += Vector3(0.04 * t, 0.02 * t, 0.24 * t)
+				target_rot = Vector3(-1.35 * t - 0.2, 0.05, 0.0)
+			else:
+				target_pos += Vector3(0.08 * t, 0.24 * t, 0.12 * t)
+				target_rot += Vector3(0.65 * t, -0.15 * t, -0.22 * t)
 		CombatState.SWINGING:
 			var progress: float = 1.0 - clampf(_state_timer / maxf(0.01, _swing_duration), 0.0, 1.0)
-			if _swing_is_heavy:
+			var arc: float = sin(progress * PI)
+			if current_weapon.id == &"rapier":
+				# Быстрый колющий выпад остриём вперёд (-Z)
+				var thrust_dist: float = 0.58 if _swing_is_heavy else 0.42
+				target_pos += Vector3(-0.18 * arc, 0.04 * arc, -thrust_dist * arc)
+				target_rot = Vector3(-1.48, 0.0, 0.12 * (1.0 - arc))
+			elif _swing_is_heavy:
 				# Мощный рубящий удар лезвием сверху вниз (-X опускает остриё вперёд и вниз)
 				var cleave: float = lerpf(0.55, -1.65, clampf(progress * 1.25, 0.0, 1.0))
-				target_pos += Vector3(-0.24 * progress, lerpf(0.2, -0.22, progress), -0.34 * sin(progress * PI))
+				target_pos += Vector3(-0.24 * progress, lerpf(0.2, -0.22, progress), -0.34 * arc)
 				target_rot = Vector3(cleave, 0.0, 0.18 * (1.0 - progress))
 			else:
 				# Диагональный рубящий взмах лезвием вперёд через центр экрана
 				var dir: float = 1.0 if (_combo_step % 2 == 0) else -1.0
 				var sweep: float = lerpf(-0.9, 1.0, clampf(progress * 1.2, 0.0, 1.0))
-				var arc: float = sin(progress * PI)
 				target_pos += Vector3(-0.38 * dir * sweep * 0.5, -0.06 * arc, -0.26 * arc)
-				# -X наклоняет лезвие вперёд к врагу, Z поворачивает плоскость клинка в сторону удара
 				target_rot = Vector3(-1.05 * arc - 0.35, 0.35 * dir * sweep, 1.05 * dir * sweep)
 		CombatState.BLOCKING:
-			# Гарда перед собой — клинок поперёк экрана
 			target_pos = Vector3(-0.08, -0.14, -0.44)
 			target_rot = Vector3(-0.2, 0.35, 1.15)
 		CombatState.RECOVERING:
 			target_pos += Vector3(0.0, -0.06, 0.05)
 			target_rot += Vector3(-0.18, 0.0, 0.0)
 
-	var lerp_speed: float = 26.0 if state == CombatState.SWINGING else 14.0
+	var lerp_speed: float = 28.0 if state == CombatState.SWINGING else 14.0
 	weapon_mount.position = weapon_mount.position.lerp(target_pos, minf(1.0, delta * lerp_speed))
 	weapon_mount.rotation = weapon_mount.rotation.lerp(target_rot, minf(1.0, delta * lerp_speed))

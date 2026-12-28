@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scenes/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://scenes/core/health_component.gd" id="2_health"]
@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scenes/core/hitbox_component.gd" id="5_hitbox"]
 [ext_resource type="Script" path="res://scenes/player/gib_spawner.gd" id="6_gibs"]
 [ext_resource type="PackedScene" path="res://scenes/player/psx_overlay.tscn" id="7_psx"]
+[ext_resource type="Script" path="res://scenes/player/combat_audio.gd" id="8_audio"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.4
@@ -64,5 +65,8 @@ shape = SubResource("BoxShape3D_melee")
 
 [node name="GibSpawner" type="Node" parent="."]
 script = ExtResource("6_gibs")
+
+[node name="CombatAudio" type="Node" parent="."]
+script = ExtResource("8_audio")
 
 [node name="PSXOverlay" parent="." instance=ExtResource("7_psx")]

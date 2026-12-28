@@ -78,7 +78,7 @@
 ### 4.4. Data-driven ресурсы (`scripts/resources/`)
 - `WeaponData` — имя, модель, урон (light/heavy), скорость, дальность, затраты стамины, окно парирования, шанс расчленёнки.
 - `EnemyData` — имя, HP, скорость, урон, окно атаки (когда можно парировать), награда в душах.
-- `UpgradeData` / `CurseData` — id, название, описание, модификаторы статов (словарь или типизированные поля).
+- `UpgradeData` / `CurseData` — id, название, описание, модификаторы статов (словарь). Поддерживаемые ключи игрока (слушаются в `PlayerController` и `CombatController`): `player_damage_multiplier`, `player_attack_speed_multiplier`, `player_parry_window_multiplier`, `player_dismember_chance_bonus`, `player_max_hp_multiplier`, `player_max_hp_bonus`, `player_stamina_multiplier`, `player_stamina_regen_multiplier`, `player_move_speed_multiplier`.
 - `SaveData` — сохранённые души, купленные мета-улучшения, разблокированное оружие (JSON в `user://save.json`).
 
 ### 4.5. Слои коллизий 3D (`project.godot`)

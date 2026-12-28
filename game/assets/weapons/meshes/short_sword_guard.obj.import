@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://dg8rr1u8gvtp6"
+path="res://.godot/imported/short_sword_guard.obj-773c1511cbb6ee4c8959f28bb4dad66c.mesh"
+
+[deps]
+
+files=["res://.godot/imported/short_sword_guard.obj-773c1511cbb6ee4c8959f28bb4dad66c.mesh"]
+
+source_file="res://assets/weapons/meshes/short_sword_guard.obj"
+dest_files=["res://.godot/imported/short_sword_guard.obj-773c1511cbb6ee4c8959f28bb4dad66c.mesh", "res://.godot/imported/short_sword_guard.obj-773c1511cbb6ee4c8959f28bb4dad66c.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false
