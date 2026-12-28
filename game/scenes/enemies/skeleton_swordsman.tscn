@@ -7,8 +7,8 @@
 [node name="SkeletonSwordsman" instance=ExtResource("1")]
 default_data_path = "res://data/enemies/skeleton_swordsman.tres"
 
-[node name="LeftPauldron" parent="Limbs/ArmLeft" instance=ExtResource("2")]
+[node name="LeftPauldron" parent="Limbs/ArmLeft/Pose" instance=ExtResource("2")]
 
-[node name="RightPauldron" parent="Limbs/ArmRight" instance=ExtResource("2")]
+[node name="RightPauldron" parent="Limbs/ArmRight/Pose" instance=ExtResource("2")]
 
-[node name="Sword" parent="Limbs/ArmRight" instance=ExtResource("3")]
+[node name="Sword" parent="Limbs/ArmRight/Pose" instance=ExtResource("3")]

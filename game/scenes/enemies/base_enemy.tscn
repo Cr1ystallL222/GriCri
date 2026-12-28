@@ -1,4 +1,4 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://scenes/enemies/base_enemy.gd" id="1"]
 [ext_resource type="Script" path="res://scenes/core/health_component.gd" id="2"]
@@ -9,6 +9,8 @@
 [ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/skull.glb" id="5"]
 [ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/arm.glb" id="6"]
 [ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/leg.glb" id="7"]
+
+[ext_resource type="Script" path="res://scenes/enemies/skeleton_attack_pose.gd" id="AttackPose"]
 
 [sub_resource type="CapsuleShape3D" id="BodyShape"]
 radius = 0.34
@@ -56,6 +58,7 @@ height = 1.65
 script = ExtResource("2")
 
 [node name="Limbs" type="Node3D" parent="."]
+script = ExtResource("AttackPose")
 
 [node name="Torso" type="Area3D" parent="Limbs"]
 position = Vector3(0, 1.05, 0)
@@ -70,7 +73,9 @@ dismemberable = true
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Limbs/Torso"]
 shape = SubResource("TorsoShape")
 
-[node name="Model" parent="Limbs/Torso" instance=ExtResource("4")]
+[node name="Pose" type="Node3D" parent="Limbs/Torso"]
+
+[node name="Model" parent="Limbs/Torso/Pose" instance=ExtResource("4")]
 
 [node name="Head" type="Area3D" parent="Limbs"]
 position = Vector3(0, 1.55, 0)
@@ -100,7 +105,9 @@ dismemberable = true
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Limbs/ArmLeft"]
 shape = SubResource("ArmLeftShape")
 
-[node name="Model" parent="Limbs/ArmLeft" instance=ExtResource("6")]
+[node name="Pose" type="Node3D" parent="Limbs/ArmLeft"]
+
+[node name="Model" parent="Limbs/ArmLeft/Pose" instance=ExtResource("6")]
 
 [node name="ArmRight" type="Area3D" parent="Limbs"]
 position = Vector3(0.44, 1.02, 0)
@@ -115,7 +122,9 @@ dismemberable = true
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Limbs/ArmRight"]
 shape = SubResource("ArmRightShape")
 
-[node name="Model" parent="Limbs/ArmRight" instance=ExtResource("6")]
+[node name="Pose" type="Node3D" parent="Limbs/ArmRight"]
+
+[node name="Model" parent="Limbs/ArmRight/Pose" instance=ExtResource("6")]
 
 [node name="LegLeft" parent="." instance=ExtResource("7")]
 position = Vector3(-0.15, 0.35, 0)

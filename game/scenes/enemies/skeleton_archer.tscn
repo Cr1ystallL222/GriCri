@@ -4,7 +4,7 @@
 [ext_resource type="PackedScene" path="res://scenes/enemies/enemy_projectile.tscn" id="2"]
 [ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/archer_cowl.glb" id="3"]
 [ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/archer_quiver.glb" id="4"]
-[ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/archer_bow.glb" id="5"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/archer_bow.tscn" id="5"]
 
 [node name="SkeletonArcher" instance=ExtResource("1")]
 default_data_path = "res://data/enemies/skeleton_archer.tres"
@@ -13,9 +13,9 @@ projectile_scene = ExtResource("2")
 [node name="Cowl" parent="Limbs/Head" instance=ExtResource("3")]
 position = Vector3(0, 0.02, 0.13)
 
-[node name="Quiver" parent="Limbs/Torso" instance=ExtResource("4")]
+[node name="Quiver" parent="Limbs/Torso/Pose" instance=ExtResource("4")]
 
-[node name="Bow" parent="Limbs/ArmLeft" instance=ExtResource("5")]
+[node name="Bow" parent="Limbs/ArmLeft/Pose" instance=ExtResource("5")]
 
 [node name="WindupMarker" parent="." index="6"]
 position = Vector3(0, 2.15, 0)

@@ -4,6 +4,9 @@ extends CharacterBody3D
 enum State { IDLE, CHASE, WINDUP, ATTACK, STUNNED, DEAD }
 
 const WORLD_MASK: int = 1
+const ATTACK_DURATION: float = 0.4
+const SWORD_CONTACT_TIME: float = 0.10
+const SWORD_ACTIVE_TIME: float = 0.17
 
 @export_file("*.tres") var default_data_path: String
 @export var projectile_scene: PackedScene
@@ -18,12 +21,12 @@ var state: State = State.IDLE
 
 var _elapsed: float = 0.0
 var _stun_duration: float = 0.0
-var _attack_duration: float = 0.4
+var _attack_committed: bool = false
 
 @onready var _health: HealthComponent = $Health
 @onready var _agent: NavigationAgent3D = $NavigationAgent3D
 @onready var _hitbox: HitboxComponent = $Hitbox
-@onready var _limbs: Node3D = $Limbs
+@onready var _limbs: SkeletonAttackPose = $Limbs
 @onready var _windup_marker: MeshInstance3D = $WindupMarker
 
 
@@ -75,13 +78,17 @@ func _physics_process(delta: float) -> void:
 				if _elapsed >= data.windup_time:
 					_change_state(State.ATTACK)
 		State.ATTACK:
-			if projectile_scene == null and _elapsed >= 0.17 and _hitbox.monitoring:
-				_hitbox.set_active(false)
-			if _elapsed >= _attack_duration:
+			if projectile_scene == null:
+				if not _attack_committed and _elapsed >= SWORD_CONTACT_TIME:
+					_commit_attack()
+				if _elapsed >= SWORD_CONTACT_TIME + SWORD_ACTIVE_TIME and _hitbox.monitoring:
+					_hitbox.set_active(false)
+			if _elapsed >= ATTACK_DURATION:
 				_change_state(State.CHASE)
 		State.STUNNED:
 			if _elapsed >= _stun_duration:
 				_change_state(State.CHASE)
+	_update_attack_pose()
 	move_and_slide()
 
 
@@ -143,14 +150,32 @@ func _face(direction: Vector3) -> void:
 func _change_state(next_state: State) -> void:
 	state = next_state
 	_elapsed = 0.0
-	_windup_marker.hide()
+	_attack_committed = false
+	_windup_marker.visible = state == State.ATTACK and projectile_scene == null
 
 	# Damage and parry callbacks can run while physics queries are being flushed.
 	_hitbox.set_deferred(&"monitoring", false)
-	if state != State.ATTACK:
-		return
+	_update_attack_pose()
+	if state == State.ATTACK and projectile_scene != null:
+		_commit_attack()
+
+
+func _update_attack_pose() -> void:
+	match state:
+		State.WINDUP:
+			_limbs.wind_up(clampf(_elapsed / maxf(data.windup_time, 0.001), 0.0, 1.0))
+		State.ATTACK:
+			_limbs.swing(clampf(_elapsed / ATTACK_DURATION, 0.0, 1.0), SWORD_CONTACT_TIME / ATTACK_DURATION)
+		_:
+			_limbs.reset_pose()
+
+
+func _commit_attack() -> void:
+	_attack_committed = true
+	_windup_marker.hide()
 	if projectile_scene == null:
-		_hitbox.call_deferred(&"set_active", true)
+		if is_instance_valid(target):
+			_hitbox.set_active(true)
 	else:
 		_shoot()
 
@@ -158,10 +183,13 @@ func _change_state(next_state: State) -> void:
 func _shoot() -> void:
 	if not is_instance_valid(target):
 		return
-	var launch: Vector3 = global_position + Vector3.UP * 1.15
+	var bow: ArcherBow = _limbs.bow
+	var launch: Vector3 = bow.muzzle.global_position if bow != null else global_position + Vector3.UP * 1.15
 	var aim: Vector3 = (target.global_position + Vector3.UP - launch).normalized()
+	if bow == null:
+		launch += aim * 0.6
 	var projectile: EnemyProjectile = projectile_scene.instantiate() as EnemyProjectile
-	projectile.position = get_parent_node_3d().to_local(launch + aim * 0.6)
+	projectile.position = get_parent_node_3d().to_local(launch)
 	projectile.direction = aim
 	projectile.owner_actor = self
 	projectile.damage_data = _hitbox.damage_data
