@@ -1,0 +1,174 @@
+[gd_scene load_steps=18 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="1_player"]
+[ext_resource type="Script" path="res://scenes/player/training_dummy.gd" id="2_dummy"]
+[ext_resource type="Script" path="res://scenes/core/health_component.gd" id="3_health"]
+[ext_resource type="Script" path="res://scenes/core/hurtbox_component.gd" id="4_hurtbox"]
+[ext_resource type="Script" path="res://scenes/core/hitbox_component.gd" id="5_hitbox"]
+
+[sub_resource type="Environment" id="Environment_crypt"]
+background_mode = 1
+background_color = Color(0.04, 0.03, 0.05, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.18, 0.15, 0.22, 1)
+ambient_light_energy = 0.65
+fog_enabled = true
+fog_light_color = Color(0.05, 0.04, 0.07, 1)
+fog_density = 0.05
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_stone"]
+albedo_color = Color(0.2, 0.19, 0.23, 1)
+roughness = 0.92
+
+[sub_resource type="BoxMesh" id="BoxMesh_floor"]
+size = Vector3(24, 1, 24)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_floor"]
+size = Vector3(24, 1, 24)
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_dummy"]
+radius = 0.42
+height = 1.8
+
+[sub_resource type="BoxMesh" id="BoxMesh_torso"]
+size = Vector3(0.55, 0.85, 0.32)
+
+[sub_resource type="BoxMesh" id="BoxMesh_head"]
+size = Vector3(0.32, 0.34, 0.32)
+
+[sub_resource type="BoxMesh" id="BoxMesh_arm"]
+size = Vector3(0.18, 0.65, 0.18)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_torso"]
+size = Vector3(0.65, 0.95, 0.45)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_head"]
+size = Vector3(0.42, 0.42, 0.42)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_arm"]
+size = Vector3(0.28, 0.72, 0.28)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_dummy_atk"]
+size = Vector3(1.6, 1.4, 2.2)
+
+[node name="PlayerTestRange" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_crypt")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 10, 0)
+light_color = Color(0.75, 0.78, 0.95, 1)
+light_energy = 0.45
+shadow_enabled = true
+
+[node name="Torch1" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 3, -4)
+light_color = Color(1, 0.5, 0.2, 1)
+light_energy = 3.0
+omni_range = 14.0
+
+[node name="Torch2" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 3, -4)
+light_color = Color(1, 0.5, 0.2, 1)
+light_energy = 3.0
+omni_range = 14.0
+
+[node name="Floor" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+collision_layer = 1
+collision_mask = 0
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor"]
+material_override = SubResource("StandardMaterial3D_stone")
+mesh = SubResource("BoxMesh_floor")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("BoxShape3D_floor")
+
+[node name="Player" parent="." instance=ExtResource("1_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 4)
+
+[node name="TrainingDummy" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1.5)
+collision_layer = 4
+collision_mask = 0
+script = ExtResource("2_dummy")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TrainingDummy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_dummy")
+
+[node name="HealthComponent" type="Node" parent="TrainingDummy"]
+script = ExtResource("3_health")
+max_hp = 120.0
+
+[node name="TorsoMesh" type="MeshInstance3D" parent="TrainingDummy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, 0)
+mesh = SubResource("BoxMesh_torso")
+
+[node name="HeadMesh" type="MeshInstance3D" parent="TrainingDummy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, 0)
+mesh = SubResource("BoxMesh_head")
+
+[node name="ArmLMesh" type="MeshInstance3D" parent="TrainingDummy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.42, 1.05, 0)
+mesh = SubResource("BoxMesh_arm")
+
+[node name="ArmRMesh" type="MeshInstance3D" parent="TrainingDummy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.42, 1.05, 0)
+mesh = SubResource("BoxMesh_arm")
+
+[node name="TorsoHurtbox" type="Area3D" parent="TrainingDummy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, 0)
+collision_layer = 64
+collision_mask = 8
+script = ExtResource("4_hurtbox")
+limb_zone = &"torso"
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TrainingDummy/TorsoHurtbox"]
+shape = SubResource("BoxShape3D_torso")
+
+[node name="HeadHurtbox" type="Area3D" parent="TrainingDummy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, 0)
+collision_layer = 64
+collision_mask = 8
+script = ExtResource("4_hurtbox")
+limb_zone = &"head"
+damage_multiplier = 1.5
+dismemberable = true
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TrainingDummy/HeadHurtbox"]
+shape = SubResource("BoxShape3D_head")
+
+[node name="ArmLHurtbox" type="Area3D" parent="TrainingDummy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.42, 1.05, 0)
+collision_layer = 64
+collision_mask = 8
+script = ExtResource("4_hurtbox")
+limb_zone = &"arm_l"
+dismemberable = true
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TrainingDummy/ArmLHurtbox"]
+shape = SubResource("BoxShape3D_arm")
+
+[node name="ArmRHurtbox" type="Area3D" parent="TrainingDummy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.42, 1.05, 0)
+collision_layer = 64
+collision_mask = 8
+script = ExtResource("4_hurtbox")
+limb_zone = &"arm_r"
+dismemberable = true
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TrainingDummy/ArmRHurtbox"]
+shape = SubResource("BoxShape3D_arm")
+
+[node name="AttackHitbox" type="Area3D" parent="TrainingDummy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, 1.2)
+collision_layer = 32
+collision_mask = 16
+monitoring = false
+script = ExtResource("5_hitbox")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TrainingDummy/AttackHitbox"]
+shape = SubResource("BoxShape3D_dummy_atk")

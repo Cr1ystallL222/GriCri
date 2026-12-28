@@ -1,0 +1,24 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://shaders/psx_post_process.gdshader" id="1_psx"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_psx"]
+shader = ExtResource("1_psx")
+shader_parameter/pixel_size = 3.0
+shader_parameter/color_levels = 24.0
+shader_parameter/dither_strength = 0.65
+shader_parameter/vignette_strength = 0.35
+shader_parameter/flash_intensity = 0.0
+shader_parameter/flash_color = Color(1, 0.85, 0.45, 1)
+
+[node name="PSXOverlay" type="CanvasLayer"]
+layer = 10
+
+[node name="ColorRect" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_psx")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2

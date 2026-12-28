@@ -1,0 +1,258 @@
+class_name PlayerController
+extends CharacterBody3D
+
+## Контроллер игрока от первого лица (движение, прыжок, dash, стамина,
+## покачивание/тряска камеры, хитстоп, приём урона с проверкой парирования и блока).
+
+@export_group("Movement")
+@export var walk_speed: float = 6.2
+@export var acceleration: float = 14.0
+@export var air_acceleration: float = 4.5
+@export var jump_velocity: float = 5.4
+@export var gravity: float = 15.0
+
+@export_group("Dash")
+@export var dash_speed: float = 16.5
+@export var dash_duration: float = 0.16
+@export var dash_cooldown: float = 0.55
+@export var dash_stamina_cost: float = 22.0
+
+@export_group("Stamina")
+@export var max_stamina: float = 100.0
+@export var stamina_regen_rate: float = 26.0
+@export var stamina_regen_delay: float = 0.65
+
+@export_group("Camera")
+@export var mouse_sensitivity: float = 0.0024
+@export var base_fov: float = 82.0
+@export var dash_fov_boost: float = 10.0
+@export var headbob_frequency: float = 10.5
+@export var headbob_amplitude: float = 0.055
+@export var strafe_tilt_degrees: float = 2.6
+
+@onready var head: Node3D = $Head
+@onready var camera: Camera3D = $Head/Camera3D
+@onready var combat: CombatController = $Head/Camera3D/CombatController
+@onready var health_component: HealthComponent = $HealthComponent
+@onready var hurtbox: HurtboxComponent = $PlayerHurtbox
+@onready var gib_spawner: GibSpawner = $GibSpawner
+@onready var psx_rect: ColorRect = $PSXOverlay/ColorRect
+
+var current_stamina: float = 100.0
+var _stamina_delay_timer: float = 0.0
+
+var _dash_timer: float = 0.0
+var _dash_cooldown_timer: float = 0.0
+var _dash_direction: Vector3 = Vector3.ZERO
+
+var _head_rest_y: float = 1.58
+var _headbob_time: float = 0.0
+var _camera_trauma: float = 0.0
+var _flash_intensity: float = 0.0
+var _hitstop_active: bool = false
+
+
+func _ready() -> void:
+	_head_rest_y = head.position.y
+	current_stamina = max_stamina
+
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+	combat.setup(self, gib_spawner)
+	hurtbox.owner_actor = self
+	hurtbox.hit_received.connect(_on_hurtbox_hit_received)
+
+	health_component.health_changed.connect(_on_health_changed)
+	health_component.died.connect(_on_died)
+
+	EventBus.player_health_changed.emit(health_component.current_hp, health_component.max_hp)
+	EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		else:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+
+	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var motion: InputEventMouseMotion = event as InputEventMouseMotion
+		rotate_y(-motion.relative.x * mouse_sensitivity)
+		head.rotate_x(-motion.relative.y * mouse_sensitivity)
+		head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
+		combat.add_look_sway(motion.relative)
+
+
+func _physics_process(delta: float) -> void:
+	if health_component.is_dead:
+		return
+
+	_update_stamina(delta)
+	_update_dash_timers(delta)
+
+	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var wish_dir: Vector3 = (transform.basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
+
+	if Input.is_action_just_pressed("dash") and _dash_cooldown_timer <= 0.0 and _dash_timer <= 0.0:
+		if consume_stamina(dash_stamina_cost):
+			_dash_direction = wish_dir if wish_dir.length_squared() > 0.01 else -transform.basis.z
+			_dash_timer = dash_duration
+			_dash_cooldown_timer = dash_cooldown
+			add_camera_shake(0.12)
+
+	if _dash_timer > 0.0:
+		velocity.x = _dash_direction.x * dash_speed
+		velocity.z = _dash_direction.z * dash_speed
+		velocity.y = 0.0
+	else:
+		if not is_on_floor():
+			velocity.y -= gravity * delta
+		elif Input.is_action_just_pressed("jump"):
+			velocity.y = jump_velocity
+
+		var accel: float = acceleration if is_on_floor() else air_acceleration
+		var speed_mult: float = 0.65 if combat.is_blocking() else 1.0
+		var target_vel: Vector3 = wish_dir * (walk_speed * speed_mult)
+		velocity.x = lerpf(velocity.x, target_vel.x, minf(1.0, accel * delta))
+		velocity.z = lerpf(velocity.z, target_vel.z, minf(1.0, accel * delta))
+
+	move_and_slide()
+	_update_camera_juice(delta, input_vec)
+
+
+func consume_stamina(amount: float) -> bool:
+	if amount <= 0.0:
+		return true
+	if current_stamina < amount:
+		return false
+	current_stamina = maxf(0.0, current_stamina - amount)
+	_stamina_delay_timer = stamina_regen_delay
+	EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
+	return true
+
+
+func restore_stamina(amount: float) -> void:
+	if amount <= 0.0:
+		return
+	current_stamina = minf(max_stamina, current_stamina + amount)
+	EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
+
+
+func heal_from_execution(hp_amount: float, stamina_amount: float) -> void:
+	health_component.heal(hp_amount)
+	restore_stamina(stamina_amount)
+
+
+func add_camera_shake(amount: float) -> void:
+	_camera_trauma = minf(1.0, _camera_trauma + amount)
+
+
+func trigger_screen_flash(color: Color, intensity: float) -> void:
+	_flash_intensity = maxf(_flash_intensity, intensity)
+	var mat: ShaderMaterial = psx_rect.material as ShaderMaterial
+	if mat != null:
+		mat.set_shader_parameter("flash_color", color)
+		mat.set_shader_parameter("flash_intensity", _flash_intensity)
+
+
+func trigger_hitstop(duration: float) -> void:
+	if _hitstop_active or duration <= 0.0:
+		return
+	_hitstop_active = true
+	Engine.time_scale = 0.05
+	await get_tree().create_timer(duration, true, false, true).timeout
+	Engine.time_scale = 1.0
+	_hitstop_active = false
+
+
+func _update_stamina(delta: float) -> void:
+	if _stamina_delay_timer > 0.0:
+		_stamina_delay_timer -= delta
+		return
+	if current_stamina < max_stamina:
+		current_stamina = minf(max_stamina, current_stamina + stamina_regen_rate * delta)
+		EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
+
+
+func _update_dash_timers(delta: float) -> void:
+	if _dash_timer > 0.0:
+		_dash_timer = maxf(0.0, _dash_timer - delta)
+	if _dash_cooldown_timer > 0.0:
+		_dash_cooldown_timer = maxf(0.0, _dash_cooldown_timer - delta)
+
+
+func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
+	# Headbob
+	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and horiz_speed > 0.5 and _dash_timer <= 0.0:
+		_headbob_time += delta * horiz_speed * 1.65
+		var bob_y: float = sin(_headbob_time) * headbob_amplitude
+		head.position.y = lerpf(head.position.y, _head_rest_y + bob_y, minf(1.0, delta * 12.0))
+	else:
+		head.position.y = lerpf(head.position.y, _head_rest_y, minf(1.0, delta * 10.0))
+
+	# Strafe roll tilt + camera trauma shake
+	var target_roll: float = deg_to_rad(-input_vec.x * strafe_tilt_degrees)
+	var shake_offset: Vector3 = Vector3.ZERO
+	var shake_roll: float = 0.0
+	if _camera_trauma > 0.0:
+		var shake: float = _camera_trauma * _camera_trauma
+		shake_offset = Vector3(
+			randf_range(-0.08, 0.08) * shake,
+			randf_range(-0.08, 0.08) * shake,
+			0.0
+		)
+		shake_roll = randf_range(-0.05, 0.05) * shake
+		_camera_trauma = maxf(0.0, _camera_trauma - delta * 2.4)
+
+	camera.position = shake_offset
+	camera.rotation.z = lerpf(camera.rotation.z, target_roll + shake_roll, minf(1.0, delta * 12.0))
+
+	# Dynamic FOV on dash
+	var target_fov: float = base_fov + (dash_fov_boost if _dash_timer > 0.0 else 0.0)
+	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 12.0))
+
+	# Fade PSX flash
+	if _flash_intensity > 0.0:
+		_flash_intensity = maxf(0.0, _flash_intensity - delta * 2.8)
+		var mat: ShaderMaterial = psx_rect.material as ShaderMaterial
+		if mat != null:
+			mat.set_shader_parameter("flash_intensity", _flash_intensity)
+
+
+func _on_hurtbox_hit_received(damage_data: DamageData, _limb_zone: StringName) -> void:
+	if health_component.is_dead:
+		return
+
+	# 1. Проверка идеального парирования
+	if combat.try_parry_incoming(damage_data):
+		return
+
+	# 2. Проверка обычного блока
+	var final_damage: DamageData = damage_data.duplicate() as DamageData
+	if combat.is_blocking() and consume_stamina(combat.block_stamina_cost):
+		final_damage.amount *= combat.block_damage_multiplier
+		add_camera_shake(0.2)
+		trigger_screen_flash(Color(0.7, 0.75, 0.85), 0.18)
+	else:
+		add_camera_shake(0.42)
+		trigger_screen_flash(Color(0.85, 0.05, 0.05), 0.35)
+
+	health_component.apply_damage(final_damage)
+
+
+func _on_health_changed(current: float, max_hp: float) -> void:
+	EventBus.player_health_changed.emit(current, max_hp)
+
+
+func _on_died(_last_damage: DamageData) -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	EventBus.player_died.emit()

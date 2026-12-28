@@ -1,0 +1,321 @@
+class_name CombatController
+extends Node3D
+
+## Управляет оружием ближнего боя, лёгкой серией, заряженным тяжёлым ударом,
+## блоком, идеальным парированием и казнями оглушённых врагов.
+
+enum CombatState {
+	IDLE,
+	CHARGING,
+	SWINGING,
+	RECOVERING,
+	BLOCKING,
+}
+
+@export var weapons: Array[WeaponData] = []
+@export var execution_heal_hp: float = 20.0
+@export var execution_restore_stamina: float = 30.0
+@export var parry_restore_stamina: float = 35.0
+@export var block_damage_multiplier: float = 0.35
+@export var block_stamina_cost: float = 18.0
+
+@onready var weapon_mount: Node3D = $WeaponMount
+@onready var melee_hitbox: HitboxComponent = $MeleeHitbox
+@onready var melee_shape: CollisionShape3D = $MeleeHitbox/CollisionShape3D
+
+var player: PlayerController
+var gib_spawner: GibSpawner
+
+var current_weapon_index: int = 0
+var current_weapon: WeaponData
+var state: CombatState = CombatState.IDLE
+
+var _viewmodel_instance: Node3D = null
+var _mount_rest_pos: Vector3 = Vector3.ZERO
+var _mount_rest_rot: Vector3 = Vector3.ZERO
+
+var _combo_step: int = 0
+var _combo_reset_timer: float = 0.0
+var _charge_timer: float = 0.0
+var _state_timer: float = 0.0
+var _parry_window_timer: float = 0.0
+var _swing_is_heavy: bool = false
+var _swing_duration: float = 0.25
+var _sway_offset: Vector2 = Vector2.ZERO
+
+
+func _ready() -> void:
+	_mount_rest_pos = weapon_mount.position
+	_mount_rest_rot = weapon_mount.rotation
+	melee_hitbox.hit_landed.connect(_on_hitbox_hit_landed)
+
+	if weapons.is_empty():
+		var sword: WeaponData = load("res://data/weapons/short_sword.tres") as WeaponData
+		var axe: WeaponData = load("res://data/weapons/greataxe.tres") as WeaponData
+		if sword != null:
+			weapons.append(sword)
+		if axe != null:
+			weapons.append(axe)
+
+	if not weapons.is_empty():
+		equip_weapon(0)
+
+
+func setup(owner_player: PlayerController, spawner: GibSpawner) -> void:
+	player = owner_player
+	gib_spawner = spawner
+	melee_hitbox.owner_actor = owner_player
+
+
+func add_look_sway(mouse_delta: Vector2) -> void:
+	_sway_offset.x = clampf(_sway_offset.x - mouse_delta.x * 0.0018, -0.055, 0.055)
+	_sway_offset.y = clampf(_sway_offset.y + mouse_delta.y * 0.0014, -0.04, 0.04)
+
+
+func equip_weapon(index: int) -> void:
+	if index < 0 or index >= weapons.size():
+		return
+	if state == CombatState.SWINGING:
+		return
+
+	current_weapon_index = index
+	current_weapon = weapons[index]
+
+	if _viewmodel_instance != null:
+		_viewmodel_instance.queue_free()
+		_viewmodel_instance = null
+
+	if current_weapon != null and current_weapon.viewmodel_scene != null:
+		var inst: Node = current_weapon.viewmodel_scene.instantiate()
+		if inst is Node3D:
+			_viewmodel_instance = inst as Node3D
+			weapon_mount.add_child(_viewmodel_instance)
+
+	_update_hitbox_reach()
+	EventBus.weapon_changed.emit(current_weapon)
+
+
+func _update_hitbox_reach() -> void:
+	if current_weapon == null or melee_shape == null:
+		return
+	if melee_shape.shape is BoxShape3D:
+		var box: BoxShape3D = melee_shape.shape as BoxShape3D
+		var reach: float = maxf(1.4, current_weapon.reach)
+		box.size = Vector3(1.15, 0.95, reach)
+		melee_hitbox.position = Vector3(0.0, 0.0, -reach * 0.55)
+
+
+func _process(delta: float) -> void:
+	if current_weapon == null or player == null:
+		return
+
+	_handle_weapon_switch_input()
+
+	if _combo_reset_timer > 0.0:
+		_combo_reset_timer -= delta
+		if _combo_reset_timer <= 0.0:
+			_combo_step = 0
+
+	if _parry_window_timer > 0.0:
+		_parry_window_timer = maxf(0.0, _parry_window_timer - delta)
+
+	match state:
+		CombatState.IDLE:
+			_process_idle_input()
+		CombatState.CHARGING:
+			_process_charging(delta)
+		CombatState.SWINGING:
+			_process_swinging(delta)
+		CombatState.RECOVERING:
+			_state_timer -= delta
+			if _state_timer <= 0.0:
+				state = CombatState.IDLE
+		CombatState.BLOCKING:
+			if not Input.is_action_pressed("block_parry"):
+				state = CombatState.IDLE
+				_parry_window_timer = 0.0
+
+	_update_viewmodel_pose(delta)
+
+
+func _handle_weapon_switch_input() -> void:
+	if Input.is_action_just_pressed("weapon_1"):
+		equip_weapon(0)
+	elif Input.is_action_just_pressed("weapon_2"):
+		equip_weapon(1)
+	elif Input.is_action_just_pressed("weapon_3"):
+		equip_weapon(2)
+	elif Input.is_action_just_pressed("weapon_4"):
+		equip_weapon(3)
+
+
+func _process_idle_input() -> void:
+	if Input.is_action_just_pressed("block_parry"):
+		state = CombatState.BLOCKING
+		_parry_window_timer = current_weapon.parry_window
+		return
+
+	if Input.is_action_just_pressed("attack_primary"):
+		state = CombatState.CHARGING
+		_charge_timer = 0.0
+
+
+func _process_charging(delta: float) -> void:
+	if Input.is_action_just_pressed("block_parry"):
+		state = CombatState.BLOCKING
+		_parry_window_timer = current_weapon.parry_window
+		return
+
+	_charge_timer += delta
+	if not Input.is_action_pressed("attack_primary"):
+		var is_heavy: bool = _charge_timer >= current_weapon.heavy_charge_time
+		_start_swing(is_heavy)
+
+
+func _start_swing(is_heavy: bool) -> void:
+	var stamina_cost: float = current_weapon.heavy_stamina_cost if is_heavy else current_weapon.light_stamina_cost
+	if not player.consume_stamina(stamina_cost):
+		state = CombatState.IDLE
+		return
+
+	_swing_is_heavy = is_heavy
+	var speed: float = maxf(0.25, current_weapon.attack_speed)
+	_swing_duration = (0.34 if is_heavy else 0.22) / speed
+	_state_timer = _swing_duration
+	state = CombatState.SWINGING
+
+	var dmg: DamageData = DamageData.new()
+	dmg.amount = current_weapon.heavy_damage if is_heavy else current_weapon.light_damage
+	dmg.knockback_force = current_weapon.knockback_force * (1.55 if is_heavy else 1.0)
+	dmg.is_heavy = is_heavy
+	dmg.is_execution = false
+	dmg.can_dismember = true
+	dmg.source = player
+	melee_hitbox.damage_data = dmg
+	melee_hitbox.set_active(true)
+
+	player.add_camera_shake(0.14 if is_heavy else 0.05)
+
+
+func _process_swinging(delta: float) -> void:
+	_state_timer -= delta
+	if _state_timer <= 0.0:
+		melee_hitbox.set_active(false)
+		var speed: float = maxf(0.25, current_weapon.attack_speed)
+		_state_timer = (0.28 if _swing_is_heavy else 0.14) / speed
+		state = CombatState.RECOVERING
+		_combo_step = (_combo_step + 1) % 3
+		_combo_reset_timer = 1.05
+
+
+func is_perfect_parry_active() -> bool:
+	return state == CombatState.BLOCKING and _parry_window_timer > 0.0
+
+
+func is_blocking() -> bool:
+	return state == CombatState.BLOCKING
+
+
+func try_parry_incoming(damage_data: DamageData) -> bool:
+	if not is_perfect_parry_active():
+		return false
+
+	_parry_window_timer = 0.0
+	player.restore_stamina(parry_restore_stamina)
+	player.trigger_hitstop(0.085)
+	player.add_camera_shake(0.32)
+	player.trigger_screen_flash(Color(1.0, 0.86, 0.42), 0.35)
+
+	var attacker: Node = damage_data.source
+	if attacker != null and attacker.has_method("on_parried"):
+		attacker.call("on_parried", current_weapon.parry_stun_duration)
+
+	var spark_pos: Vector3 = damage_data.hit_point
+	if spark_pos == Vector3.ZERO:
+		spark_pos = weapon_mount.global_position
+	if gib_spawner != null:
+		gib_spawner.spawn_hit_sparks(spark_pos, Vector3.UP, Color(1.0, 0.88, 0.4), 16)
+
+	EventBus.enemy_parried.emit(attacker, spark_pos)
+	return true
+
+
+func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -> void:
+	var target: Node = hurtbox.owner_actor
+	var is_stunned_target: bool = _is_target_stunned(target)
+
+	if is_stunned_target and not damage_data.is_execution:
+		var exec_dmg: DamageData = DamageData.new()
+		exec_dmg.amount = current_weapon.execution_damage
+		exec_dmg.knockback_force = current_weapon.knockback_force * 2.0
+		exec_dmg.is_heavy = true
+		exec_dmg.is_execution = true
+		exec_dmg.can_dismember = true
+		exec_dmg.hit_point = damage_data.hit_point
+		exec_dmg.hit_normal = damage_data.hit_normal
+		exec_dmg.limb_zone = hurtbox.limb_zone
+		exec_dmg.source = player
+		hurtbox.receive_hit(exec_dmg)
+
+		player.heal_from_execution(execution_heal_hp, execution_restore_stamina)
+		player.trigger_hitstop(0.095)
+		player.add_camera_shake(0.5)
+		player.trigger_screen_flash(Color(0.85, 0.08, 0.08), 0.32)
+		EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, damage_data.hit_point)
+		return
+
+	# Обычное или тяжёлое попадание
+	var hitstop_time: float = 0.06 if damage_data.is_heavy else 0.03
+	player.trigger_hitstop(hitstop_time)
+	player.add_camera_shake(0.32 if damage_data.is_heavy else 0.16)
+
+	if gib_spawner != null:
+		gib_spawner.spawn_hit_sparks(damage_data.hit_point, damage_data.hit_normal)
+
+	if hurtbox.dismemberable and damage_data.can_dismember:
+		var chance: float = current_weapon.dismember_chance * (1.6 if damage_data.is_heavy else 1.0)
+		if randf() <= clampf(chance, 0.0, 1.0):
+			EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, damage_data.hit_point)
+
+
+func _is_target_stunned(target: Node) -> bool:
+	if target == null:
+		return false
+	if target.has_method("is_parry_stunned"):
+		return bool(target.call("is_parry_stunned"))
+	var stunned_prop: Variant = target.get("is_stunned")
+	if stunned_prop is bool:
+		return stunned_prop
+	return false
+
+
+func _update_viewmodel_pose(delta: float) -> void:
+	_sway_offset = _sway_offset.lerp(Vector2.ZERO, minf(1.0, delta * 10.0))
+
+	var target_pos: Vector3 = _mount_rest_pos + Vector3(_sway_offset.x, _sway_offset.y, 0.0)
+	var target_rot: Vector3 = _mount_rest_rot
+
+	match state:
+		CombatState.CHARGING:
+			var t: float = clampf(_charge_timer / maxf(0.05, current_weapon.heavy_charge_time), 0.0, 1.0)
+			target_pos += Vector3(0.14 * t, 0.16 * t, 0.18 * t)
+			target_rot += Vector3(0.55 * t, -0.35 * t, -0.25 * t)
+		CombatState.SWINGING:
+			var progress: float = 1.0 - clampf(_state_timer / maxf(0.01, _swing_duration), 0.0, 1.0)
+			var swing_arc: float = sin(progress * PI)
+			if _swing_is_heavy:
+				target_pos += Vector3(-0.26 * swing_arc, -0.18 * swing_arc, -0.32 * swing_arc)
+				target_rot += Vector3(-1.35 * swing_arc, 0.45 * swing_arc, 0.35 * swing_arc)
+			else:
+				var dir: float = -1.0 if (_combo_step % 2 == 0) else 1.0
+				target_pos += Vector3(0.32 * dir * swing_arc, -0.06 * swing_arc, -0.24 * swing_arc)
+				target_rot += Vector3(-0.65 * swing_arc, 1.15 * dir * swing_arc, 0.55 * dir * swing_arc)
+		CombatState.BLOCKING:
+			target_pos = Vector3(-0.04, -0.18, -0.44)
+			target_rot = Vector3(0.15, 0.55, 0.95)
+		CombatState.RECOVERING:
+			target_pos += Vector3(0.0, -0.05, 0.06)
+
+	var lerp_speed: float = 22.0 if state == CombatState.SWINGING else 14.0
+	weapon_mount.position = weapon_mount.position.lerp(target_pos, minf(1.0, delta * lerp_speed))
+	weapon_mount.rotation = weapon_mount.rotation.lerp(target_rot, minf(1.0, delta * lerp_speed))

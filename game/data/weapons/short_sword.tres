@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/weapon_data.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://scenes/player/weapons/short_sword_vm.tscn" id="2_vm"]
+
+[resource]
+script = ExtResource("1_script")
+id = &"short_sword"
+display_name = "Короткий меч"
+description = "Сбалансированный клинок с быстрой серией ударов и широким окном парирования."
+viewmodel_scene = ExtResource("2_vm")
+light_damage = 22.0
+heavy_damage = 50.0
+execution_damage = 160.0
+knockback_force = 5.5
+dismember_chance = 0.3
+attack_speed = 1.15
+heavy_charge_time = 0.38
+reach = 2.3
+light_stamina_cost = 10.0
+heavy_stamina_cost = 24.0
+parry_window = 0.25
+parry_stun_duration = 1.8
