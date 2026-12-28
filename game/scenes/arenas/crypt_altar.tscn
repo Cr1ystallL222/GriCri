@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3]
+[gd_scene load_steps=35 format=3]
 
 [sub_resource type="StandardMaterial3D" id="Slate"]
 albedo_color = Color(0.23, 0.24, 0.29, 1)
@@ -103,6 +103,48 @@ bottom_radius = 0.067
 height = 0.14
 radial_segments = 5
 rings = 0
+
+[sub_resource type="BoxShape3D" id="StepShape"]
+size = Vector3(4.65, 0.17, 2.55)
+
+[sub_resource type="BoxShape3D" id="TableShape"]
+size = Vector3(3.9, 1, 1.81)
+
+[sub_resource type="BoxShape3D" id="BasinShape"]
+size = Vector3(1.58, 0.3, 1.58)
+
+[sub_resource type="BoxShape3D" id="Post0Shape"]
+size = Vector3(0.43, 2.5, 0.48)
+
+[sub_resource type="BoxShape3D" id="Post1Shape"]
+size = Vector3(0.43, 2.5, 0.48)
+
+[sub_resource type="BoxShape3D" id="Arch0Shape"]
+size = Vector3(0.52, 0.66, 0.54)
+
+[sub_resource type="BoxShape3D" id="Arch1Shape"]
+size = Vector3(0.52, 0.66, 0.54)
+
+[sub_resource type="BoxShape3D" id="Arch2Shape"]
+size = Vector3(0.52, 0.66, 0.54)
+
+[sub_resource type="BoxShape3D" id="Arch3Shape"]
+size = Vector3(0.52, 0.66, 0.54)
+
+[sub_resource type="BoxShape3D" id="Arch4Shape"]
+size = Vector3(0.4, 0.74, 0.62)
+
+[sub_resource type="BoxShape3D" id="Arch5Shape"]
+size = Vector3(0.52, 0.66, 0.54)
+
+[sub_resource type="BoxShape3D" id="Arch6Shape"]
+size = Vector3(0.52, 0.66, 0.54)
+
+[sub_resource type="BoxShape3D" id="Arch7Shape"]
+size = Vector3(0.52, 0.66, 0.54)
+
+[sub_resource type="BoxShape3D" id="Arch8Shape"]
+size = Vector3(0.52, 0.66, 0.54)
 
 [node name="RitualAltar" type="Node3D"]
 
@@ -267,3 +309,72 @@ position = Vector3(0, 3.04, 1.05)
 light_color = Color(1, 0.59, 0.36, 1)
 light_energy = 2.45
 omni_range = 6.2
+
+[node name="SolidGeometry" type="StaticBody3D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="Step" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(0, 0.085, 0)
+shape = SubResource("StepShape")
+
+[node name="Table" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(0, 0.68, -0.1)
+shape = SubResource("TableShape")
+
+[node name="Basin" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(0, 1.3, -0.1)
+shape = SubResource("BasinShape")
+
+[node name="Post0" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-1.83, 1.27, -0.94)
+shape = SubResource("Post0Shape")
+
+[node name="Post1" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(1.83, 1.27, -0.94)
+shape = SubResource("Post1Shape")
+
+[node name="Arch0" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(1.83, 2.48, -0.94)
+rotation = Vector3(0, 0, -1.5707963267948966)
+shape = SubResource("Arch0Shape")
+
+[node name="Arch1" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(1.6906995444956547, 3.111427663402398, -0.94)
+rotation = Vector3(0, 0, -1.1780972450961724)
+shape = SubResource("Arch1Shape")
+
+[node name="Arch2" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(1.2940054095713822, 3.6467261889578033, -0.94)
+rotation = Vector3(0, 0, -0.7853981633974483)
+shape = SubResource("Arch2Shape")
+
+[node name="Arch3" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(0.7003106812281145, 4.004401228643623, -0.94)
+rotation = Vector3(0, 0, -0.39269908169872414)
+shape = SubResource("Arch3Shape")
+
+[node name="Arch4" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(1.1205518212198283e-16, 4.13, -0.94)
+rotation = Vector3(0, 0, 0)
+shape = SubResource("Arch4Shape")
+
+[node name="Arch5" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-0.7003106812281142, 4.004401228643623, -0.94)
+rotation = Vector3(0, 0, 0.39269908169872414)
+shape = SubResource("Arch5Shape")
+
+[node name="Arch6" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-1.294005409571382, 3.6467261889578033, -0.94)
+rotation = Vector3(0, 0, 0.7853981633974483)
+shape = SubResource("Arch6Shape")
+
+[node name="Arch7" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-1.6906995444956547, 3.1114276634023983, -0.94)
+rotation = Vector3(0, 0, 1.1780972450961724)
+shape = SubResource("Arch7Shape")
+
+[node name="Arch8" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-1.83, 2.48, -0.94)
+rotation = Vector3(0, 0, 1.5707963267948966)
+shape = SubResource("Arch8Shape")

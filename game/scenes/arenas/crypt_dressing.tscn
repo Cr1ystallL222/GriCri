@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=47 format=3]
 
 [sub_resource type="StandardMaterial3D" id="Stone"]
 albedo_color = Color(0.31, 0.33, 0.35, 1)
@@ -62,6 +62,102 @@ size = Vector3(32, 0.55, 32)
 
 [sub_resource type="BoxMesh" id="VaultRib"]
 material = SubResource("VaultStone")
+size = Vector3(32, 0.41, 0.51)
+
+[sub_resource type="BoxShape3D" id="CeilingShape"]
+size = Vector3(32, 0.55, 32)
+
+[sub_resource type="BoxShape3D" id="Urn00Shape"]
+size = Vector3(0.48, 0.66, 0.48)
+
+[sub_resource type="BoxShape3D" id="Urn01Shape"]
+size = Vector3(0.48, 0.66, 0.48)
+
+[sub_resource type="BoxShape3D" id="Urn10Shape"]
+size = Vector3(0.48, 0.66, 0.48)
+
+[sub_resource type="BoxShape3D" id="Urn11Shape"]
+size = Vector3(0.48, 0.66, 0.48)
+
+[sub_resource type="BoxShape3D" id="Urn20Shape"]
+size = Vector3(0.48, 0.66, 0.48)
+
+[sub_resource type="BoxShape3D" id="Urn21Shape"]
+size = Vector3(0.48, 0.66, 0.48)
+
+[sub_resource type="BoxShape3D" id="Urn30Shape"]
+size = Vector3(0.48, 0.66, 0.48)
+
+[sub_resource type="BoxShape3D" id="Urn31Shape"]
+size = Vector3(0.48, 0.66, 0.48)
+
+[sub_resource type="BoxShape3D" id="Rubble00Shape"]
+size = Vector3(0.32, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble01Shape"]
+size = Vector3(0.36480000000000007, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble02Shape"]
+size = Vector3(0.4096, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble03Shape"]
+size = Vector3(0.45439999999999997, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble04Shape"]
+size = Vector3(0.49920000000000003, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble10Shape"]
+size = Vector3(0.32, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble11Shape"]
+size = Vector3(0.36480000000000007, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble12Shape"]
+size = Vector3(0.4096, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble13Shape"]
+size = Vector3(0.45439999999999997, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble14Shape"]
+size = Vector3(0.49920000000000003, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble20Shape"]
+size = Vector3(0.32, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble21Shape"]
+size = Vector3(0.36480000000000007, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble22Shape"]
+size = Vector3(0.4096, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble23Shape"]
+size = Vector3(0.45439999999999997, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble24Shape"]
+size = Vector3(0.49920000000000003, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble30Shape"]
+size = Vector3(0.32, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble31Shape"]
+size = Vector3(0.36480000000000007, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble32Shape"]
+size = Vector3(0.4096, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble33Shape"]
+size = Vector3(0.45439999999999997, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="Rubble34Shape"]
+size = Vector3(0.49920000000000003, 0.19, 0.39)
+
+[sub_resource type="BoxShape3D" id="VaultRib0Shape"]
+size = Vector3(32, 0.41, 0.51)
+
+[sub_resource type="BoxShape3D" id="VaultRib1Shape"]
+size = Vector3(32, 0.41, 0.51)
+
+[sub_resource type="BoxShape3D" id="VaultRib2Shape"]
 size = Vector3(32, 0.41, 0.51)
 
 [node name="CryptDressing" type="Node3D"]
@@ -337,3 +433,155 @@ mesh = SubResource("VaultRib")
 [node name="VaultRibSouth" type="MeshInstance3D" parent="."]
 position = Vector3(0, 4.65, 9.0)
 mesh = SubResource("VaultRib")
+
+[node name="SolidGeometry" type="StaticBody3D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="Ceiling" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(0, 5.03, 0)
+shape = SubResource("CeilingShape")
+
+[node name="Urn00" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-13.6, 0.33, -9.1)
+shape = SubResource("Urn00Shape")
+
+[node name="Urn01" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-13.389999999999999, 0.33, -9.59)
+shape = SubResource("Urn01Shape")
+
+[node name="Urn10" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(13.6, 0.33, 5.300000000000001)
+shape = SubResource("Urn10Shape")
+
+[node name="Urn11" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(13.81, 0.33, 4.8100000000000005)
+shape = SubResource("Urn11Shape")
+
+[node name="Urn20" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-13.6, 0.33, 5.9)
+shape = SubResource("Urn20Shape")
+
+[node name="Urn21" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-13.389999999999999, 0.33, 5.41)
+shape = SubResource("Urn21Shape")
+
+[node name="Urn30" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(13.6, 0.33, -9.6)
+shape = SubResource("Urn30Shape")
+
+[node name="Urn31" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(13.81, 0.33, -10.09)
+shape = SubResource("Urn31Shape")
+
+[node name="Rubble00" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-14.5, 0.08, 2)
+rotation = Vector3(0, 0, 0)
+shape = SubResource("Rubble00Shape")
+
+[node name="Rubble01" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-14.26, 0.08, 2.23)
+rotation = Vector3(0, 0.63, 0.07)
+shape = SubResource("Rubble01Shape")
+
+[node name="Rubble02" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-14.02, 0.08, 2.46)
+rotation = Vector3(0, 1.26, 0.14)
+shape = SubResource("Rubble02Shape")
+
+[node name="Rubble03" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-14.5, 0.08, 2.69)
+rotation = Vector3(0, 1.8900000000000001, 0.21000000000000002)
+shape = SubResource("Rubble03Shape")
+
+[node name="Rubble04" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-14.26, 0.08, 2.92)
+rotation = Vector3(0, 2.52, 0.28)
+shape = SubResource("Rubble04Shape")
+
+[node name="Rubble10" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(13.8, 0.08, -1.25)
+rotation = Vector3(0, 0, 0)
+shape = SubResource("Rubble10Shape")
+
+[node name="Rubble11" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(14.040000000000001, 0.08, -1.02)
+rotation = Vector3(0, 0.63, 0.07)
+shape = SubResource("Rubble11Shape")
+
+[node name="Rubble12" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(14.280000000000001, 0.08, -0.79)
+rotation = Vector3(0, 1.26, 0.14)
+shape = SubResource("Rubble12Shape")
+
+[node name="Rubble13" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(13.8, 0.08, -0.5599999999999999)
+rotation = Vector3(0, 1.8900000000000001, 0.21000000000000002)
+shape = SubResource("Rubble13Shape")
+
+[node name="Rubble14" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(14.040000000000001, 0.08, -0.32999999999999996)
+rotation = Vector3(0, 2.52, 0.28)
+shape = SubResource("Rubble14Shape")
+
+[node name="Rubble20" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(11.1, 0.08, -13.9)
+rotation = Vector3(0, 0, 0)
+shape = SubResource("Rubble20Shape")
+
+[node name="Rubble21" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(11.34, 0.08, -13.67)
+rotation = Vector3(0, 0.63, 0.07)
+shape = SubResource("Rubble21Shape")
+
+[node name="Rubble22" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(11.58, 0.08, -13.44)
+rotation = Vector3(0, 1.26, 0.14)
+shape = SubResource("Rubble22Shape")
+
+[node name="Rubble23" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(11.1, 0.08, -13.21)
+rotation = Vector3(0, 1.8900000000000001, 0.21000000000000002)
+shape = SubResource("Rubble23Shape")
+
+[node name="Rubble24" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(11.34, 0.08, -12.98)
+rotation = Vector3(0, 2.52, 0.28)
+shape = SubResource("Rubble24Shape")
+
+[node name="Rubble30" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-12, 0.08, 13.7)
+rotation = Vector3(0, 0, 0)
+shape = SubResource("Rubble30Shape")
+
+[node name="Rubble31" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-11.76, 0.08, 13.93)
+rotation = Vector3(0, 0.63, 0.07)
+shape = SubResource("Rubble31Shape")
+
+[node name="Rubble32" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-11.52, 0.08, 14.16)
+rotation = Vector3(0, 1.26, 0.14)
+shape = SubResource("Rubble32Shape")
+
+[node name="Rubble33" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-12, 0.08, 14.389999999999999)
+rotation = Vector3(0, 1.8900000000000001, 0.21000000000000002)
+shape = SubResource("Rubble33Shape")
+
+[node name="Rubble34" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(-11.76, 0.08, 14.62)
+rotation = Vector3(0, 2.52, 0.28)
+shape = SubResource("Rubble34Shape")
+
+[node name="VaultRib0" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(0, 4.65, -9)
+shape = SubResource("VaultRib0Shape")
+
+[node name="VaultRib1" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(0, 4.65, 0)
+shape = SubResource("VaultRib1Shape")
+
+[node name="VaultRib2" type="CollisionShape3D" parent="SolidGeometry"]
+position = Vector3(0, 4.65, 9)
+shape = SubResource("VaultRib2Shape")
