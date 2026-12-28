@@ -22,11 +22,11 @@
 background_mode = 1
 background_color = Color(0.055, 0.047, 0.064, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.44, 0.43, 0.58, 1)
-ambient_light_energy = 0.45
+ambient_light_color = Color(0.59, 0.63, 0.73, 1)
+ambient_light_energy = 0.60
 fog_enabled = true
-fog_light_color = Color(0.12, 0.085, 0.13, 1)
-fog_density = 0.028
+fog_light_color = Color(0.09, 0.10, 0.14, 1)
+fog_density = 0.016
 
 [sub_resource type="NavigationMesh" id="NavMesh"]
 vertices = PackedVector3Array(-11, 0.015, -11, -5.7, 0.015, -11, -3.3, 0.015, -11, 3.3, 0.015, -11, 5.7, 0.015, -11, 11, 0.015, -11, -11, 0.015, -4, -5.7, 0.015, -4, -3.3, 0.015, -4, 3.3, 0.015, -4, 5.7, 0.015, -4, 11, 0.015, -4, -11, 0.015, -1.6, -5.7, 0.015, -1.6, -3.3, 0.015, -1.6, 3.3, 0.015, -1.6, 5.7, 0.015, -1.6, 11, 0.015, -1.6, -11, 0.015, 1.6, -5.7, 0.015, 1.6, -3.3, 0.015, 1.6, 3.3, 0.015, 1.6, 5.7, 0.015, 1.6, 11, 0.015, 1.6, -11, 0.015, 4, -5.7, 0.015, 4, -3.3, 0.015, 4, 3.3, 0.015, 4, 5.7, 0.015, 4, 11, 0.015, 4, -11, 0.015, 11, -5.7, 0.015, 11, -3.3, 0.015, 11, 3.3, 0.015, 11, 5.7, 0.015, 11, 11, 0.015, 11)
@@ -256,10 +256,11 @@ position = Vector3(0, 0.97, 0)
 mesh = SubResource("RedClothMesh")
 
 [node name="Ember" type="OmniLight3D" parent="Geometry/BloodAltar"]
-position = Vector3(0, 1.3, 0.32)
-light_color = Color(0.97, 0.18, 0.22, 1)
-light_energy = 1.4
-omni_range = 5.0
+position = Vector3(0, 1.85, 0.8)
+light_color = Color(1, 0.26, 0.31, 1)
+light_energy = 3.0
+omni_range = 4.8
+omni_attenuation = 0.9
 
 [node name="Torches" type="Node3D" parent="."]
 
@@ -276,9 +277,10 @@ mesh = SubResource("FlameMesh")
 
 [node name="Light" type="OmniLight3D" parent="Torches/Torch1"]
 position = Vector3(0, 0.14, 0)
-light_color = Color(1, 0.55, 0.27, 1)
-light_energy = 1.8
-omni_range = 9.0
+light_color = Color(1, 0.67, 0.38, 1)
+light_energy = 2.35
+omni_range = 9.5
+omni_attenuation = 0.85
 
 [node name="Torch2" type="Node3D" parent="Torches"]
 position = Vector3(8, 2.65, -10.9)
@@ -293,9 +295,10 @@ mesh = SubResource("FlameMesh")
 
 [node name="Light" type="OmniLight3D" parent="Torches/Torch2"]
 position = Vector3(0, 0.14, 0)
-light_color = Color(1, 0.55, 0.27, 1)
-light_energy = 1.8
-omni_range = 9.0
+light_color = Color(1, 0.67, 0.38, 1)
+light_energy = 2.35
+omni_range = 9.5
+omni_attenuation = 0.85
 
 [node name="Torch3" type="Node3D" parent="Torches"]
 position = Vector3(-8, 2.65, 10.9)
@@ -310,9 +313,10 @@ mesh = SubResource("FlameMesh")
 
 [node name="Light" type="OmniLight3D" parent="Torches/Torch3"]
 position = Vector3(0, 0.14, 0)
-light_color = Color(1, 0.55, 0.27, 1)
-light_energy = 1.8
-omni_range = 9.0
+light_color = Color(1, 0.67, 0.38, 1)
+light_energy = 2.35
+omni_range = 9.5
+omni_attenuation = 0.85
 
 [node name="Torch4" type="Node3D" parent="Torches"]
 position = Vector3(8, 2.65, 10.9)
@@ -327,9 +331,10 @@ mesh = SubResource("FlameMesh")
 
 [node name="Light" type="OmniLight3D" parent="Torches/Torch4"]
 position = Vector3(0, 0.14, 0)
-light_color = Color(1, 0.55, 0.27, 1)
-light_energy = 1.8
-omni_range = 9.0
+light_color = Color(1, 0.67, 0.38, 1)
+light_energy = 2.35
+omni_range = 9.5
+omni_attenuation = 0.85
 
 [node name="Torch5" type="Node3D" parent="Torches"]
 position = Vector3(-4.5, 2.65, -3.58)
@@ -344,9 +349,11 @@ mesh = SubResource("FlameMesh")
 
 [node name="Light" type="OmniLight3D" parent="Torches/Torch5"]
 position = Vector3(0, 0.14, 0)
-light_color = Color(1, 0.55, 0.27, 1)
-light_energy = 1.8
-omni_range = 9.0
+light_color = Color(1, 0.67, 0.38, 1)
+light_energy = 3.2
+shadow_enabled = true
+omni_range = 11.0
+omni_attenuation = 0.85
 
 [node name="Torch6" type="Node3D" parent="Torches"]
 position = Vector3(4.5, 2.65, 3.58)
@@ -361,9 +368,29 @@ mesh = SubResource("FlameMesh")
 
 [node name="Light" type="OmniLight3D" parent="Torches/Torch6"]
 position = Vector3(0, 0.14, 0)
-light_color = Color(1, 0.55, 0.27, 1)
+light_color = Color(1, 0.67, 0.38, 1)
+light_energy = 3.2
+shadow_enabled = true
+omni_range = 11.0
+omni_attenuation = 0.85
+
+[node name="AisleFill" type="Node3D" parent="."]
+
+[node name="West" type="OmniLight3D" parent="AisleFill"]
+position = Vector3(-7.6, 3.05, 0.1)
+light_color = Color(0.56, 0.72, 1, 1)
 light_energy = 1.8
-omni_range = 9.0
+light_specular = 0.2
+omni_range = 9.5
+omni_attenuation = 0.75
+
+[node name="East" type="OmniLight3D" parent="AisleFill"]
+position = Vector3(7.6, 3.05, -0.1)
+light_color = Color(0.56, 0.72, 1, 1)
+light_energy = 1.8
+light_specular = 0.2
+omni_range = 9.5
+omni_attenuation = 0.75
 
 [node name="SpawnPoints" type="Node3D" parent="."]
 
