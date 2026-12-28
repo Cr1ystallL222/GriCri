@@ -90,6 +90,10 @@ func is_parryable() -> bool:
 		and _elapsed <= data.parryable_window_end
 
 
+func is_parry_stunned() -> bool:
+	return state == State.STUNNED
+
+
 func on_parried(stun_duration: float) -> void:
 	if state == State.DEAD or stun_duration <= 0.0:
 		return
