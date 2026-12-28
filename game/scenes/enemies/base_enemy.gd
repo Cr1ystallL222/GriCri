@@ -36,6 +36,7 @@ func _ready() -> void:
 	if data == null:
 		data = EnemyData.new()
 	_health.reset_health(data.max_hp * health_multiplier)
+	_health.damaged.connect(_on_damaged)
 	_health.died.connect(_on_died)
 
 	for child: Node in _limbs.get_children():
@@ -88,8 +89,11 @@ func _physics_process(delta: float) -> void:
 		State.STUNNED:
 			if _elapsed >= _stun_duration:
 				_change_state(State.CHASE)
-	_update_attack_pose()
 	move_and_slide()
+	var travel: Vector3 = get_position_delta()
+	var planar_distance: float = Vector2(travel.x, travel.z).length() if state == State.CHASE else 0.0
+	_limbs.advance_motion(delta, planar_distance)
+	_update_attack_pose()
 
 
 func is_parryable() -> bool:
@@ -167,7 +171,7 @@ func _update_attack_pose() -> void:
 		State.ATTACK:
 			_limbs.swing(clampf(_elapsed / ATTACK_DURATION, 0.0, 1.0), SWORD_CONTACT_TIME / ATTACK_DURATION)
 		_:
-			_limbs.reset_pose()
+			_limbs.locomotion()
 
 
 func _commit_attack() -> void:
@@ -205,6 +209,11 @@ func _on_limb_hit(damage: DamageData, zone: StringName, limb: HurtboxComponent) 
 	limb.set_deferred(&"monitorable", false)
 	limb.hide()
 	EventBus.enemy_dismembered.emit(self, zone, damage.hit_point)
+
+
+func _on_damaged(damage: DamageData) -> void:
+	var local_direction: Vector3 = global_basis.inverse() * -damage.hit_normal
+	_limbs.react_to_hit(Vector2(local_direction.x, local_direction.z), damage.is_heavy, damage.limb_zone == &"head")
 
 
 func _on_died(damage: DamageData) -> void:

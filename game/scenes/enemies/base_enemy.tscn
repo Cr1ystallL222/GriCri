@@ -90,7 +90,9 @@ dismemberable = true
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Limbs/Head"]
 shape = SubResource("HeadShape")
 
-[node name="Model" parent="Limbs/Head" instance=ExtResource("5")]
+[node name="Pose" type="Node3D" parent="Limbs/Head"]
+
+[node name="Model" parent="Limbs/Head/Pose" instance=ExtResource("5")]
 
 [node name="ArmLeft" type="Area3D" parent="Limbs"]
 position = Vector3(-0.44, 1.02, 0)

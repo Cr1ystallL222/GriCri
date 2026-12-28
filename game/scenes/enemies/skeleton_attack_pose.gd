@@ -5,22 +5,80 @@ const SWORD_COILED: Vector3 = Vector3(1.93, -0.64, -0.34)
 const SWORD_CONTACT: Vector3 = Vector3(0.75, 0.88, 0.26)
 const SWORD_FOLLOW_THROUGH: Vector3 = Vector3(0.28, 1.45, 0.48)
 const SHOULDER_PIVOT: Vector3 = Vector3(0.0, 0.265, 0.0)
+const HIP_PIVOT: Vector3 = Vector3(0.0, 0.33, 0.0)
 const BOW_ARM_ROTATION: Vector3 = Vector3(1.13, 0.12, 0.58)
 const BOW_WRIST: Vector3 = Vector3(0.0, -0.27, -0.06)
 const BOW_GRIP: Vector3 = Vector3(-0.36, -0.235, -0.251)
+const WALK_CYCLE_DISTANCE: float = 1.85
+const WALK_BLEND_TIME: float = 0.17
+const HIT_RISE_TIME: float = 0.045
+
+var _walk_phase: float = 0.0
+var _walk_weight: float = 0.0
+var _stride: float = 0.0
+var _bob: float = 0.0
+var _recoil: Vector3 = Vector3.ZERO
+var _recoil_start: Vector3 = Vector3.ZERO
+var _recoil_target: Vector3 = Vector3.ZERO
+var _hit_elapsed: float = 1.0
+var _hit_duration: float = 0.20
+var _head_recoil_scale: float = 1.0
 
 @onready var _right: Node3D = $ArmRight/Pose
 @onready var _left: Node3D = $ArmLeft/Pose
 @onready var _torso: Node3D = $Torso/Pose
+@onready var _head: Node3D = $Head/Pose
+@onready var _left_leg: Node3D = $"../LegLeft"
+@onready var _right_leg: Node3D = $"../LegRight"
+@onready var _left_leg_rest: Vector3 = _left_leg.position
+@onready var _right_leg_rest: Vector3 = _right_leg.position
 @onready var bow: ArcherBow = get_node_or_null("ArmLeft/Pose/Bow") as ArcherBow
+
+
+func advance_motion(delta: float, planar_distance: float) -> void:
+	var speed: float = planar_distance / maxf(delta, 0.001)
+	var gait: float = clampf(speed / 3.2, 0.0, 1.0)
+	_walk_weight = move_toward(_walk_weight, gait, delta / WALK_BLEND_TIME)
+	_walk_phase = fposmod(_walk_phase + planar_distance * TAU / WALK_CYCLE_DISTANCE, TAU)
+	var cycle: float = sin(_walk_phase)
+	_stride = cycle * _walk_weight
+	_bob = (1.0 - absf(cycle)) * 0.046 * _walk_weight
+	_pose_leg(_left_leg, _left_leg_rest, _stride * 0.58)
+	_pose_leg(_right_leg, _right_leg_rest, -_stride * 0.58)
+
+	if _hit_elapsed < _hit_duration:
+		_hit_elapsed = minf(_hit_elapsed + delta, _hit_duration)
+		if _hit_elapsed < HIT_RISE_TIME:
+			_recoil = _recoil_start.lerp(_recoil_target, smoothstep(0.0, HIT_RISE_TIME, _hit_elapsed))
+		else:
+			_recoil = _recoil_target * (1.0 - smoothstep(HIT_RISE_TIME, _hit_duration, _hit_elapsed))
+
+
+func react_to_hit(direction: Vector2, heavy: bool, headshot: bool) -> void:
+	var push: Vector2 = direction.normalized() if not direction.is_zero_approx() else Vector2.DOWN
+	var strength: float = 1.0 if heavy else 0.60
+	_recoil_start = _recoil
+	_recoil_target = Vector3(push.y * 0.34, -push.x * 0.17, -push.x * 0.32) * strength
+	_hit_elapsed = 0.0
+	_hit_duration = 0.29 if heavy else 0.20
+	_head_recoil_scale = 1.53 if headshot else 1.05
+
+
+func locomotion() -> void:
+	_rotate_arm(_right, _walk_arm(true))
+	_rotate_arm(_left, _walk_arm(false))
+	_pose_body(0.0)
+	if bow != null:
+		_align_bow(0.0)
+		bow.set_draw(0.0, false)
 
 
 func wind_up(progress: float) -> void:
 	if bow == null:
 		var coil: float = smoothstep(0.0, 0.78, progress)
-		_rotate_arm(_right, SWORD_COILED * coil)
-		_rotate_arm(_left, Vector3(0.48 * coil, 0.0, 0.0))
-		_torso.rotation.y = -0.30 * coil
+		_rotate_arm(_right, _walk_arm(true).lerp(SWORD_COILED, coil))
+		_rotate_arm(_left, _walk_arm(false).lerp(Vector3(0.48, 0.0, 0.0), coil))
+		_pose_body(-0.30 * coil)
 	else:
 		var lift: float = smoothstep(0.0, 0.46, progress)
 		var draw: float = smoothstep(0.26, 1.0, progress)
@@ -44,30 +102,39 @@ func swing(progress: float, contact_progress: float) -> void:
 		var settle: float = 1.0 - smoothstep(follow_end, 1.0, progress)
 		_rotate_arm(_right, SWORD_CONTACT.lerp(SWORD_FOLLOW_THROUGH, carry) * settle)
 	_rotate_arm(_left, Vector3(0.48 * (1.0 - progress), 0.0, 0.0))
-	_torso.rotation.y = lerpf(-0.30, 0.25, smoothstep(0.0, contact_progress, progress)) * (1.0 - progress)
-
-
-func reset_pose() -> void:
-	_right.rotation = Vector3.ZERO
-	_right.position = Vector3.ZERO
-	_left.rotation = Vector3.ZERO
-	_left.position = Vector3.ZERO
-	_torso.rotation = Vector3.ZERO
-	if bow != null:
-		_align_bow(0.0)
-		bow.set_draw(0.0, false)
+	_pose_body(lerpf(-0.30, 0.25, smoothstep(0.0, contact_progress, progress)) * (1.0 - progress))
 
 
 func _pose_archer(lift: float, draw: float) -> void:
-	_rotate_arm(_left, BOW_ARM_ROTATION * lift)
-	_rotate_arm(_right, Vector3(lerpf(1.24, 0.83, draw), -0.10, lerpf(-1.04, -1.28, draw)) * lift)
+	_rotate_arm(_left, _walk_arm(false).lerp(BOW_ARM_ROTATION, lift))
+	var draw_arm: Vector3 = Vector3(lerpf(1.24, 0.83, draw), -0.10, lerpf(-1.04, -1.28, draw))
+	_rotate_arm(_right, _walk_arm(true).lerp(draw_arm, lift))
 	_align_bow(lift)
-	_torso.rotation.y = -0.24 * lift
+	_pose_body(-0.24 * lift)
+
+
+func _walk_arm(right: bool) -> Vector3:
+	# The bow stays closer to the body while moving, the sword arm swings freely.
+	var amplitude: float = 0.19 if bow != null else 0.36
+	return Vector3(_stride * amplitude * (1.0 if right else -1.0), 0.0, 0.0)
+
+
+func _pose_leg(leg: Node3D, rest: Vector3, pitch: float) -> void:
+	leg.rotation.x = pitch
+	leg.position = rest + HIP_PIVOT - leg.basis * HIP_PIVOT
+
+
+func _pose_body(yaw: float) -> void:
+	var shift: Vector3 = Vector3(-_recoil.z * 0.22, _bob, _recoil.x * 0.22)
+	_torso.position = shift
+	_torso.rotation = Vector3(_walk_weight * 0.10, yaw - _stride * 0.10, _stride * 0.043) + _recoil
+	_head.position = shift
+	_head.rotation = Vector3(-_walk_weight * 0.048, _stride * 0.05, 0.0) + _recoil * _head_recoil_scale
 
 
 func _rotate_arm(arm: Node3D, angle: Vector3) -> void:
-	arm.rotation = angle
-	arm.position = SHOULDER_PIVOT - arm.basis * SHOULDER_PIVOT
+	arm.rotation = angle + _recoil * 0.50
+	arm.position = SHOULDER_PIVOT - arm.basis * SHOULDER_PIVOT + Vector3.UP * _bob
 
 
 func _align_bow(lift: float) -> void:

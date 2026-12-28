@@ -10,7 +10,7 @@
 default_data_path = "res://data/enemies/skeleton_archer.tres"
 projectile_scene = ExtResource("2")
 
-[node name="Cowl" parent="Limbs/Head" instance=ExtResource("3")]
+[node name="Cowl" parent="Limbs/Head/Pose" instance=ExtResource("3")]
 position = Vector3(0, 0.02, 0.13)
 
 [node name="Quiver" parent="Limbs/Torso/Pose" instance=ExtResource("4")]
