@@ -292,30 +292,39 @@ func _is_target_stunned(target: Node) -> bool:
 func _update_viewmodel_pose(delta: float) -> void:
 	_sway_offset = _sway_offset.lerp(Vector2.ZERO, minf(1.0, delta * 10.0))
 
+	# Базовая боевая стойка: клинок слегка наклонён вперёд (-X) и внутрь (+Z)
 	var target_pos: Vector3 = _mount_rest_pos + Vector3(_sway_offset.x, _sway_offset.y, 0.0)
-	var target_rot: Vector3 = _mount_rest_rot
+	var target_rot: Vector3 = _mount_rest_rot + Vector3(-0.22, 0.12, 0.08)
 
 	match state:
 		CombatState.CHARGING:
+			# Замах вверх и назад для рубящего удара лезвием сверху вниз
 			var t: float = clampf(_charge_timer / maxf(0.05, current_weapon.heavy_charge_time), 0.0, 1.0)
-			target_pos += Vector3(0.14 * t, 0.16 * t, 0.18 * t)
-			target_rot += Vector3(0.55 * t, -0.35 * t, -0.25 * t)
+			target_pos += Vector3(0.08 * t, 0.24 * t, 0.12 * t)
+			target_rot += Vector3(0.65 * t, -0.15 * t, -0.22 * t)
 		CombatState.SWINGING:
 			var progress: float = 1.0 - clampf(_state_timer / maxf(0.01, _swing_duration), 0.0, 1.0)
-			var swing_arc: float = sin(progress * PI)
 			if _swing_is_heavy:
-				target_pos += Vector3(-0.26 * swing_arc, -0.18 * swing_arc, -0.32 * swing_arc)
-				target_rot += Vector3(-1.35 * swing_arc, 0.45 * swing_arc, 0.35 * swing_arc)
+				# Мощный рубящий удар лезвием сверху вниз (-X опускает остриё вперёд и вниз)
+				var cleave: float = lerpf(0.55, -1.65, clampf(progress * 1.25, 0.0, 1.0))
+				target_pos += Vector3(-0.24 * progress, lerpf(0.2, -0.22, progress), -0.34 * sin(progress * PI))
+				target_rot = Vector3(cleave, 0.0, 0.18 * (1.0 - progress))
 			else:
-				var dir: float = -1.0 if (_combo_step % 2 == 0) else 1.0
-				target_pos += Vector3(0.32 * dir * swing_arc, -0.06 * swing_arc, -0.24 * swing_arc)
-				target_rot += Vector3(-0.65 * swing_arc, 1.15 * dir * swing_arc, 0.55 * dir * swing_arc)
+				# Диагональный рубящий взмах лезвием вперёд через центр экрана
+				var dir: float = 1.0 if (_combo_step % 2 == 0) else -1.0
+				var sweep: float = lerpf(-0.9, 1.0, clampf(progress * 1.2, 0.0, 1.0))
+				var arc: float = sin(progress * PI)
+				target_pos += Vector3(-0.38 * dir * sweep * 0.5, -0.06 * arc, -0.26 * arc)
+				# -X наклоняет лезвие вперёд к врагу, Z поворачивает плоскость клинка в сторону удара
+				target_rot = Vector3(-1.05 * arc - 0.35, 0.35 * dir * sweep, 1.05 * dir * sweep)
 		CombatState.BLOCKING:
-			target_pos = Vector3(-0.04, -0.18, -0.44)
-			target_rot = Vector3(0.15, 0.55, 0.95)
+			# Гарда перед собой — клинок поперёк экрана
+			target_pos = Vector3(-0.08, -0.14, -0.44)
+			target_rot = Vector3(-0.2, 0.35, 1.15)
 		CombatState.RECOVERING:
-			target_pos += Vector3(0.0, -0.05, 0.06)
+			target_pos += Vector3(0.0, -0.06, 0.05)
+			target_rot += Vector3(-0.18, 0.0, 0.0)
 
-	var lerp_speed: float = 22.0 if state == CombatState.SWINGING else 14.0
+	var lerp_speed: float = 26.0 if state == CombatState.SWINGING else 14.0
 	weapon_mount.position = weapon_mount.position.lerp(target_pos, minf(1.0, delta * lerp_speed))
 	weapon_mount.rotation = weapon_mount.rotation.lerp(target_rot, minf(1.0, delta * lerp_speed))

@@ -10,9 +10,9 @@ metallic = 0.8
 roughness = 0.42
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_edge"]
-albedo_color = Color(0.72, 0.72, 0.74, 1)
+albedo_color = Color(0.75, 0.76, 0.78, 1)
 metallic = 0.85
-roughness = 0.28
+roughness = 0.26
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_shaft"]
 top_radius = 0.026
@@ -21,10 +21,10 @@ height = 1.15
 radial_segments = 6
 
 [sub_resource type="BoxMesh" id="BoxMesh_head"]
-size = Vector3(0.42, 0.28, 0.05)
+size = Vector3(0.055, 0.28, 0.42)
 
 [sub_resource type="BoxMesh" id="BoxMesh_edge"]
-size = Vector3(0.46, 0.32, 0.02)
+size = Vector3(0.022, 0.32, 0.46)
 
 [node name="GreataxeVM" type="Node3D"]
 
@@ -34,11 +34,11 @@ material_override = SubResource("StandardMaterial3D_wood")
 mesh = SubResource("CylinderMesh_shaft")
 
 [node name="AxeHead" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.78, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.78, -0.04)
 material_override = SubResource("StandardMaterial3D_iron")
 mesh = SubResource("BoxMesh_head")
 
 [node name="AxeEdge" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.78, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.78, -0.04)
 material_override = SubResource("StandardMaterial3D_edge")
 mesh = SubResource("BoxMesh_edge")
