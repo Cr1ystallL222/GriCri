@@ -1,35 +1,82 @@
-# Архитектура и зоны ответственности
+# Архитектура и зоны ответственности — Черновик v1
 
-> Заполняется после выбора движка и согласования MVP. Оба ИИ-агента ориентируются на этот файл.
+> **Статус:** Черновик v1 (на согласование с напарником). Оба ИИ-агента (Antigravity и Codex) обязаны соблюдать границы модулей и общие контракты из этого файла.
 
 ## 1. Технологический стек
 
-- **Движок:** `TBD`
-- **Язык:** `TBD`
-- **Дополнительные библиотеки / плагины:** `TBD`
+- **Движок:** Godot 4.x (рекомендуется последняя стабильная 4.3 / 4.4 — зафиксировать точную версию перед созданием `project.godot`, чтобы у обоих разработчиков была одинаковая).
+- **Язык:** GDScript (строгая типизация: всегда указывать типы переменных, аргументов и возвращаемых значений).
+- **Рендер:** Forward+ или Compatibility (уточнить на старте; PSX-постпроцесс работает на обоих через `SubViewport` + `CanvasItem` шейдер).
+- **3D / Ассеты:** `.glb` / `.gltf` (Blender + CC0 паки KayKit / Kenney / Quaternius).
 
-## 2. Структура проекта
+## 2. Структура проекта (план)
 
 ```text
 /
-├── AGENTS.md          # Правила для Antigravity и Codex
-├── README.md          # Обзор и инструкции по Git
-├── docs/              # Документация (GDD, архитектура, задачи)
-└── ...                # Папки движка и исходников (добавить после выбора стека)
+├── AGENTS.md                  # Правила для Antigravity и Codex
+├── README.md                  # Обзор и Git-инструкция
+├── docs/                      # Документация (GDD, архитектура, задачи)
+└── game/                      # Корень проекта Godot (project.godot)
+    ├── assets/                # 3D-модели (.glb), текстуры, звуки, шрифты
+    ├── shaders/               # PSX-постпроцесс, туман, брызги, хит-флеш
+    ├── autoload/              # Глобальные синглтоны (EventBus, GameManager, SaveManager)
+    ├── data/                  # Data-driven ресурсы (.tres): weapons/, enemies/, upgrades/, curses/, waves/
+    ├── scenes/
+    │   ├── core/              # Общие компоненты (HitboxComponent, HurtboxComponent, HealthComponent)
+    │   ├── player/            # Контроллер игрока, камера, руки, система оружия и парирования
+    │   ├── enemies/           # Базовый враг, конкретные враги, босс, отлетающие конечности (gibs)
+    │   ├── arenas/            # Арена 1, Арена 2, спавнер волн, Кровавый алтарь
+    │   └── ui/                # HUD, выбор апгрейдов/проклятий, меню паузы, хаб мета-прогрессии
+    └── scripts/
+        └── resources/         # Классы Resource: WeaponData, EnemyData, UpgradeData, CurseData, WaveData
 ```
 
 ## 3. Разделение зон ответственности
 
-Чтобы агенты не конфликтовали на одних и тех же файлах, фиксируем владельцев модулей:
+Разделение по вертикальным системам, чтобы минимизировать конфликты в `.tscn` и `.gd` файлах:
 
-| Модуль / папка | Ответственный | Описание |
+| Зона / папки | Ответственный | Что входит |
 | --- | --- | --- |
-| `TBD` | Разработчик 1 | ... |
-| `TBD` | Разработчик 2 | ... |
-| `docs/` | Оба | Общая документация и контракты |
+| `scenes/player/`, `data/weapons/`, `shaders/` | **Dev 1 + Antigravity** | Движение игрока (1st person, dash, стамина), ближний бой (лёгкие/тяжёлые удары), парирование и казни, система оружия (3–4 вида), расчленёнка/gibs и боевой импакт (хитстоп, тряска камеры), PSX-шейдер и камера |
+| `scenes/enemies/`, `scenes/arenas/`, `scenes/ui/`, `data/enemies/`, `data/upgrades/`, `data/curses/`, `data/waves/` | **Dev 2 + Codex** | Враги (4–5 типов + ИИ-навигация + босс), 2 арены-крипты и освещение, спавнер волн, Кровавый алтарь (апгрейды и проклятия), HUD/меню, мета-прогрессия и сохранения |
+| `autoload/`, `scenes/core/`, `scripts/resources/`, `docs/` | **Общая зона (по согласованию)** | Контракты между системами (`EventBus`, `DamageData`, `Hitbox`/`Hurtbox`, базовые `Resource`-классы). Меняются только осознанно и с уведомлением второго разработчика |
 
 ## 4. Общие контракты и интерфейсы
 
-_Здесь фиксируем общие структуры данных, события, форматы конфигов и сейвов, на которые опираются оба разработчика._
+Чтобы боёвка (Dev 1) и враги/арены/UI (Dev 2) стыковались без переписывания чужого кода, фиксируем минимальный набор общих контрактов:
 
-- `TBD`
+### 4.1. `DamageData` (`scripts/resources/damage_data.gd`)
+Передаётся при каждом попадании из `HitboxComponent` в `HurtboxComponent`:
+- `amount: float` — базовый урон
+- `knockback_force: float` — сила отбрасывания
+- `hit_point: Vector3` — точка попадания в мировых координатах (для спавна частиц и расчленёнки)
+- `hit_normal: Vector3` — нормаль удара
+- `is_heavy: bool` — тяжёлый ли удар (влияет на пробитие блока и расчленёнку)
+- `is_execution: bool` — казнь после парирования
+- `can_dismember: bool` — может ли отрубить конечность
+- `source: Node` — кто нанёс удар (игрок или враг)
+
+### 4.2. Боевые компоненты (`scenes/core/`)
+- `HitboxComponent` (`Area3D`) — активная зона удара (включается на кадрах анимации атаки).
+- `HurtboxComponent` (`Area3D`) — зона получения урона (может иметь `limb_zone: StringName`, например `&"head"`, `&"arm_l"`, `&"arm_r"`, `&"torso"` для расчленёнки).
+- Враг предоставляет метод реакции на парирование (например, `on_parried(stun_duration: float)`), который переводит врага в состояние оглушения (`STUNNED`), открытое для казни.
+
+### 4.3. `EventBus` (`autoload/event_bus.gd`)
+Глобальные сигналы для слабой связанности между боёвкой, ареной, аудио и UI:
+- `player_health_changed(current: float, max_hp: float)`
+- `player_stamina_changed(current: float, max_stamina: float)`
+- `player_died()`
+- `weapon_changed(weapon_data: Resource)`
+- `enemy_parried(enemy: Node, hit_point: Vector3)`
+- `enemy_dismembered(enemy: Node, limb_zone: StringName, hit_point: Vector3)`
+- `enemy_killed(enemy: Node, is_execution: bool, souls_reward: int)`
+- `wave_started(wave_index: int, total_enemies: int)`
+- `wave_cleared(wave_index: int)`
+- `altar_opened()` / `upgrade_selected(upgrade_data: Resource)` / `curse_applied(curse_data: Resource)`
+- `souls_changed(total_souls: int)`
+
+### 4.4. Data-driven ресурсы (`scripts/resources/`)
+- `WeaponData` — имя, модель, урон (light/heavy), скорость, дальность, затраты стамины, окно парирования, шанс расчленёнки.
+- `EnemyData` — имя, HP, скорость, урон, окно атаки (когда можно парировать), награда в душах.
+- `UpgradeData` / `CurseData` — id, название, описание, модификаторы статов (словарь или типизированные поля).
+- `SaveData` — сохранённые души, купленные мета-улучшения, разблокированное оружие (JSON в `user://save.json`).
