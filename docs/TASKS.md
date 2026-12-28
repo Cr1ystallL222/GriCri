@@ -4,16 +4,16 @@
 
 ## В работе
 
-- _Пока пусто (ждём согласования черновика GDD и архитектуры с напарником)_
+- _Шаг 0 завершён — можно разбирать задачи Спринта 1 в отдельные ветки (`feat/...`)_
 
 ---
 
-## Бэклог — Шаг 0: Согласование и каркас (День 1)
+## Бэклог — Шаг 0: Согласование и каркас (День 1) — ГОТОВО
 
-- [ ] Созвониться с напарником, утвердить/подправить `docs/GDD.md` и `docs/ARCHITECTURE.md`
+- [x] Созвониться с напарником, утвердить/подправить `docs/GDD.md` и `docs/ARCHITECTURE.md`
 - [x] Зафиксировать одинаковую версию движка: **Godot 4.8-stable (Standard)**
-- [ ] Создать пустой проект Godot в `game/` и общие контракты (`EventBus`, `DamageData`, `HitboxComponent`, `HurtboxComponent`, `Resource`-классы)
-- [ ] Настроить тестовую сцену-песочницу (`test_sandbox.tscn`) для независимой проверки боёвки и врагов
+- [x] Создать пустой проект Godot в `game/` и общие контракты (`EventBus`, `DamageData`, `HitboxComponent`, `HurtboxComponent`, `HealthComponent`, `Resource`-классы)
+- [x] Настроить тестовую сцену-песочницу (`test_sandbox.tscn`) для независимой проверки боёвки и врагов
 
 ---
 
@@ -65,3 +65,4 @@
 
 - [x] Инициализирован Git-репозиторий, привязан GitHub (`GriCri`) и создан базовый скелет (`AGENTS.md`, `.gitignore`, `.gitattributes`, `docs/`)
 - [x] Сформирован черновик v1 для `docs/GDD.md`, `docs/ARCHITECTURE.md` и `docs/TASKS.md`
+- [x] Собран каркас проекта Godot 4.8 в `game/`, общие контракты (`EventBus`, `GameManager`, `SaveManager`, `DamageData`, `Hitbox/Hurtbox/Health`, `Resource`-классы) и сцена-песочница `test_sandbox.tscn`
