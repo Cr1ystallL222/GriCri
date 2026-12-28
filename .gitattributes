@@ -1,0 +1,30 @@
+# Единые переносы строк, чтобы не было лишних диффов между Windows / macOS / Linux
+* text=auto eol=lf
+
+# Windows-скрипты
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Бинарные игровые ассеты
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.psd binary
+*.ase binary
+*.aseprite binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.flac binary
+*.fbx binary
+*.glb binary
+*.gltf binary
+*.blend binary
+*.obj binary
+*.ttf binary
+*.otf binary
+*.woff2 binary
+*.zip binary
