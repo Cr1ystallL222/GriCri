@@ -4,7 +4,7 @@ const PARRY_FLASH_SECONDS: float = 0.55
 
 var _parry_flash_remaining: float = 0.0
 
-@onready var _hp: ProgressBar = %Health
+@onready var _hp: ShaderMaterial = %Health.material as ShaderMaterial
 @onready var _stamina: ProgressBar = %Stamina
 @onready var _hp_value: Label = %HealthValue
 @onready var _stamina_value: Label = %StaminaValue
@@ -49,8 +49,7 @@ func hide_parry() -> void:
 
 
 func _on_health_changed(current: float, maximum: float) -> void:
-	_hp.max_value = maxf(1.0, maximum)
-	_hp.value = current
+	_hp.set_shader_parameter(&"fill_amount", clampf(current / maxf(1.0, maximum), 0.0, 1.0))
 	_hp_value.text = "%d / %d" % [ceili(current), ceili(maximum)]
 
 
