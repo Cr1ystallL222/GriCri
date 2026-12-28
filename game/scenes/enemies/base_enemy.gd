@@ -24,6 +24,7 @@ var state: State = State.IDLE
 var _elapsed: float = 0.0
 var _stun_duration: float = 0.0
 var _attack_committed: bool = false
+var _windup_cued: bool = false
 var _death_origin: Vector3
 var _death_basis: Basis
 var _death_direction: Vector3
@@ -34,6 +35,7 @@ var _scattered: bool = false
 @onready var _agent: NavigationAgent3D = $NavigationAgent3D
 @onready var _hitbox: HitboxComponent = $Hitbox
 @onready var _limbs: SkeletonAttackPose = $Limbs
+@onready var _sounds: SkeletonCombatAudio = $CombatAudio
 @onready var _windup_marker: MeshInstance3D = $WindupMarker
 
 
@@ -42,6 +44,8 @@ func _ready() -> void:
 		data = load(default_data_path) as EnemyData
 	if data == null:
 		data = EnemyData.new()
+	_sounds.configure(projectile_scene != null)
+	_limbs.foot_planted.connect(_sounds.play_footstep)
 	_health.reset_health(data.max_hp * health_multiplier)
 	_health.damaged.connect(_on_damaged)
 	_health.died.connect(_on_died)
@@ -166,20 +170,32 @@ func _change_state(next_state: State) -> void:
 	state = next_state
 	_elapsed = 0.0
 	_attack_committed = false
+	_windup_cued = false
+	if state != State.WINDUP and state != State.ATTACK:
+		_sounds.cancel_attack()
 	_windup_marker.visible = state == State.ATTACK and projectile_scene == null
 
 	# Damage and parry callbacks can run while physics queries are being flushed.
 	_hitbox.set_deferred(&"monitoring", false)
 	if state != State.DEAD:
 		_update_attack_pose()
-	if state == State.ATTACK and projectile_scene != null:
-		_commit_attack()
+	if state == State.ATTACK:
+		if projectile_scene == null:
+			_sounds.play_release(false)
+		else:
+			_commit_attack()
 
 
 func _update_attack_pose() -> void:
 	match state:
 		State.WINDUP:
-			_limbs.wind_up(clampf(_elapsed / maxf(data.windup_time, 0.001), 0.0, 1.0))
+			var progress: float = clampf(_elapsed / maxf(data.windup_time, 0.001), 0.0, 1.0)
+			_limbs.wind_up(progress)
+			var is_archer: bool = projectile_scene != null
+			var cue_progress: float = SkeletonAttackPose.BOW_DRAW_START if is_archer else 0.0
+			if not _windup_cued and progress >= cue_progress:
+				_windup_cued = true
+				_sounds.play_windup(is_archer)
 		State.ATTACK:
 			_limbs.swing(clampf(_elapsed / ATTACK_DURATION, 0.0, 1.0), SWORD_CONTACT_TIME / ATTACK_DURATION)
 		_:
@@ -210,6 +226,7 @@ func _shoot() -> void:
 	projectile.owner_actor = self
 	projectile.damage_data = _hitbox.damage_data
 	get_parent().add_child(projectile)
+	_sounds.play_release(true)
 
 
 func _on_limb_hit(damage: DamageData, zone: StringName, limb: HurtboxComponent) -> void:
@@ -285,7 +302,9 @@ func _scatter_corpse() -> void:
 			_scatter_limb(limb, _death_origin, kick)
 	SkeletonBoneEffects.scatter_part(parent, $LegLeft, _death_origin, Vector3(0.15, 0.64, 0.19), kick)
 	SkeletonBoneEffects.scatter_part(parent, $LegRight, _death_origin, Vector3(0.15, 0.64, 0.19), kick)
-	_emit_bone_chips(_death_origin + _death_direction * 0.95 + Vector3.UP * 0.25, Vector3.UP, 24)
+	var scatter_point: Vector3 = _death_origin + _death_direction * 0.95 + Vector3.UP * 0.25
+	_emit_bone_chips(scatter_point, Vector3.UP, 24)
+	_sounds.play_scatter(parent, scatter_point)
 	hide()
 
 

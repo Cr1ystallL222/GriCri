@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://scenes/enemies/base_enemy.gd" id="1"]
 [ext_resource type="Script" path="res://scenes/core/health_component.gd" id="2"]
@@ -11,6 +11,7 @@
 [ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/leg.glb" id="7"]
 
 [ext_resource type="Script" path="res://scenes/enemies/skeleton_attack_pose.gd" id="AttackPose"]
+[ext_resource type="Script" path="res://scenes/enemies/skeleton_combat_audio.gd" id="CombatAudio"]
 
 [sub_resource type="CapsuleShape3D" id="BodyShape"]
 radius = 0.34
@@ -149,3 +150,17 @@ script = ExtResource("HitboxScript")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Hitbox"]
 shape = SubResource("AttackShape")
+
+[node name="CombatAudio" type="Node3D" parent="."]
+script = ExtResource("CombatAudio")
+
+[node name="Footstep" type="AudioStreamPlayer3D" parent="CombatAudio"]
+top_level = true
+volume_db = -8.0
+unit_size = 4.2
+max_distance = 19.0
+
+[node name="Attack" type="AudioStreamPlayer3D" parent="CombatAudio"]
+position = Vector3(0, 1.1, 0)
+unit_size = 4.0
+max_distance = 24.0

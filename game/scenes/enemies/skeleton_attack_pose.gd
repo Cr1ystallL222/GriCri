@@ -1,6 +1,8 @@
 class_name SkeletonAttackPose
 extends Node3D
 
+signal foot_planted(at: Vector3)
+
 const SWORD_COILED: Vector3 = Vector3(1.93, -0.64, -0.34)
 const SWORD_CONTACT: Vector3 = Vector3(0.75, 0.88, 0.26)
 const SWORD_FOLLOW_THROUGH: Vector3 = Vector3(0.28, 1.45, 0.48)
@@ -12,6 +14,7 @@ const BOW_GRIP: Vector3 = Vector3(-0.36, -0.235, -0.251)
 const WALK_CYCLE_DISTANCE: float = 1.85
 const WALK_BLEND_TIME: float = 0.17
 const HIT_RISE_TIME: float = 0.045
+const BOW_DRAW_START: float = 0.26
 
 var _walk_phase: float = 0.0
 var _walk_weight: float = 0.0
@@ -39,12 +42,19 @@ func advance_motion(delta: float, planar_distance: float) -> void:
 	var speed: float = planar_distance / maxf(delta, 0.001)
 	var gait: float = clampf(speed / 3.2, 0.0, 1.0)
 	_walk_weight = move_toward(_walk_weight, gait, delta / WALK_BLEND_TIME)
-	_walk_phase = fposmod(_walk_phase + planar_distance * TAU / WALK_CYCLE_DISTANCE, TAU)
+	var next_phase: float = _walk_phase + planar_distance * TAU / WALK_CYCLE_DISTANCE
+	# The advancing foot plants at each extremum of the same leg swing.
+	var previous_plant: int = floori((_walk_phase + PI * 0.5) / PI)
+	var next_plant: int = floori((next_phase + PI * 0.5) / PI)
+	_walk_phase = fposmod(next_phase, TAU)
 	var cycle: float = sin(_walk_phase)
 	_stride = cycle * _walk_weight
 	_bob = (1.0 - absf(cycle)) * 0.046 * _walk_weight
 	_pose_leg(_left_leg, _left_leg_rest, _stride * 0.58)
 	_pose_leg(_right_leg, _right_leg_rest, -_stride * 0.58)
+	if next_plant != previous_plant and speed > 0.18:
+		var foot: Node3D = _left_leg if next_plant % 2 == 1 else _right_leg
+		foot_planted.emit(foot.to_global(Vector3(0.0, -0.32, -0.06)))
 
 	if _hit_elapsed < _hit_duration:
 		_hit_elapsed = minf(_hit_elapsed + delta, _hit_duration)
@@ -81,7 +91,7 @@ func wind_up(progress: float) -> void:
 		_pose_body(-0.30 * coil)
 	else:
 		var lift: float = smoothstep(0.0, 0.46, progress)
-		var draw: float = smoothstep(0.26, 1.0, progress)
+		var draw: float = smoothstep(BOW_DRAW_START, 1.0, progress)
 		_pose_archer(lift, draw)
 		bow.set_draw(draw, progress >= 0.20)
 
