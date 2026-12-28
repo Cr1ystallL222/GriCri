@@ -10,6 +10,7 @@ const SWORD_ACTIVE_TIME: float = 0.17
 const DEATH_FALL_TIME: float = 0.46
 const DEATH_SCATTER_TIME: float = 0.32
 const EMERGE_TIME: float = 1.05
+const EMERGE_VOICE_PHASE: float = 0.36
 const EMERGE_CLEARANCE_PHASE: float = 0.82
 const ACTOR_MASK: int = 2 | 4
 
@@ -29,6 +30,7 @@ var _elapsed: float = 0.0
 var _stun_duration: float = 0.0
 var _attack_committed: bool = false
 var _windup_cued: bool = false
+var _emergence_cued: bool = false
 var _death_origin: Vector3
 var _death_basis: Basis
 var _death_direction: Vector3
@@ -153,6 +155,8 @@ func _start_emergence() -> void:
 		_face(target.global_position - global_position)
 	_limbs.emerge(0.0)
 	_spawn_dust.restart()
+	_emergence_cued = false
+	_spawn_ground_fracture()
 
 
 func _advance_emergence() -> void:
@@ -162,6 +166,9 @@ func _advance_emergence() -> void:
 		progress = EMERGE_CLEARANCE_PHASE
 		_elapsed = EMERGE_CLEARANCE_PHASE * EMERGE_TIME
 	_limbs.emerge(progress)
+	if not _emergence_cued and progress >= EMERGE_VOICE_PHASE:
+		_emergence_cued = true
+		_sounds.play_emergence()
 	if progress < 1.0:
 		return
 
@@ -170,6 +177,20 @@ func _advance_emergence() -> void:
 	for limb: Node in _limbs.get_children():
 		(limb as HurtboxComponent).monitorable = true
 	_change_state(State.CHASE if is_instance_valid(target) else State.IDLE)
+
+
+func _spawn_ground_fracture() -> void:
+	var parent: Node3D = get_parent_node_3d()
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		global_position + Vector3.UP * 0.18, global_position - Vector3.UP * 0.40, WORLD_MASK
+	)
+	var surface: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
+	var floor_point: Vector3 = surface.get("position", global_position - Vector3.UP * 0.04)
+	var fracture: SkeletonFloorFracture = SkeletonFloorFracture.new()
+	fracture.name = "GroundFracture"
+	fracture.position = parent.to_local(floor_point + Vector3.UP * 0.022)
+	fracture.rotation.y = randf_range(0.0, TAU)
+	parent.add_child(fracture, true)
 
 
 func _has_standing_room() -> bool:
