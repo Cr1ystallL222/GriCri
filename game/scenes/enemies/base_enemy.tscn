@@ -1,9 +1,14 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://scenes/enemies/base_enemy.gd" id="1"]
 [ext_resource type="Script" path="res://scenes/core/health_component.gd" id="2"]
 [ext_resource type="Script" path="res://scenes/core/hurtbox_component.gd" id="3"]
-[ext_resource type="Script" path="res://scenes/core/hitbox_component.gd" id="4"]
+[ext_resource type="Script" path="res://scenes/core/hitbox_component.gd" id="HitboxScript"]
+
+[ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/ribcage.glb" id="4"]
+[ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/skull.glb" id="5"]
+[ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/arm.glb" id="6"]
+[ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/leg.glb" id="7"]
 
 [sub_resource type="CapsuleShape3D" id="BodyShape"]
 radius = 0.34
@@ -11,14 +16,6 @@ height = 1.65
 
 [sub_resource type="BoxShape3D" id="AttackShape"]
 size = Vector3(1.05, 1.35, 1.8)
-
-[sub_resource type="StandardMaterial3D" id="Bone"]
-albedo_color = Color(0.75, 0.68, 0.53, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="LegMesh"]
-material = SubResource("Bone")
-size = Vector3(0.18, 0.64, 0.22)
 
 [sub_resource type="StandardMaterial3D" id="WarningMaterial"]
 shading_mode = 0
@@ -31,29 +28,13 @@ size = Vector3(0.24, 0.08, 0.24)
 [sub_resource type="BoxShape3D" id="TorsoShape"]
 size = Vector3(0.58, 0.6, 0.34)
 
-[sub_resource type="BoxMesh" id="TorsoMesh"]
-material = SubResource("Bone")
-size = Vector3(0.58, 0.6, 0.34)
-
 [sub_resource type="BoxShape3D" id="HeadShape"]
-size = Vector3(0.36, 0.36, 0.34)
-
-[sub_resource type="BoxMesh" id="HeadMesh"]
-material = SubResource("Bone")
 size = Vector3(0.36, 0.36, 0.34)
 
 [sub_resource type="BoxShape3D" id="ArmLeftShape"]
 size = Vector3(0.22, 0.64, 0.24)
 
-[sub_resource type="BoxMesh" id="ArmLeftMesh"]
-material = SubResource("Bone")
-size = Vector3(0.22, 0.64, 0.24)
-
 [sub_resource type="BoxShape3D" id="ArmRightShape"]
-size = Vector3(0.22, 0.64, 0.24)
-
-[sub_resource type="BoxMesh" id="ArmRightMesh"]
-material = SubResource("Bone")
 size = Vector3(0.22, 0.64, 0.24)
 
 [node name="BaseEnemy" type="CharacterBody3D"]
@@ -89,8 +70,7 @@ dismemberable = true
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Limbs/Torso"]
 shape = SubResource("TorsoShape")
 
-[node name="Mesh" type="MeshInstance3D" parent="Limbs/Torso"]
-mesh = SubResource("TorsoMesh")
+[node name="Model" parent="Limbs/Torso" instance=ExtResource("4")]
 
 [node name="Head" type="Area3D" parent="Limbs"]
 position = Vector3(0, 1.55, 0)
@@ -105,8 +85,7 @@ dismemberable = true
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Limbs/Head"]
 shape = SubResource("HeadShape")
 
-[node name="Mesh" type="MeshInstance3D" parent="Limbs/Head"]
-mesh = SubResource("HeadMesh")
+[node name="Model" parent="Limbs/Head" instance=ExtResource("5")]
 
 [node name="ArmLeft" type="Area3D" parent="Limbs"]
 position = Vector3(-0.44, 1.02, 0)
@@ -121,8 +100,7 @@ dismemberable = true
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Limbs/ArmLeft"]
 shape = SubResource("ArmLeftShape")
 
-[node name="Mesh" type="MeshInstance3D" parent="Limbs/ArmLeft"]
-mesh = SubResource("ArmLeftMesh")
+[node name="Model" parent="Limbs/ArmLeft" instance=ExtResource("6")]
 
 [node name="ArmRight" type="Area3D" parent="Limbs"]
 position = Vector3(0.44, 1.02, 0)
@@ -137,16 +115,13 @@ dismemberable = true
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Limbs/ArmRight"]
 shape = SubResource("ArmRightShape")
 
-[node name="Mesh" type="MeshInstance3D" parent="Limbs/ArmRight"]
-mesh = SubResource("ArmRightMesh")
+[node name="Model" parent="Limbs/ArmRight" instance=ExtResource("6")]
 
-[node name="LegLeft" type="MeshInstance3D" parent="."]
+[node name="LegLeft" parent="." instance=ExtResource("7")]
 position = Vector3(-0.15, 0.35, 0)
-mesh = SubResource("LegMesh")
 
-[node name="LegRight" type="MeshInstance3D" parent="."]
+[node name="LegRight" parent="." instance=ExtResource("7")]
 position = Vector3(0.15, 0.35, 0)
-mesh = SubResource("LegMesh")
 
 [node name="WindupMarker" type="MeshInstance3D" parent="."]
 visible = false
@@ -159,7 +134,7 @@ collision_layer = 32
 collision_mask = 16
 monitoring = false
 monitorable = false
-script = ExtResource("4")
+script = ExtResource("HitboxScript")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Hitbox"]
 shape = SubResource("AttackShape")

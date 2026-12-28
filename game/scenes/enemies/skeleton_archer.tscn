@@ -2,34 +2,20 @@
 
 [ext_resource type="PackedScene" path="res://scenes/enemies/base_enemy.tscn" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/enemies/enemy_projectile.tscn" id="2"]
-
-[sub_resource type="StandardMaterial3D" id="Leather"]
-albedo_color = Color(0.48, 0.19, 0.12, 1)
-roughness = 0.95
-
-[sub_resource type="BoxMesh" id="Quiver"]
-material = SubResource("Leather")
-size = Vector3(0.25, 0.62, 0.18)
-
-[sub_resource type="BoxMesh" id="Bow"]
-material = SubResource("Leather")
-size = Vector3(0.1, 0.46, 0.13)
+[ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/archer_cowl.glb" id="3"]
+[ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/archer_quiver.glb" id="4"]
+[ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/archer_bow.glb" id="5"]
 
 [node name="SkeletonArcher" instance=ExtResource("1")]
 default_data_path = "res://data/enemies/skeleton_archer.tres"
 projectile_scene = ExtResource("2")
 
-[node name="Quiver" type="MeshInstance3D" parent="Limbs/Torso"]
-position = Vector3(0.18, 0.25, 0.23)
-rotation = Vector3(0, 0, -0.32)
-mesh = SubResource("Quiver")
+[node name="Cowl" parent="Limbs/Head" instance=ExtResource("3")]
+position = Vector3(0, 0.02, 0.13)
 
-[node name="BowUpper" type="MeshInstance3D" parent="Limbs/ArmLeft"]
-position = Vector3(0, 0.03, -0.52)
-rotation = Vector3(-0.65, 0, 0)
-mesh = SubResource("Bow")
+[node name="Quiver" parent="Limbs/Torso" instance=ExtResource("4")]
 
-[node name="BowLower" type="MeshInstance3D" parent="Limbs/ArmLeft"]
-position = Vector3(0, -0.32, -0.52)
-rotation = Vector3(0.65, 0, 0)
-mesh = SubResource("Bow")
+[node name="Bow" parent="Limbs/ArmLeft" instance=ExtResource("5")]
+
+[node name="WindupMarker" parent="." index="6"]
+position = Vector3(0, 2.15, 0)
