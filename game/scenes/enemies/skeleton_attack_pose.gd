@@ -3,22 +3,24 @@ extends Node3D
 
 signal foot_planted(at: Vector3)
 
+const Leg := preload("res://scenes/enemies/skeleton_leg.gd")
 const SWORD_COILED: Vector3 = Vector3(1.93, -0.64, -0.34)
 const SWORD_CONTACT: Vector3 = Vector3(0.75, 0.88, 0.26)
 const SWORD_FOLLOW_THROUGH: Vector3 = Vector3(0.28, 1.45, 0.48)
 const SHOULDER_PIVOT: Vector3 = Vector3(0.0, 0.265, 0.0)
-const HIP_PIVOT: Vector3 = Vector3(0.0, 0.33, 0.0)
-const BOW_ARM_ROTATION: Vector3 = Vector3(1.13, 0.12, 0.58)
+const BOW_ARM_ROTATION: Vector3 = Vector3(1.55, -0.16, 0.60)
 const BOW_WRIST: Vector3 = Vector3(0.0, -0.27, -0.06)
-const BOW_GRIP: Vector3 = Vector3(-0.36, -0.235, -0.251)
-const WALK_CYCLE_DISTANCE: float = 1.85
-const WALK_BLEND_TIME: float = 0.17
+const BOW_GRIP: Vector3 = Vector3(-0.014, -0.234, -0.276)
+const WALK_CYCLE_DISTANCE: float = 1.72
+const WALK_BLEND_TIME: float = 0.23
 const HIT_RISE_TIME: float = 0.045
 const BOW_DRAW_START: float = 0.26
 
 var _walk_phase: float = 0.0
 var _walk_weight: float = 0.0
 var _stride: float = 0.0
+var _sway: float = 0.0
+var _roll: float = 0.0
 var _bob: float = 0.0
 var _recoil: Vector3 = Vector3.ZERO
 var _recoil_start: Vector3 = Vector3.ZERO
@@ -31,12 +33,15 @@ var _head_recoil_scale: float = 1.0
 @onready var _left: Node3D = $ArmLeft/Pose
 @onready var _torso: Node3D = $Torso/Pose
 @onready var _head: Node3D = $Head/Pose
-@onready var _left_leg: Node3D = $"../LegLeft"
-@onready var _right_leg: Node3D = $"../LegRight"
-@onready var _left_leg_rest: Vector3 = _left_leg.position
-@onready var _right_leg_rest: Vector3 = _right_leg.position
+@onready var _left_step: Leg = Leg.new($"../LegLeft")
+@onready var _right_step: Leg = Leg.new($"../LegRight")
 @onready var bow: ArcherBow = get_node_or_null("ArmLeft/Pose/Bow") as ArcherBow
+@onready var _elbow: Node3D = $ArmRight/Pose/Model/arm/Elbow
 @onready var _sword: Node3D = get_node_or_null("ArmRight/Pose/Sword") as Node3D
+
+
+func _ready() -> void:
+	preload("res://scenes/enemies/skeleton_armor.gd").equip(self, bow != null)
 
 
 func emerge(progress: float) -> void:
@@ -54,8 +59,8 @@ func emerge(progress: float) -> void:
 	_torso.rotation.x += 0.67 * brace
 	_head.position += Vector3(0.0, -0.52, -0.28) * brace
 	_head.rotation.x += 0.39 * brace
-	_pose_leg(_left_leg, _left_leg_rest + position, -0.54 * brace)
-	_pose_leg(_right_leg, _right_leg_rest + position, 0.28 * brace)
+	_left_step.emerge(position, -0.54 * brace)
+	_right_step.emerge(position, 0.28 * brace)
 
 	if bow != null:
 		_align_bow(0.0)
@@ -66,21 +71,25 @@ func emerge(progress: float) -> void:
 
 func advance_motion(delta: float, planar_distance: float) -> void:
 	var speed: float = planar_distance / maxf(delta, 0.001)
-	var gait: float = clampf(speed / 3.2, 0.0, 1.0)
+	var gait: float = clampf(speed / 1.8, 0.0, 1.0)
 	_walk_weight = move_toward(_walk_weight, gait, delta / WALK_BLEND_TIME)
 	var next_phase: float = _walk_phase + planar_distance * TAU / WALK_CYCLE_DISTANCE
 	# The advancing foot plants at each extremum of the same leg swing.
 	var previous_plant: int = floori((_walk_phase + PI * 0.5) / PI)
 	var next_plant: int = floori((next_phase + PI * 0.5) / PI)
 	_walk_phase = fposmod(next_phase, TAU)
-	var cycle: float = sin(_walk_phase)
-	_stride = cycle * _walk_weight
-	_bob = (1.0 - absf(cycle)) * 0.046 * _walk_weight
-	_pose_leg(_left_leg, _left_leg_rest, _stride * 0.58)
-	_pose_leg(_right_leg, _right_leg_rest, -_stride * 0.58)
+	var plant_phase: float = fposmod(_walk_phase - PI * 0.5, TAU)
+	_stride = sin(_walk_phase) * _walk_weight
+	_sway = -sin(plant_phase) * 0.051 * _walk_weight
+	_roll = -sin(plant_phase - 0.38) * 0.112 * _walk_weight
+	# Weight settles just after contact. The unloaded shoulder trails the hip.
+	var impact: float = pow(absf(cos(plant_phase - 0.29)), 4.0)
+	_bob = -(0.027 + 0.068 * impact) * _walk_weight
+	_left_step.step(plant_phase, _walk_weight, WALK_CYCLE_DISTANCE * 0.5, _bob)
+	_right_step.step(fposmod(plant_phase + PI, TAU), _walk_weight, WALK_CYCLE_DISTANCE * 0.5, _bob)
 	if next_plant != previous_plant and speed > 0.18:
-		var foot: Node3D = _left_leg if next_plant % 2 == 1 else _right_leg
-		foot_planted.emit(foot.to_global(Vector3(0.0, -0.32, -0.06)))
+		var foot: Leg = _left_step if next_plant % 2 == 1 else _right_step
+		foot_planted.emit(foot.contact_point())
 
 	if _hit_elapsed < _hit_duration:
 		_hit_elapsed = minf(_hit_elapsed + delta, _hit_duration)
@@ -101,6 +110,8 @@ func react_to_hit(direction: Vector2, heavy: bool, headshot: bool) -> void:
 
 
 func locomotion() -> void:
+	if bow != null and is_instance_valid(_elbow) and _right.get_parent().visible:
+		_elbow.transform = Transform3D.IDENTITY
 	_rotate_arm(_right, _walk_arm(true))
 	_rotate_arm(_left, _walk_arm(false))
 	_pose_body(0.0)
@@ -116,7 +127,7 @@ func wind_up(progress: float) -> void:
 		_rotate_arm(_left, _walk_arm(false).lerp(Vector3(0.48, 0.0, 0.0), coil))
 		_pose_body(-0.30 * coil)
 	else:
-		var lift: float = smoothstep(0.0, 0.46, progress)
+		var lift: float = smoothstep(0.0, BOW_DRAW_START, progress)
 		var draw: float = smoothstep(BOW_DRAW_START, 1.0, progress)
 		_pose_archer(lift, draw)
 		bow.set_draw(draw, progress >= 0.20)
@@ -126,7 +137,7 @@ func swing(progress: float, contact_progress: float) -> void:
 	if bow != null:
 		var settle: float = 1.0 - smoothstep(0.10, 0.92, progress)
 		var loose: float = 1.0 - smoothstep(0.0, 0.17, progress)
-		_pose_archer(settle, loose)
+		_pose_archer(settle, 1.0)
 		bow.set_draw(loose, false)
 		return
 
@@ -136,44 +147,66 @@ func swing(progress: float, contact_progress: float) -> void:
 		var follow_end: float = (contact_progress + 1.0) * 0.5
 		var carry: float = smoothstep(contact_progress, follow_end, progress)
 		var settle: float = 1.0 - smoothstep(follow_end, 1.0, progress)
-		_rotate_arm(_right, SWORD_CONTACT.lerp(SWORD_FOLLOW_THROUGH, carry) * settle)
-	_rotate_arm(_left, Vector3(0.48 * (1.0 - progress), 0.0, 0.0))
+		_rotate_arm(_right, _walk_arm(true).lerp(SWORD_CONTACT.lerp(SWORD_FOLLOW_THROUGH, carry), settle))
+	_rotate_arm(_left, Vector3(0.48, 0.0, 0.0).lerp(_walk_arm(false), progress))
 	_pose_body(lerpf(-0.30, 0.25, smoothstep(0.0, contact_progress, progress)) * (1.0 - progress))
 
 
 func _pose_archer(lift: float, draw: float) -> void:
 	_rotate_arm(_left, _walk_arm(false).lerp(BOW_ARM_ROTATION, lift))
-	var draw_arm: Vector3 = Vector3(lerpf(1.24, 0.83, draw), -0.10, lerpf(-1.04, -1.28, draw))
-	_rotate_arm(_right, _walk_arm(true).lerp(draw_arm, lift))
+	_left.position += Vector3(0.02, 0.02, -0.154) * lift
+	_rotate_arm(_right, _walk_arm(true))
 	_align_bow(lift)
 	_pose_body(-0.24 * lift)
+	if is_instance_valid(_elbow) and _right.get_parent().visible:
+		_draw_string(lift, draw)
+
+
+func _draw_string(lift: float, draw: float) -> void:
+	# Solve the drawing arm in shoulder space, keeping the elbow out to the side.
+	var grip: Vector3 = _right.get_parent().to_local(bow.to_global(bow.nock_position(draw)))
+	var shoulder: Vector3 = _right.transform * SHOULDER_PIVOT
+	var reach: Vector3 = grip - shoulder
+	var axis: Vector3 = reach.normalized()
+	var upper: float = SHOULDER_PIVOT.length()
+	var lower: float = BOW_WRIST.length()
+	var distance: float = minf(reach.length(), upper + lower)
+	var along: float = (upper * upper - lower * lower + distance * distance) / (2.0 * maxf(distance, 0.001))
+	var bend: Vector3 = Vector3(0.8, -0.23, 0.7).slide(axis).normalized()
+	var joint: Vector3 = grip - axis * (distance - along) + bend * sqrt(maxf(0.0, upper * upper - along * along))
+	var root: Vector3 = grip - axis * distance
+	var upper_basis := Basis(Quaternion(Vector3.DOWN, (joint - root).normalized()))
+	var lower_basis := Basis(Quaternion(BOW_WRIST.normalized(), (grip - joint).normalized()))
+	_right.basis = _right.basis.slerp(upper_basis, lift)
+	_right.position = shoulder.lerp(root, lift) - _right.basis * SHOULDER_PIVOT
+	_elbow.basis = Basis.IDENTITY.slerp(upper_basis.inverse() * lower_basis, lift)
 
 
 func _walk_arm(right: bool) -> Vector3:
-	# The bow stays closer to the body while moving, the sword arm swings freely.
-	var amplitude: float = 0.19 if bow != null else 0.36
-	return Vector3(_stride * amplitude * (1.0 if right else -1.0), 0.0, 0.0)
-
-
-func _pose_leg(leg: Node3D, rest: Vector3, pitch: float) -> void:
-	leg.rotation.x = pitch
-	leg.position = rest + HIP_PIVOT - leg.basis * HIP_PIVOT
+	var side: float = 1.0 if right else -1.0
+	var amplitude: float = 0.15 if bow != null else 0.24
+	var carry: float = 0.21 if right or bow != null else 0.12
+	return Vector3(carry + _stride * amplitude * side, 0.0, side * 0.095 + _roll * 0.45)
 
 
 func _pose_body(yaw: float) -> void:
-	var shift: Vector3 = Vector3(-_recoil.z * 0.22, _bob, _recoil.x * 0.22)
+	var shift: Vector3 = Vector3(_sway - _recoil.z * 0.22, _bob, _recoil.x * 0.22 - 0.038 * _walk_weight)
 	_torso.position = shift
-	_torso.rotation = Vector3(_walk_weight * 0.10, yaw - _stride * 0.10, _stride * 0.043) + _recoil
-	_head.position = shift
-	_head.rotation = Vector3(-_walk_weight * 0.048, _stride * 0.05, 0.0) + _recoil * _head_recoil_scale
+	_torso.rotation = Vector3(-0.045 - _walk_weight * 0.15, yaw - _stride * 0.16, _roll) + _recoil
+	_head.position = shift + Vector3(-_roll * 0.21, -0.016 * _walk_weight, -0.042 - 0.067 * _walk_weight)
+	_head.rotation = Vector3(-0.04 + _bob * 0.65, _stride * 0.055, _roll * 0.42) + _recoil * _head_recoil_scale
 
 
 func _rotate_arm(arm: Node3D, angle: Vector3) -> void:
 	arm.rotation = angle + _recoil * 0.50
-	arm.position = SHOULDER_PIVOT - arm.basis * SHOULDER_PIVOT + Vector3.UP * _bob
+	arm.position = SHOULDER_PIVOT - arm.basis * SHOULDER_PIVOT
+	var side: float = 1.0 if arm == _right else -1.0
+	arm.position += Vector3(_sway, _bob + side * _roll * 0.39, -0.083 * _walk_weight)
 
 
 func _align_bow(lift: float) -> void:
 	# Keep the bow in the hand as the arm rotates, with a slight cant while aiming.
-	bow.basis = _left.basis.inverse() * Basis.from_euler(Vector3(0.0, 0.0, -0.18 * lift))
+	var cant := Basis(Vector3.BACK, lerpf(-0.85, -0.29, lift))
+	var turn := Basis(Vector3.UP, 1.17 * (1.0 - lift))
+	bow.basis = _left.basis.inverse() * cant * turn
 	bow.position = BOW_WRIST - bow.basis * BOW_GRIP

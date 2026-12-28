@@ -4,7 +4,7 @@ extends Node3D
 # Endpoints in the local coordinates of archer_bow.glb.
 const UPPER_TIP: Vector3 = Vector3(-0.014, 0.416, -0.165)
 const LOWER_TIP: Vector3 = Vector3(-0.014, -0.884, -0.165)
-const DRAW_TRAVEL: float = 0.46
+const DRAW_TRAVEL: float = 0.245
 const ARROW_LENGTH: float = 0.66
 
 @onready var arrow_tip: Node3D = $ArrowTip
@@ -16,8 +16,12 @@ func _ready() -> void:
 	set_draw(0.0, false)
 
 
+func nock_position(amount: float) -> Vector3:
+	return (UPPER_TIP + LOWER_TIP) * 0.5 + Vector3.BACK * DRAW_TRAVEL * amount
+
+
 func set_draw(amount: float, has_arrow: bool) -> void:
-	var nock: Vector3 = (UPPER_TIP + LOWER_TIP) * 0.5 + Vector3.BACK * DRAW_TRAVEL * amount
+	var nock: Vector3 = nock_position(amount)
 	_place_string(_upper, UPPER_TIP, nock)
 	_place_string(_lower, LOWER_TIP, nock)
 	arrow_tip.position = nock + Vector3.FORWARD * ARROW_LENGTH

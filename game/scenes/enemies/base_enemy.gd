@@ -327,6 +327,7 @@ func _on_damaged(damage: DamageData) -> void:
 
 func _on_died(damage: DamageData) -> void:
 	_change_state(State.DEAD)
+	$ContactShadow.hide()
 	velocity = Vector3.ZERO
 	set_deferred(&"collision_layer", 0)
 	set_deferred(&"collision_mask", 0)

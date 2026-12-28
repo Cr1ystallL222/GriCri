@@ -1,4 +1,4 @@
-[gd_scene load_steps=22 format=3]
+[gd_scene load_steps=26 format=3]
 
 [ext_resource type="Script" path="res://scenes/enemies/base_enemy.gd" id="1"]
 [ext_resource type="Script" path="res://scenes/core/health_component.gd" id="2"]
@@ -52,6 +52,25 @@ size = Vector3(0.105, 0.068, 0.105)
 [sub_resource type="Gradient" id="DustFade"]
 offsets = PackedFloat32Array(0, 0.19, 1)
 colors = PackedColorArray(0.63, 0.54, 0.45, 0.85, 0.46, 0.39, 0.35, 0.68, 0.31, 0.26, 0.23, 0)
+
+[sub_resource type="Gradient" id="ShadowFade"]
+offsets = PackedFloat32Array(0, 0.48, 1)
+colors = PackedColorArray(0.016, 0.012, 0.023, 0.82, 0.016, 0.012, 0.023, 0.52, 0.016, 0.012, 0.023, 0)
+
+[sub_resource type="GradientTexture2D" id="ShadowTexture"]
+gradient = SubResource("ShadowFade")
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="StandardMaterial3D" id="ShadowMaterial"]
+transparency = 1
+shading_mode = 0
+albedo_texture = SubResource("ShadowTexture")
+
+[sub_resource type="PlaneMesh" id="GroundShadow"]
+material = SubResource("ShadowMaterial")
+size = Vector2(1.42, 1.24)
 
 [node name="BaseEnemy" type="CharacterBody3D" groups=["skeleton_bone_effects"]]
 collision_layer = 4
@@ -204,3 +223,8 @@ angular_velocity_max = 145.0
 scale_amount_min = 0.45
 scale_amount_max = 1.5
 color_ramp = SubResource("DustFade")
+
+[node name="ContactShadow" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.009, 0)
+cast_shadow = 0
+mesh = SubResource("GroundShadow")
