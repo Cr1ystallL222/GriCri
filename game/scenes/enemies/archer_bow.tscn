@@ -1,7 +1,8 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scenes/enemies/archer_bow.gd" id="1"]
 [ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/archer_bow.glb" id="2"]
+[ext_resource type="PackedScene" path="res://assets/models/enemies/skeleton/skeleton_arrow.glb" id="3"]
 
 [sub_resource type="StandardMaterial3D" id="Linen"]
 albedo_color = Color(0.83, 0.74, 0.56, 1)
@@ -10,20 +11,6 @@ roughness = 0.9
 [sub_resource type="BoxMesh" id="String"]
 material = SubResource("Linen")
 size = Vector3(0.025, 1.0, 0.025)
-
-[sub_resource type="StandardMaterial3D" id="ShaftMaterial"]
-albedo_color = Color(0.62, 0.4, 0.21, 1)
-
-[sub_resource type="BoxMesh" id="Shaft"]
-material = SubResource("ShaftMaterial")
-size = Vector3(0.028, 0.028, 0.74)
-
-[sub_resource type="StandardMaterial3D" id="Steel"]
-albedo_color = Color(0.73, 0.80, 0.85, 1)
-
-[sub_resource type="PrismMesh" id="Tip"]
-material = SubResource("Steel")
-size = Vector3(0.095, 0.14, 0.038)
 
 [node name="Bow" type="Node3D"]
 script = ExtResource("1")
@@ -36,17 +23,5 @@ mesh = SubResource("String")
 [node name="StringLower" type="MeshInstance3D" parent="."]
 mesh = SubResource("String")
 
-[node name="NockedArrow" type="Node3D" parent="."]
+[node name="ArrowTip" parent="." instance=ExtResource("3")]
 visible = false
-
-[node name="Shaft" type="MeshInstance3D" parent="NockedArrow"]
-position = Vector3(0, 0, -0.37)
-mesh = SubResource("Shaft")
-
-[node name="Tip" type="MeshInstance3D" parent="NockedArrow"]
-position = Vector3(0, 0, -0.77)
-rotation = Vector3(-1.570796, 0, 0)
-mesh = SubResource("Tip")
-
-[node name="Muzzle" type="Marker3D" parent="."]
-position = Vector3(-0.014, -0.234, -0.30)

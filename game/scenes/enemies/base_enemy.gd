@@ -184,13 +184,13 @@ func _shoot() -> void:
 	if not is_instance_valid(target):
 		return
 	var bow: ArcherBow = _limbs.bow
-	var launch: Vector3 = bow.muzzle.global_position if bow != null else global_position + Vector3.UP * 1.15
-	var aim: Vector3 = (target.global_position + Vector3.UP - launch).normalized()
+	var launch: Vector3 = bow.arrow_tip.global_position if bow != null else global_position + Vector3.UP * 1.15
+	var aim_point: Vector3 = target.global_position + Vector3.UP
 	if bow == null:
-		launch += aim * 0.6
+		launch += (aim_point - launch).normalized() * 0.6
 	var projectile: EnemyProjectile = projectile_scene.instantiate() as EnemyProjectile
 	projectile.position = get_parent_node_3d().to_local(launch)
-	projectile.direction = aim
+	projectile.velocity = EnemyProjectile.launch_velocity(launch, aim_point)
 	projectile.owner_actor = self
 	projectile.damage_data = _hitbox.damage_data
 	get_parent().add_child(projectile)
