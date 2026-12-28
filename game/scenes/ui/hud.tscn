@@ -99,6 +99,7 @@ text = "—"
 horizontal_alignment = 1
 
 [node name="Level" type="VBoxContainer" parent="Display"]
+visible = false
 layout_mode = 1
 anchor_left = 0.5
 anchor_right = 0.5
