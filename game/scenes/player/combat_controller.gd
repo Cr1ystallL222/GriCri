@@ -278,6 +278,7 @@ func try_parry_incoming(damage_data: DamageData) -> bool:
 func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -> void:
 	var target: Node = hurtbox.owner_actor
 	var is_stunned_target: bool = _is_target_stunned(target)
+	var bone_target: bool = target != null and target.is_in_group(&"skeleton_bone_effects")
 
 	if is_stunned_target and not damage_data.is_execution:
 		var exec_dmg: DamageData = DamageData.new()
@@ -295,10 +296,12 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 		player.heal_from_execution(execution_heal_hp, execution_restore_stamina)
 		player.trigger_hitstop(0.095)
 		player.add_camera_shake(0.5)
-		player.trigger_screen_flash(Color(0.85, 0.08, 0.08), 0.32)
+		var execution_flash: Color = Color(0.98, 0.96, 0.90) if bone_target else Color(0.85, 0.08, 0.08)
+		player.trigger_screen_flash(execution_flash, 0.32)
 		if combat_audio != null:
 			combat_audio.play(&"execution_crunch", -1.5, 0.06)
-		EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, damage_data.hit_point)
+		if not bone_target:
+			EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, damage_data.hit_point)
 		return
 
 	# Обычное или тяжёлое попадание
@@ -309,10 +312,10 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 	if combat_audio != null:
 		combat_audio.play(&"hit_heavy" if damage_data.is_heavy else &"hit_flesh", -3.0, 0.1)
 
-	if gib_spawner != null:
+	if gib_spawner != null and not bone_target:
 		gib_spawner.spawn_hit_sparks(damage_data.hit_point, damage_data.hit_normal)
 
-	if hurtbox.dismemberable and damage_data.can_dismember:
+	if not bone_target and hurtbox.dismemberable and damage_data.can_dismember:
 		var chance: float = (current_weapon.dismember_chance + dismember_chance_bonus) * (1.6 if damage_data.is_heavy else 1.0)
 		if randf() <= clampf(chance, 0.0, 1.0):
 			EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, damage_data.hit_point)

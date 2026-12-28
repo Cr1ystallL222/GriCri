@@ -7,6 +7,8 @@ const WORLD_MASK: int = 1
 const ATTACK_DURATION: float = 0.4
 const SWORD_CONTACT_TIME: float = 0.10
 const SWORD_ACTIVE_TIME: float = 0.17
+const DEATH_FALL_TIME: float = 0.46
+const DEATH_SCATTER_TIME: float = 0.32
 
 @export_file("*.tres") var default_data_path: String
 @export var projectile_scene: PackedScene
@@ -22,6 +24,11 @@ var state: State = State.IDLE
 var _elapsed: float = 0.0
 var _stun_duration: float = 0.0
 var _attack_committed: bool = false
+var _death_origin: Vector3
+var _death_basis: Basis
+var _death_direction: Vector3
+var _death_axis: Vector3
+var _scattered: bool = false
 
 @onready var _health: HealthComponent = $Health
 @onready var _agent: NavigationAgent3D = $NavigationAgent3D
@@ -59,6 +66,10 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
+	if state == State.DEAD:
+		_advance_death()
+		return
+
 	velocity.x = 0.0
 	velocity.z = 0.0
 	if not is_on_floor():
@@ -159,7 +170,8 @@ func _change_state(next_state: State) -> void:
 
 	# Damage and parry callbacks can run while physics queries are being flushed.
 	_hitbox.set_deferred(&"monitoring", false)
-	_update_attack_pose()
+	if state != State.DEAD:
+		_update_attack_pose()
 	if state == State.ATTACK and projectile_scene != null:
 		_commit_attack()
 
@@ -203,22 +215,88 @@ func _shoot() -> void:
 func _on_limb_hit(damage: DamageData, zone: StringName, limb: HurtboxComponent) -> void:
 	if state == State.DEAD or not limb.dismemberable or damage.amount <= 0.0:
 		return
+	# Lethal hits leave the remaining model intact until it collapses.
+	if damage.amount >= _health.current_hp:
+		return
 	if not damage.can_dismember or not (damage.is_heavy or damage.is_execution):
 		return
 	limb.dismemberable = false
 	limb.set_deferred(&"monitorable", false)
 	limb.hide()
+	_scatter_limb.call_deferred(limb, global_position, Vector3.ZERO)
 	EventBus.enemy_dismembered.emit(self, zone, damage.hit_point)
 
 
 func _on_damaged(damage: DamageData) -> void:
+	var point: Vector3 = damage.hit_point if not damage.hit_point.is_zero_approx() else global_position + Vector3.UP
+	_emit_bone_chips.call_deferred(point, damage.hit_normal, 16 if damage.is_heavy else 9)
 	var local_direction: Vector3 = global_basis.inverse() * -damage.hit_normal
 	_limbs.react_to_hit(Vector2(local_direction.x, local_direction.z), damage.is_heavy, damage.limb_zone == &"head")
 
 
 func _on_died(damage: DamageData) -> void:
 	_change_state(State.DEAD)
-	set_physics_process(false)
+	velocity = Vector3.ZERO
+	set_deferred(&"collision_layer", 0)
+	set_deferred(&"collision_mask", 0)
+	for limb: Node in _limbs.get_children():
+		limb.set_deferred(&"monitorable", false)
+
+	_death_origin = global_position
+	_death_basis = global_basis
+	_death_direction = Vector3(-damage.hit_normal.x, 0.0, -damage.hit_normal.z)
+	if _death_direction.length_squared() < 0.01:
+		_death_direction = global_basis.z
+	_death_direction = _death_direction.normalized()
+
 	var reward: int = roundi(data.souls_reward * souls_multiplier)
 	EventBus.enemy_killed.emit(self, damage.is_execution, reward)
-	queue_free()
+
+
+func _advance_death() -> void:
+	if _scattered:
+		if _elapsed >= DEATH_FALL_TIME + DEATH_SCATTER_TIME:
+			queue_free()
+		return
+
+	if _death_axis.is_zero_approx():
+		# Prefer the direction of the blow, with room for the body to fall.
+		var start: Vector3 = _death_origin + Vector3.UP * 0.55
+		var clearance: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(start, start + _death_direction * 1.65, WORLD_MASK)
+		if not get_world_3d().direct_space_state.intersect_ray(clearance).is_empty():
+			_death_direction = -_death_direction
+		var local_direction: Vector3 = _death_basis.inverse() * _death_direction
+		_death_axis = Vector3(local_direction.z, 0.0, -local_direction.x).normalized()
+
+	var progress: float = clampf(_elapsed / DEATH_FALL_TIME, 0.0, 1.0)
+	global_basis = _death_basis * Basis(_death_axis, deg_to_rad(90.0) * pow(progress, 1.65))
+	global_position = _death_origin + Vector3.UP * (0.25 * sin(progress * PI * 0.5))
+	if progress >= 1.0:
+		_scatter_corpse()
+
+
+func _scatter_corpse() -> void:
+	_scattered = true
+	var parent: Node3D = get_parent_node_3d()
+	var kick: Vector3 = _death_direction * 0.75
+	for child: Node in _limbs.get_children():
+		var limb: HurtboxComponent = child as HurtboxComponent
+		if limb.visible:
+			_scatter_limb(limb, _death_origin, kick)
+	SkeletonBoneEffects.scatter_part(parent, $LegLeft, _death_origin, Vector3(0.15, 0.64, 0.19), kick)
+	SkeletonBoneEffects.scatter_part(parent, $LegRight, _death_origin, Vector3(0.15, 0.64, 0.19), kick)
+	_emit_bone_chips(_death_origin + _death_direction * 0.95 + Vector3.UP * 0.25, Vector3.UP, 24)
+	hide()
+
+
+func _scatter_limb(limb: HurtboxComponent, pivot: Vector3, kick: Vector3) -> void:
+	var part: Node3D = limb.get_node_or_null("Pose/Model") as Node3D
+	if part == null:
+		return
+	var collider: CollisionShape3D = limb.get_node("CollisionShape3D") as CollisionShape3D
+	var size: Vector3 = (collider.shape as BoxShape3D).size
+	SkeletonBoneEffects.scatter_part(get_parent_node_3d(), part, pivot, size, kick)
+
+
+func _emit_bone_chips(point: Vector3, direction: Vector3, count: int) -> void:
+	SkeletonBoneEffects.spray(get_parent_node_3d(), point, direction, count)

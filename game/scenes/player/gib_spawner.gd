@@ -110,13 +110,15 @@ func _get_limb_size(limb_zone: StringName) -> Vector3:
 			return Vector3(0.24, 0.28, 0.22)
 
 
-func _on_enemy_dismembered(_enemy: Node, limb_zone: StringName, hit_point: Vector3) -> void:
+func _on_enemy_dismembered(enemy: Node, limb_zone: StringName, hit_point: Vector3) -> void:
+	if enemy != null and enemy.is_in_group(&"skeleton_bone_effects"):
+		return
 	spawn_limb_gib(hit_point, Vector3.UP, limb_zone)
 	spawn_hit_sparks(hit_point, Vector3.UP, Color(0.68, 0.04, 0.05), 18)
 
 
 func _on_enemy_killed(enemy: Node, is_execution: bool, _souls_reward: int) -> void:
-	if not is_execution:
+	if not is_execution or (enemy != null and enemy.is_in_group(&"skeleton_bone_effects")):
 		return
 	var pos: Vector3 = enemy.global_position + Vector3(0.0, 1.1, 0.0) if enemy is Node3D else Vector3.ZERO
 	for zone: StringName in [&"head", &"arm_l", &"arm_r"]:

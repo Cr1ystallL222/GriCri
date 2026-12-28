@@ -24,6 +24,7 @@ func _ready() -> void:
 	super._ready()
 	if is_instance_valid(owner_actor):
 		owner_actor.tree_exiting.connect(_on_owner_exiting)
+		EventBus.enemy_killed.connect(_on_enemy_killed)
 	_align_to_velocity()
 
 
@@ -85,7 +86,13 @@ func _hit_player(hurtbox: HurtboxComponent, point: Vector3, normal: Vector3) -> 
 	queue_free()
 
 
+func _on_enemy_killed(enemy: Node, _execution: bool, _souls: int) -> void:
+	if enemy == owner_actor:
+		_on_owner_exiting()
+
+
 func _on_owner_exiting() -> void:
 	owner_actor = null
 	if not _lodged:
+		set_physics_process(false)
 		queue_free()

@@ -17,6 +17,7 @@ var _next_spawn: float = 0.0
 var _spawn_cursor: int = 0
 var _pending: Array[EnemyData] = []
 var _live: Dictionary[int, BaseEnemy] = {}
+var _falling_count: int = 0
 var _enemy_health: float = 1.0
 var _enemy_speed: float = 1.0
 var _enemy_damage: float = 1.0
@@ -54,7 +55,7 @@ func _physics_process(delta: float) -> void:
 	if _phase != Phase.WAVES:
 		return
 	if _pending.is_empty():
-		if _live.is_empty():
+		if _live.is_empty() and _falling_count == 0:
 			_finish_wave()
 		return
 
@@ -115,7 +116,13 @@ func _spawn_enemy(entry: EnemyData, point: Marker3D) -> void:
 
 
 func _on_enemy_killed(enemy: Node, _execution: bool, _souls: int) -> void:
-	_live.erase(enemy.get_instance_id())
+	if _live.erase(enemy.get_instance_id()):
+		_falling_count += 1
+		enemy.tree_exited.connect(_on_corpse_exited, CONNECT_ONE_SHOT)
+
+
+func _on_corpse_exited() -> void:
+	_falling_count -= 1
 
 
 func _finish_wave() -> void:

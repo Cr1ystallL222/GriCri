@@ -39,7 +39,7 @@ size = Vector3(0.22, 0.64, 0.24)
 [sub_resource type="BoxShape3D" id="ArmRightShape"]
 size = Vector3(0.22, 0.64, 0.24)
 
-[node name="BaseEnemy" type="CharacterBody3D"]
+[node name="BaseEnemy" type="CharacterBody3D" groups=["skeleton_bone_effects"]]
 collision_layer = 4
 collision_mask = 7
 script = ExtResource("1")

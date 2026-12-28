@@ -1,0 +1,69 @@
+class_name SkeletonBoneEffects
+extends RefCounted
+
+const WORLD_LAYER: int = 1
+const GIBS_LAYER: int = 128
+const BONE_LIFETIME: float = 6.0
+
+static var _chip_mesh: PrismMesh
+
+
+static func spray(parent: Node3D, at: Vector3, direction: Vector3, count: int) -> void:
+	if _chip_mesh == null:
+		var white: StandardMaterial3D = StandardMaterial3D.new()
+		white.albedo_color = Color(0.98, 0.96, 0.90)
+		white.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_chip_mesh = PrismMesh.new()
+		_chip_mesh.size = Vector3(0.062, 0.105, 0.034)
+		_chip_mesh.left_to_right = 0.32
+		_chip_mesh.material = white
+
+	var chips: CPUParticles3D = CPUParticles3D.new()
+	chips.mesh = _chip_mesh
+	chips.amount = count
+	chips.one_shot = true
+	chips.emitting = false
+	chips.explosiveness = 1.0
+	chips.lifetime = 0.48
+	chips.direction = direction.normalized() if not direction.is_zero_approx() else Vector3.UP
+	chips.spread = 58.0
+	chips.initial_velocity_min = 1.65
+	chips.initial_velocity_max = 4.2
+	chips.angular_velocity_min = -380.0
+	chips.angular_velocity_max = 380.0
+	chips.scale_amount_min = 0.48
+	chips.scale_amount_max = 1.1
+	chips.gravity = Vector3(0.0, -13.0, 0.0)
+	parent.add_child(chips)
+	chips.add_to_group(&"skeleton_bone_chips")
+	chips.global_position = at
+	chips.emitting = true
+	parent.get_tree().create_timer(0.55, false).timeout.connect(chips.queue_free)
+
+
+static func scatter_part(parent: Node3D, model: Node3D, pivot: Vector3, size: Vector3, kick: Vector3) -> void:
+	var pose: Transform3D = model.global_transform
+	var body: RigidBody3D = RigidBody3D.new()
+	body.collision_layer = GIBS_LAYER
+	body.collision_mask = WORLD_LAYER
+	body.mass = 0.32
+	body.linear_damp = 0.74
+	body.angular_damp = 1.7
+
+	var box: BoxShape3D = BoxShape3D.new()
+	box.size = size
+	var collider: CollisionShape3D = CollisionShape3D.new()
+	collider.shape = box
+	body.add_child(collider)
+	parent.add_child(body)
+	body.add_to_group(&"skeleton_bone_debris")
+	body.global_transform = pose
+	body.global_position.y = maxf(body.global_position.y, pivot.y + 0.10)
+	model.reparent(body)
+	model.transform = Transform3D.IDENTITY
+
+	var outward: Vector3 = pose.origin - pivot
+	outward.y = 0.0
+	body.linear_velocity = outward.normalized() * 1.55 + kick + Vector3.UP * 1.35
+	body.angular_velocity = Vector3(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
+	parent.get_tree().create_timer(BONE_LIFETIME, false).timeout.connect(body.queue_free)
