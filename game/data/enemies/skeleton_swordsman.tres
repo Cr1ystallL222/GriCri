@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/enemy_data.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/skeleton_swordsman.tscn" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"skeleton_swordsman"
+display_name = "Скелет-мечник"
+enemy_scene = ExtResource("2")
+max_hp = 48.0
+move_speed = 3.8
+attack_damage = 14.0
+attack_range = 1.9
+windup_time = 0.65
+parryable_window_start = 0.28
+parryable_window_end = 0.65
+souls_reward = 6

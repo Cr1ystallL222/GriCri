@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/enemy_data.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/skeleton_archer.tscn" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"skeleton_archer"
+display_name = "Скелет-лучник"
+enemy_scene = ExtResource("2")
+max_hp = 36.0
+move_speed = 2.9
+attack_damage = 11.0
+attack_range = 8.5
+windup_time = 0.9
+parryable_window_start = 0.45
+parryable_window_end = 0.9
+souls_reward = 8
