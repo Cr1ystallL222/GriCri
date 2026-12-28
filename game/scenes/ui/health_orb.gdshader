@@ -2,6 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 uniform float fill_amount : hint_range(0.0, 1.0) = 0.0;
+uniform bool low_health = false;
 
 void fragment() {
 	vec2 p = (UV - vec2(0.5)) * 2.0;
@@ -24,5 +25,8 @@ void fragment() {
 	float glass = exp(-dot((p + vec2(0.23, 0.34)) * vec2(2.8, 6.7), (p + vec2(0.23, 0.34)) * vec2(2.8, 6.7)));
 	vec3 vessel = mix(vec3(0.105, 0.065, 0.093), red, liquid) + vec3(0.27, 0.20, 0.20) * glass;
 
+		float pulse = low_health ? pow(0.5 + 0.5 * sin(TIME * 6.0), 2.0) : 0.0;
+	rim = mix(rim, vec3(0.92, 0.19, 0.25), pulse * 0.64);
+	vessel += vec3(0.22, 0.035, 0.039) * pulse * liquid;
 	COLOR = vec4(mix(rim, vessel, inner), edge);
 }
