@@ -412,6 +412,15 @@ position = Vector3(0, 0.04, -7)
 [node name="South" type="Marker3D" parent="SpawnPoints"]
 position = Vector3(0, 0.04, 8)
 
+[node name="WestAisle" type="Marker3D" parent="SpawnPoints"]
+position = Vector3(-8, 0.04, 0)
+
+[node name="EastAisle" type="Marker3D" parent="SpawnPoints"]
+position = Vector3(8, 0.04, 0)
+
+[node name="Center" type="Marker3D" parent="SpawnPoints"]
+position = Vector3(0, 0.04, 0)
+
 [node name="PlayerSpawn" type="Marker3D" parent="."]
 position = Vector3(0, 0.04, 4.8)
 

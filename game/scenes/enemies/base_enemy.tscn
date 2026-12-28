@@ -1,4 +1,4 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=22 format=3]
 
 [ext_resource type="Script" path="res://scenes/enemies/base_enemy.gd" id="1"]
 [ext_resource type="Script" path="res://scenes/core/health_component.gd" id="2"]
@@ -39,6 +39,19 @@ size = Vector3(0.22, 0.64, 0.24)
 
 [sub_resource type="BoxShape3D" id="ArmRightShape"]
 size = Vector3(0.22, 0.64, 0.24)
+
+[sub_resource type="StandardMaterial3D" id="DustMaterial"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+
+[sub_resource type="BoxMesh" id="DustMesh"]
+material = SubResource("DustMaterial")
+size = Vector3(0.105, 0.068, 0.105)
+
+[sub_resource type="Gradient" id="DustFade"]
+offsets = PackedFloat32Array(0, 0.19, 1)
+colors = PackedColorArray(0.63, 0.54, 0.45, 0.85, 0.46, 0.39, 0.35, 0.68, 0.31, 0.26, 0.23, 0)
 
 [node name="BaseEnemy" type="CharacterBody3D" groups=["skeleton_bone_effects"]]
 collision_layer = 4
@@ -164,3 +177,24 @@ max_distance = 19.0
 position = Vector3(0, 1.1, 0)
 unit_size = 4.0
 max_distance = 24.0
+
+[node name="SpawnDust" type="CPUParticles3D" parent="."]
+position = Vector3(0, 0.04, 0)
+emitting = false
+amount = 18
+lifetime = 0.70
+one_shot = true
+explosiveness = 0.86
+mesh = SubResource("DustMesh")
+emission_shape = 3
+emission_box_extents = Vector3(0.48, 0.035, 0.44)
+direction = Vector3(0, 1, 0)
+spread = 78.0
+gravity = Vector3(0, -5.0, 0)
+initial_velocity_min = 0.62
+initial_velocity_max = 2.1
+angular_velocity_min = -145.0
+angular_velocity_max = 145.0
+scale_amount_min = 0.45
+scale_amount_max = 1.5
+color_ramp = SubResource("DustFade")

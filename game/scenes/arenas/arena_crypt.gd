@@ -4,6 +4,10 @@ enum Phase { WAVES, REWARD, FINISHED }
 
 const Hud = preload("res://scenes/ui/hud.gd")
 const REWARD_COUNT: int = 3
+const SPAWN_MIN_DISTANCE: float = 2.75
+const SPAWN_MIN_FORWARD_DOT: float = 0.34
+const SPAWN_RECHECK_DELAY: float = 0.12
+const WORLD_MASK: int = 1
 
 @export var player_scene: PackedScene
 @export var waves: Array[WaveData] = []
@@ -64,7 +68,10 @@ func _physics_process(delta: float) -> void:
 		return
 	var point: Marker3D = _find_spawn_point()
 	if point == null:
+		_next_spawn = SPAWN_RECHECK_DELAY
+		_hud.show_spawn_hint(_live.is_empty() and _falling_count == 0)
 		return
+	_hud.show_spawn_hint(false)
 	var enemy_data: EnemyData = _pending.pop_front()
 	_spawn_enemy(enemy_data, point)
 	_next_spawn = maxf(0.0, waves[_wave_slot].spawn_interval)
@@ -86,10 +93,23 @@ func _start_wave() -> void:
 
 
 func _find_spawn_point() -> Marker3D:
+	var player_position: Vector3 = _player.global_position
+	var facing: Vector3 = -_player.global_basis.z
+	var forward: Vector2 = Vector2(facing.x, facing.z).normalized()
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	for offset: int in _spawn_points.size():
 		var index: int = (_spawn_cursor + offset) % _spawn_points.size()
 		var marker: Marker3D = _spawn_points[index]
-		if _player.global_position.distance_squared_to(marker.global_position) < 4.0:
+		var difference: Vector3 = marker.global_position - player_position
+		var planar: Vector2 = Vector2(difference.x, difference.z)
+		if planar.length_squared() < SPAWN_MIN_DISTANCE * SPAWN_MIN_DISTANCE:
+			continue
+		if forward.dot(planar.normalized()) < SPAWN_MIN_FORWARD_DOT:
+			continue
+		var sight: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+			player_position + Vector3.UP * 1.35, marker.global_position + Vector3.UP * 0.48, WORLD_MASK
+		)
+		if not space.intersect_ray(sight).is_empty():
 			continue
 		var occupied: bool = false
 		for enemy: BaseEnemy in _live.values():
@@ -107,6 +127,7 @@ func _spawn_enemy(entry: EnemyData, point: Marker3D) -> void:
 	enemy.position = _actors.to_local(point.global_position)
 	enemy.data = entry
 	enemy.target = _player
+	enemy.emerge_on_spawn = true
 	enemy.health_multiplier = _enemy_health
 	enemy.move_speed_multiplier = _enemy_speed
 	enemy.damage_multiplier = _enemy_damage
@@ -184,6 +205,7 @@ func _apply_modifiers(modifiers: Dictionary) -> void:
 
 func _on_player_died() -> void:
 	_phase = Phase.FINISHED
+	_hud.show_spawn_hint(false)
 	_pending.clear()
 	for enemy: BaseEnemy in _live.values():
 		enemy.target = null

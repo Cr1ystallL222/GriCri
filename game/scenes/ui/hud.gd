@@ -9,6 +9,7 @@ var _parry_flash_remaining: float = 0.0
 @onready var _hp_value: Label = %HealthValue
 @onready var _stamina_value: Label = %StaminaValue
 @onready var _wave: Label = %Wave
+@onready var _spawn_hint: Label = %SpawnHint
 @onready var _souls: Label = %Souls
 @onready var _crosshair: Label = %Crosshair
 @onready var _parry: Label = %Parry
@@ -37,6 +38,10 @@ func show_victory() -> void:
 	hide_parry()
 
 
+func show_spawn_hint(waiting: bool) -> void:
+	_spawn_hint.visible = waiting
+
+
 func hide_parry() -> void:
 	_parry.hide()
 	_crosshair.modulate = Color.WHITE
@@ -56,6 +61,7 @@ func _on_stamina_changed(current: float, maximum: float) -> void:
 
 
 func _on_wave_started(index: int, total_enemies: int) -> void:
+	show_spawn_hint(false)
 	_wave.text = "Волна %d  ·  Враги: %d" % [index, total_enemies]
 
 

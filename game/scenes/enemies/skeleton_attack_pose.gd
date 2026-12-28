@@ -36,6 +36,32 @@ var _head_recoil_scale: float = 1.0
 @onready var _left_leg_rest: Vector3 = _left_leg.position
 @onready var _right_leg_rest: Vector3 = _right_leg.position
 @onready var bow: ArcherBow = get_node_or_null("ArmLeft/Pose/Bow") as ArcherBow
+@onready var _sword: Node3D = get_node_or_null("ArmRight/Pose/Sword") as Node3D
+
+
+func emerge(progress: float) -> void:
+	var rise: float = smoothstep(0.0, 0.96, progress)
+	var brace: float = 1.0 - smoothstep(0.46, 1.0, progress)
+	position = Vector3(0.0, lerpf(-1.72, 0.0, rise), 0.23 * brace)
+	var left_pull: float = smoothstep(0.22, 0.62, progress)
+	_rotate_arm(_left, Vector3(lerpf(2.62, 0.82, left_pull), -0.12, -0.20) * brace)
+	var right_reach: float = smoothstep(0.06, 0.33, progress)
+	var right_pull: float = smoothstep(0.35, 0.74, progress)
+	var right_pitch: float = lerpf(lerpf(1.38, 2.45, right_reach), 0.97, right_pull)
+	_rotate_arm(_right, Vector3(right_pitch, 0.16, 0.18) * brace)
+	_pose_body(0.0)
+	_torso.position += Vector3(0.0, -0.19, -0.15) * brace
+	_torso.rotation.x += 0.67 * brace
+	_head.position += Vector3(0.0, -0.52, -0.28) * brace
+	_head.rotation.x += 0.39 * brace
+	_pose_leg(_left_leg, _left_leg_rest + position, -0.54 * brace)
+	_pose_leg(_right_leg, _right_leg_rest + position, 0.28 * brace)
+
+	if bow != null:
+		_align_bow(0.0)
+		bow.visible = progress >= 0.64
+	elif _sword != null:
+		_sword.visible = progress >= 0.64
 
 
 func advance_motion(delta: float, planar_distance: float) -> void:

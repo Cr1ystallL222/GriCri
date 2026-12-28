@@ -1,7 +1,7 @@
 class_name BaseEnemy
 extends CharacterBody3D
 
-enum State { IDLE, CHASE, WINDUP, ATTACK, STUNNED, DEAD }
+enum State { IDLE, CHASE, WINDUP, ATTACK, STUNNED, DEAD, EMERGING }
 
 const WORLD_MASK: int = 1
 const ATTACK_DURATION: float = 0.4
@@ -9,12 +9,16 @@ const SWORD_CONTACT_TIME: float = 0.10
 const SWORD_ACTIVE_TIME: float = 0.17
 const DEATH_FALL_TIME: float = 0.46
 const DEATH_SCATTER_TIME: float = 0.32
+const EMERGE_TIME: float = 1.05
+const EMERGE_CLEARANCE_PHASE: float = 0.82
+const ACTOR_MASK: int = 2 | 4
 
 @export_file("*.tres") var default_data_path: String
 @export var projectile_scene: PackedScene
 
 var data: EnemyData
 var target: Node3D
+var emerge_on_spawn: bool = false
 var move_speed_multiplier: float = 1.0
 var damage_multiplier: float = 1.0
 var health_multiplier: float = 1.0
@@ -30,6 +34,8 @@ var _death_basis: Basis
 var _death_direction: Vector3
 var _death_axis: Vector3
 var _scattered: bool = false
+var _body_layer: int = 0
+var _body_mask: int = 0
 
 @onready var _health: HealthComponent = $Health
 @onready var _agent: NavigationAgent3D = $NavigationAgent3D
@@ -37,6 +43,8 @@ var _scattered: bool = false
 @onready var _limbs: SkeletonAttackPose = $Limbs
 @onready var _sounds: SkeletonCombatAudio = $CombatAudio
 @onready var _windup_marker: MeshInstance3D = $WindupMarker
+@onready var _body_shape: CollisionShape3D = $CollisionShape3D
+@onready var _spawn_dust: CPUParticles3D = $SpawnDust
 
 
 func _ready() -> void:
@@ -66,10 +74,15 @@ func _ready() -> void:
 	shape.size.z = data.attack_range
 	($Hitbox/CollisionShape3D as CollisionShape3D).shape = shape
 	_hitbox.position.z = -data.attack_range * 0.5
+	if emerge_on_spawn:
+		_start_emergence()
 
 
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
+	if state == State.EMERGING:
+		_advance_emergence()
+		return
 	if state == State.DEAD:
 		_advance_death()
 		return
@@ -121,10 +134,50 @@ func is_parry_stunned() -> bool:
 
 
 func on_parried(stun_duration: float) -> void:
-	if state == State.DEAD or stun_duration <= 0.0:
+	if state == State.DEAD or state == State.EMERGING or stun_duration <= 0.0:
 		return
 	_stun_duration = stun_duration
 	_change_state(State.STUNNED)
+
+
+func _start_emergence() -> void:
+	state = State.EMERGING
+	_elapsed = 0.0
+	_body_layer = collision_layer
+	_body_mask = collision_mask
+	collision_layer = 0
+	collision_mask = 0
+	for limb: Node in _limbs.get_children():
+		(limb as HurtboxComponent).monitorable = false
+	if is_instance_valid(target):
+		_face(target.global_position - global_position)
+	_limbs.emerge(0.0)
+	_spawn_dust.restart()
+
+
+func _advance_emergence() -> void:
+	var progress: float = minf(_elapsed / EMERGE_TIME, 1.0)
+	if progress >= EMERGE_CLEARANCE_PHASE and not _has_standing_room():
+		# Wait in the braced pose while someone occupies the spawn point.
+		progress = EMERGE_CLEARANCE_PHASE
+		_elapsed = EMERGE_CLEARANCE_PHASE * EMERGE_TIME
+	_limbs.emerge(progress)
+	if progress < 1.0:
+		return
+
+	collision_layer = _body_layer
+	collision_mask = _body_mask
+	for limb: Node in _limbs.get_children():
+		(limb as HurtboxComponent).monitorable = true
+	_change_state(State.CHASE if is_instance_valid(target) else State.IDLE)
+
+
+func _has_standing_room() -> bool:
+	var query: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	query.shape = _body_shape.shape
+	query.transform = _body_shape.global_transform
+	query.collision_mask = ACTOR_MASK
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
 func _chase_target() -> void:
