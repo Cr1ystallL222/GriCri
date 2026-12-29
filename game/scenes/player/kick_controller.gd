@@ -143,7 +143,7 @@ func _perform_kick_hit() -> void:
 			enemy.call("on_parried", kick_stun_duration)
 
 		# 2. Тяжёлый импульс отшатывания (верхняя часть тела резко откидывается назад)
-		var impact_point: Vector3 = (enemy as Node3D).global_position + Vector3(0.0, 1.05, 0.0) if enemy is Node3D else origin + fwd * 1.4
+		var impact_point: Vector3 = (enemy as Node3D).global_position + Vector3(0.0, 1.05, 0.0) if enemy is Node3D else origin + flat_fwd * 1.4
 		if hurtbox != null:
 			var dmg: DamageData = DamageData.new()
 			dmg.amount = kick_damage
