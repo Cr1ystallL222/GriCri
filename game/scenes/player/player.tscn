@@ -83,13 +83,14 @@ script = ExtResource("5_hitbox")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Head/Camera3D/CombatController/MeleeHitbox"]
 shape = SubResource("BoxShape3D_melee")
 
-[node name="KickController" type="Node3D" parent="Head/Camera3D"]
+[node name="KickController" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.92, 0)
 script = ExtResource("12_kick")
 
-[node name="BootPivot" type="Node3D" parent="Head/Camera3D/KickController"]
+[node name="BootPivot" type="Node3D" parent="KickController"]
 visible = false
 
-[node name="PlayerBootMesh" parent="Head/Camera3D/KickController/BootPivot" instance=ExtResource("13_boot")]
+[node name="PlayerBootMesh" parent="KickController/BootPivot" instance=ExtResource("13_boot")]
 
 [node name="GibSpawner" type="Node" parent="."]
 script = ExtResource("6_gibs")

@@ -100,18 +100,18 @@ func _start_kick() -> void:
 
 
 func _perform_kick_hit() -> void:
-	var cam: Camera3D = player.camera
-	var origin: Vector3 = cam.global_position
-	var fwd: Vector3 = -cam.global_basis.z
-	var flat_fwd: Vector3 = Vector3(fwd.x, 0.0, fwd.z).normalized()
-	if flat_fwd.is_zero_approx():
-		flat_fwd = -player.global_basis.z
+	# Пинок всегда идёт строго горизонтально от корпуса игрока (на уровне пояса/груди врага),
+	# независимо от того, смотрит ли камера в потолок или в пол!
+	var flat_fwd: Vector3 = -player.global_basis.z
+	flat_fwd.y = 0.0
+	flat_fwd = flat_fwd.normalized()
+	var origin: Vector3 = player.global_position + Vector3(0.0, 0.95, 0.0)
 
 	var shape: SphereShape3D = SphereShape3D.new()
 	shape.radius = 0.72
 	var query: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
 	query.shape = shape
-	query.transform = Transform3D(Basis.IDENTITY, origin + fwd * (kick_range * 0.58) + Vector3(0.0, -0.25, 0.0))
+	query.transform = Transform3D(Basis.IDENTITY, origin + flat_fwd * (kick_range * 0.56))
 	query.collision_mask = ENEMY_HURTBOX_MASK | ENEMY_BODY_MASK
 	query.collide_with_areas = true
 	query.collide_with_bodies = true
@@ -176,23 +176,24 @@ func _perform_kick_hit() -> void:
 func _update_boot_pose(p: float) -> void:
 	if boot_pivot == null:
 		return
-	# 3 фазы: 0..0.18 поджатие ноги, 0.18..0.55 резкий удар сапогом вперёд, 0.55..1.0 возврат
+	# KickController привязан к корпусу Player на высоте таза (Y = 0.92), камера на Y = 1.58.
+	# Нога всегда бьёт горизонтально вперёд (-Z) на уровне пояса/груди врага, не задираясь в потолок!
 	var pos: Vector3
 	var rot: Vector3
 	if p < 0.18:
 		var t: float = p / 0.18
-		pos = Vector3(0.08, lerpf(-0.92, -0.74, t), lerpf(0.05, 0.12, t))
-		rot = Vector3(lerpf(-0.35, -0.15, t), 0.06, -0.05)
-	elif p < 0.55:
-		var raw: float = (p - 0.18) / 0.37
+		pos = Vector3(0.14, lerpf(-0.42, -0.18, t), lerpf(-0.08, -0.16, t))
+		rot = Vector3(lerpf(-0.45, -0.18, t), 0.05, -0.04)
+	elif p < 0.56:
+		var raw: float = (p - 0.18) / 0.38
 		var snap: float = 1.0 - pow(2.0, -9.0 * raw)
-		pos = Vector3(lerpf(0.08, 0.0, snap), lerpf(-0.74, -0.34, snap), lerpf(0.12, -0.68, snap))
-		rot = Vector3(lerpf(-0.15, 0.22, snap), lerpf(0.06, -0.04, snap), -0.04)
+		pos = Vector3(lerpf(0.14, 0.04, snap), lerpf(-0.18, 0.18, snap), lerpf(-0.16, -0.82, snap))
+		rot = Vector3(lerpf(-0.18, 0.14, snap), lerpf(0.05, -0.04, snap), -0.03)
 	else:
-		var ret: float = (p - 0.55) / 0.45
+		var ret: float = (p - 0.56) / 0.44
 		var ease_r: float = ret * ret
-		pos = Vector3(lerpf(0.0, 0.08, ease_r), lerpf(-0.34, -0.96, ease_r), lerpf(-0.68, 0.05, ease_r))
-		rot = Vector3(lerpf(0.22, -0.35, ease_r), 0.0, 0.0)
+		pos = Vector3(lerpf(0.04, 0.14, ease_r), lerpf(0.18, -0.48, ease_r), lerpf(-0.82, -0.06, ease_r))
+		rot = Vector3(lerpf(0.14, -0.45, ease_r), 0.0, 0.0)
 
 	boot_pivot.position = pos
 	boot_pivot.rotation = rot
