@@ -14,7 +14,7 @@ border_width_top = 2
 border_color = Color(0.94, 0.46, 0.21, 1)
 
 [node name="EmberKingMeter" type="CanvasLayer"]
-layer = 5
+layer = 25
 
 [node name="Margin" type="MarginContainer" parent="."]
 anchor_left = 0.23

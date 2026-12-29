@@ -6,11 +6,17 @@ extends BaseEnemy
 const Pose := preload("res://scenes/enemies/ember_king_pose.gd")
 const Meter := preload("res://scenes/ui/ember_king_meter.tscn")
 const RISE_TIME: float = 4.15
-const BURST_RADIUS: float = 2.45
-const BURST_WINDUP: float = 1.72
+const BOSS_SCALE: float = 1.45
+const BURST_RADIUS: float = 4.6
+const BURST_WINDUP: float = 1.55
+const LUNGE_COOLDOWN: float = 5.5
+const LUNGE_DURATION: float = 0.62
 
 var _burst: bool = false
 var _strikes: int = 0
+var _lunge_timer: float = 0.0
+var _lunge_cooldown: float = 3.0
+var _slam_fx_triggered: bool = false
 var _burst_shape := CylinderShape3D.new()
 var _ring: MeshInstance3D
 var _wave: MeshInstance3D
@@ -24,8 +30,9 @@ var _meter: CanvasLayer
 
 func _ready() -> void:
 	super._ready()
-	_burst_shape.radius = BURST_RADIUS
-	_burst_shape.height = 0.86
+	scale = Vector3.ONE * BOSS_SCALE
+	_burst_shape.radius = BURST_RADIUS / BOSS_SCALE
+	_burst_shape.height = 1.15
 	for part: Node in _limbs.get_children():
 		(part as HurtboxComponent).dismemberable = false
 	_build_ring()
@@ -62,29 +69,89 @@ func _advance_emergence() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_lunge_cooldown = maxf(0.0, _lunge_cooldown - delta)
+	if _lunge_timer > 0.0:
+		_lunge_timer = maxf(0.0, _lunge_timer - delta)
 	super._physics_process(delta)
+
+	# Спецспособность 2: Огненный рывок-выпад (gap closer), если игрок держит дистанцию
+	if state == State.CHASE and is_instance_valid(target):
+		var to_player: Vector3 = target.global_position - global_position
+		to_player.y = 0.0
+		var dist: float = to_player.length()
+		if _lunge_timer <= 0.0 and _lunge_cooldown <= 0.0 and dist >= 5.2 and dist <= 12.5:
+			_lunge_timer = LUNGE_DURATION
+			_lunge_cooldown = LUNGE_COOLDOWN
+			_king.appearance.set_heat(1.0)
+		if _lunge_timer > 0.0 and dist > 2.4:
+			var lunge_dir: Vector3 = to_player.normalized()
+			_face(lunge_dir)
+			move_and_collide(lunge_dir * (data.move_speed * move_speed_multiplier * 2.45 * delta))
+			_king.appearance.set_heat(0.95)
+			if dist <= 3.1:
+				_lunge_timer = 0.0
+				_change_state(State.WINDUP)
+
 	if state in [State.WINDUP, State.ATTACK] and _burst:
 		var landed: bool = state == State.ATTACK and _elapsed >= _contact_time()
-		var fade: float = 1.0 - smoothstep(0.0, 0.32, _elapsed - _contact_time()) if landed else 1.0
+		if landed and not _slam_fx_triggered:
+			_slam_fx_triggered = true
+			_trigger_slam_shockwave_fx()
+		var fade: float = 1.0 - smoothstep(0.0, 0.36, _elapsed - _contact_time()) if landed else 1.0
 		var charge: float = smoothstep(0.0, BURST_WINDUP, _elapsed) if state == State.WINDUP else 1.0
 		_ring.visible = fade > 0.0
-		_ring_material.albedo_color.a = (0.32 + charge * 0.45) * fade
-		_ring_material.emission_energy_multiplier = 0.5 + charge + (1.9 * fade if landed else 0.0)
-		var wave_progress: float = smoothstep(0.0, 0.23, _elapsed - _contact_time()) if landed else 0.0
-		_wave.visible = landed and _hitbox.monitoring and fade > 0.0
-		_wave.scale = Vector3(1, 0.56, 1) * lerpf(0.16, 1.0, wave_progress)
-		_wave_material.albedo_color.a = 0.86 * fade
-		_king.appearance.set_heat(charge * fade)
-	else:
+		_ring_material.albedo_color.a = (0.36 + charge * 0.48) * fade
+		_ring_material.emission_energy_multiplier = 0.7 + charge * 1.4 + (2.4 * fade if landed else 0.0)
+		var wave_progress: float = smoothstep(0.0, 0.28, _elapsed - _contact_time()) if landed else 0.0
+		_wave.visible = landed and fade > 0.0
+		_wave.scale = Vector3(1, 0.75, 1) * lerpf(0.14, 1.05, wave_progress)
+		_wave_material.albedo_color.a = 0.92 * fade
+		_king.appearance.set_heat(maxf(charge * fade, 0.5))
+	elif _lunge_timer <= 0.0:
 		_ring.hide()
 		_wave.hide()
-		_king.appearance.set_heat(0.35 if _in_second_phase() else 0.0)
+		_king.appearance.set_heat(0.45 if _in_second_phase() else 0.12)
+
+
+func _trigger_slam_shockwave_fx() -> void:
+	if is_instance_valid(target) and target.has_method("add_camera_shake"):
+		var dist: float = global_position.distance_to(target.global_position)
+		if dist < 14.0:
+			target.call("add_camera_shake", clampf(0.65 - dist * 0.035, 0.15, 0.65))
+	var root: Node = get_tree().current_scene
+	if root == null:
+		return
+	var sparks: CPUParticles3D = CPUParticles3D.new()
+	var ember_mesh: BoxMesh = BoxMesh.new()
+	ember_mesh.size = Vector3(0.14, 0.14, 0.14)
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.42, 0.08)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.32, 0.04)
+	mat.emission_energy_multiplier = 2.4
+	ember_mesh.material = mat
+	sparks.mesh = ember_mesh
+	sparks.amount = 34
+	sparks.one_shot = true
+	sparks.explosiveness = 0.95
+	sparks.lifetime = 0.65
+	sparks.direction = Vector3.UP
+	sparks.spread = 82.0
+	sparks.initial_velocity_min = 4.5
+	sparks.initial_velocity_max = 10.5
+	sparks.gravity = Vector3(0.0, -14.0, 0.0)
+	sparks.emitting = true
+	root.add_child(sparks)
+	sparks.global_position = global_position + Vector3(0.0, 0.25, 0.0)
+	get_tree().create_timer(1.2).timeout.connect(sparks.queue_free)
 
 
 func _change_state(next_state: State) -> void:
 	if next_state == State.WINDUP:
 		_strikes += 1
-		_burst = _in_second_phase() and _strikes % 2 == 0
+		_slam_fx_triggered = false
+		# Спецспособность 1: AoE-удар о землю работает уже в 1-й фазе (каждый 3-й удар) и чаще во 2-й (каждый 2-й)!
+		_burst = (_strikes % 2 == 0) if _in_second_phase() else (_strikes % 3 == 0)
 	elif next_state != State.ATTACK:
 		_burst = false
 	super._change_state(next_state)
@@ -133,14 +200,15 @@ func _refresh_meter(current: float, maximum: float) -> void:
 
 
 func _build_ring() -> void:
+	var local_radius: float = BURST_RADIUS / BOSS_SCALE
 	var geometry := TorusMesh.new()
-	geometry.inner_radius = BURST_RADIUS - 0.055
-	geometry.outer_radius = BURST_RADIUS
+	geometry.inner_radius = local_radius - 0.07
+	geometry.outer_radius = local_radius
 	geometry.rings = 64
 	geometry.ring_segments = 8
 	_ring_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_ring_material.albedo_color = Color(1.0, 0.29, 0.065, 0.4)
+	_ring_material.albedo_color = Color(1.0, 0.29, 0.065, 0.45)
 	_ring_material.emission_enabled = true
 	_ring_material.emission = Color(1.0, 0.26, 0.036)
 	_ring = MeshInstance3D.new()
@@ -152,8 +220,8 @@ func _build_ring() -> void:
 	_ring.hide()
 
 	var pulse := TorusMesh.new()
-	pulse.inner_radius = BURST_RADIUS - 0.22
-	pulse.outer_radius = BURST_RADIUS
+	pulse.inner_radius = local_radius - 0.28
+	pulse.outer_radius = local_radius
 	pulse.rings = 64
 	pulse.ring_segments = 8
 	_wave_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

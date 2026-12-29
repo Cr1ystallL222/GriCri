@@ -343,9 +343,7 @@ func _process_charging(delta: float) -> void:
 	var effective_charge: float = current_weapon.heavy_charge_time / maxf(0.4, _get_effective_speed_mult())
 	if not _heavy_ready_notified and _charge_timer >= effective_charge:
 		_heavy_ready_notified = true
-		if combat_audio != null:
-			combat_audio.play(&"charge_ready", -4.5, 0.04)
-		player.add_camera_shake(0.08)
+		player.add_camera_shake(0.06)
 
 	if not Input.is_action_pressed("attack_primary"):
 		var is_heavy: bool = _charge_timer >= effective_charge

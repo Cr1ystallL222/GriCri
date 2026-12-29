@@ -13,7 +13,6 @@ const SOUND_PATHS: Dictionary = {
 	&"execution_crunch": "res://assets/audio/execution_crunch.wav",
 	&"dash_whoosh": "res://assets/audio/dash_whoosh.wav",
 	&"weapon_draw": "res://assets/audio/weapon_draw.wav",
-	&"charge_ready": "res://assets/audio/charge_ready.wav",
 	&"weapon_throw": "res://assets/audio/weapon_throw.wav",
 	&"arrow_deflect": "res://assets/audio/arrow_deflect.wav",
 	&"footstep_1": "res://assets/audio/footstep_stone_1.wav",

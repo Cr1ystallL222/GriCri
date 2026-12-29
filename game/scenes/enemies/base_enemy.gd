@@ -51,6 +51,10 @@ var _leg_pain: float = 0.0
 var _evade_time: float = 0.0
 var _evade_delay: float = 0.0
 var _evade_side: float = 1.0
+var _combat_dodge_timer: float = 0.0
+var _combat_dodge_cooldown: float = 1.2
+var _combat_dodge_dir: Vector3 = Vector3.ZERO
+var _guard_parry_cooldown: float = 2.0
 var _elapsed: float = 0.0
 var _stun_duration: float = 0.0
 var _attack_committed: bool = false
@@ -118,6 +122,11 @@ func _physics_process(delta: float) -> void:
 	_elapsed += delta
 	_evade_delay = maxf(0.0, _evade_delay - delta)
 	_evade_time = maxf(0.0, _evade_time - delta)
+	_combat_dodge_cooldown = maxf(0.0, _combat_dodge_cooldown - delta)
+	_guard_parry_cooldown = maxf(0.0, _guard_parry_cooldown - delta)
+	if _combat_dodge_timer > 0.0:
+		_combat_dodge_timer = maxf(0.0, _combat_dodge_timer - delta)
+		move_and_collide(_combat_dodge_dir * (8.8 * delta))
 	if state == State.EMERGING:
 		_advance_emergence()
 		return
@@ -586,6 +595,30 @@ func _advance_injuries(delta: float) -> void:
 
 
 func _on_damaged(damage: DamageData) -> void:
+	# Хардкор: вооружённый мечник может спарировать лёгкий удар игрока и пойти в быструю контратаку!
+	# Тяжёлые удары и пинки (is_heavy = true) всегда пробивают блок.
+	if not damage.is_heavy and not damage.is_execution and not _missing_right_arm and not _crawling \
+			and projectile_scene == null and state in [State.IDLE, State.CHASE] \
+			and _guard_parry_cooldown <= 0.0 and randf() < 0.26:
+		_guard_parry_cooldown = 4.2
+		_health.heal(damage.amount)
+		_sounds.parried()
+		if is_instance_valid(damage.source) and damage.source.has_method("add_camera_shake"):
+			damage.source.call("add_camera_shake", 0.24)
+			var c: Variant = damage.source.get("combat")
+			if c != null and c.has_method("add_movement_impulse"):
+				c.call("add_movement_impulse", Vector3(0.06, 0.05, 0.14), Vector3(0.32, -0.22, 0.22))
+		_change_state(State.WINDUP)
+		_elapsed = data.windup_time * 0.42
+		return
+
+	# Хардкор: после попадания скелет может резко уклониться в сторону/назад
+	if not _crawling and not data.is_boss and _combat_dodge_cooldown <= 0.0 and state != State.STUNNED and randf() < 0.30:
+		_combat_dodge_cooldown = 3.2
+		_combat_dodge_timer = 0.24
+		var side: float = -1.0 if randf() < 0.5 else 1.0
+		_combat_dodge_dir = (global_basis.x * side * 0.85 + global_basis.z * 0.55).normalized()
+
 	$Equipment.impact(damage.limb_zone, damage.is_heavy)
 	var point: Vector3 = damage.hit_point if not damage.hit_point.is_zero_approx() else global_position + Vector3.UP
 	_emit_bone_chips.call_deferred(point, damage.hit_normal, 16 if damage.is_heavy else 9)

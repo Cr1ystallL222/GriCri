@@ -24,6 +24,7 @@
 [ext_resource type="PackedScene" path="res://scenes/arenas/crypt_dressing.tscn" id="Dressing"]
 
 [ext_resource type="PackedScene" path="res://scenes/arenas/crypt_wall_sconce.tscn" id="WallSconce"]
+[ext_resource type="Script" path="res://scenes/arenas/bastion_open_air.gd" id="BastionOpenAir"]
 
 [sub_resource type="Environment" id="Environment"]
 background_mode = 1
@@ -152,6 +153,9 @@ curses = Array[ExtResource("CurseType")]([ExtResource("Curse1"), ExtResource("Cu
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment")
+
+[node name="BastionOpenAir" type="Node3D" parent="."]
+script = ExtResource("BastionOpenAir")
 
 [node name="NavigationRegion3D" type="NavigationRegion3D" parent="."]
 navigation_mesh = SubResource("NavMesh")
