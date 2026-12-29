@@ -38,7 +38,9 @@ extends CharacterBody3D
 @onready var hurtbox: HurtboxComponent = $PlayerHurtbox
 @onready var gib_spawner: GibSpawner = $GibSpawner
 @onready var combat_audio: CombatAudio = $CombatAudio
+@onready var psx_overlay: CanvasLayer = $PSXOverlay
 @onready var psx_rect: ColorRect = $PSXOverlay/ColorRect
+@onready var player_body_fp: Node3D = get_node_or_null("PlayerBodyFP") as Node3D
 
 var current_stamina: float = 100.0
 var move_speed_multiplier: float = 1.0
@@ -48,6 +50,13 @@ var _stamina_delay_timer: float = 0.0
 var _dash_timer: float = 0.0
 var _dash_cooldown_timer: float = 0.0
 var _dash_direction: Vector3 = Vector3.ZERO
+var _recent_dash_timer: float = 0.0
+var _lunge_timer: float = 0.0
+var _lunge_velocity: Vector3 = Vector3.ZERO
+var _execution_fov_offset: float = 0.0
+var _leg_left: Node3D = null
+var _leg_right: Node3D = null
+var _body_stride_phase: float = 0.0
 
 var _head_rest_y: float = 1.58
 var _headbob_time: float = 0.0
@@ -76,6 +85,11 @@ func _ready() -> void:
 	EventBus.upgrade_selected.connect(_on_upgrade_selected)
 	EventBus.curse_applied.connect(_on_curse_applied)
 	_apply_existing_run_modifiers()
+	PlayerSettings.apply_to_player(self)
+
+	if player_body_fp != null:
+		_leg_left = player_body_fp.find_child("KnightLegLeft", true, false) as Node3D
+		_leg_right = player_body_fp.find_child("KnightLegRight", true, false) as Node3D
 
 	EventBus.player_health_changed.emit(health_component.current_hp, health_component.max_hp)
 	EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
@@ -124,6 +138,7 @@ func _physics_process(delta: float) -> void:
 			_dash_direction = wish_dir if wish_dir.length_squared() > 0.01 else -transform.basis.z
 			_dash_timer = dash_duration
 			_dash_cooldown_timer = dash_cooldown
+			_recent_dash_timer = dash_duration + 0.28
 			add_camera_shake(0.12)
 			combat_audio.play(&"dash_whoosh", -5.0, 0.08)
 
@@ -131,6 +146,12 @@ func _physics_process(delta: float) -> void:
 		velocity.x = _dash_direction.x * dash_speed
 		velocity.z = _dash_direction.z * dash_speed
 		velocity.y = 0.0
+	elif _lunge_timer > 0.0:
+		_lunge_timer = maxf(0.0, _lunge_timer - delta)
+		if not is_on_floor():
+			velocity.y -= gravity * delta
+		velocity.x = _lunge_velocity.x
+		velocity.z = _lunge_velocity.z
 	else:
 		if not is_on_floor():
 			velocity.y -= gravity * delta
@@ -152,6 +173,7 @@ func _physics_process(delta: float) -> void:
 	_was_on_floor = is_on_floor()
 	combat.set_locomotion_state(Vector2(velocity.x, velocity.z).length(), is_on_floor(), input_vec)
 	_update_camera_juice(delta, input_vec)
+	_update_first_person_body(delta)
 
 
 func consume_stamina(amount: float) -> bool:
@@ -214,11 +236,80 @@ func _update_stamina(delta: float) -> void:
 		EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
 
 
+func is_dashing() -> bool:
+	return _dash_timer > 0.0
+
+
+func recently_dashed() -> bool:
+	return _dash_timer > 0.0 or _recent_dash_timer > 0.0
+
+
+func consume_recent_dash() -> void:
+	_recent_dash_timer = 0.0
+
+
+func apply_lunge_impulse(dir: Vector3, speed: float, duration: float) -> void:
+	var flat: Vector3 = Vector3(dir.x, 0.0, dir.z)
+	if flat.length_squared() < 0.001:
+		flat = -transform.basis.z
+	_lunge_velocity = flat.normalized() * speed
+	_lunge_timer = maxf(_lunge_timer, duration)
+
+
+func set_execution_fov_zoom(offset_deg: float) -> void:
+	_execution_fov_offset = offset_deg
+
+
+func apply_player_settings(settings: Dictionary) -> void:
+	if settings.has("mouse_sensitivity"):
+		mouse_sensitivity = clampf(float(settings["mouse_sensitivity"]), 0.0005, 0.008)
+	if settings.has("fov"):
+		base_fov = clampf(float(settings["fov"]), 65.0, 110.0)
+	if psx_rect != null:
+		var mat: ShaderMaterial = psx_rect.material as ShaderMaterial
+		if mat != null and settings.has("psx_pixel_size"):
+			mat.set_shader_parameter("pixel_size", clampf(float(settings["psx_pixel_size"]), 1.0, 4.0))
+	if psx_overlay != null and settings.has("psx_enabled"):
+		psx_overlay.visible = bool(settings["psx_enabled"])
+	if combat_audio != null:
+		var sfx_db: float = float(settings.get("sfx_volume_db", 0.0))
+		var amb_db: float = float(settings.get("ambient_volume_db", -14.5))
+		combat_audio.apply_audio_settings(sfx_db, amb_db)
+
+
 func _update_dash_timers(delta: float) -> void:
 	if _dash_timer > 0.0:
 		_dash_timer = maxf(0.0, _dash_timer - delta)
 	if _dash_cooldown_timer > 0.0:
 		_dash_cooldown_timer = maxf(0.0, _dash_cooldown_timer - delta)
+	if _recent_dash_timer > 0.0:
+		_recent_dash_timer = maxf(0.0, _recent_dash_timer - delta)
+
+
+func _update_first_person_body(delta: float) -> void:
+	if player_body_fp == null:
+		return
+	var kicking: bool = kick_controller != null and kick_controller.is_kicking()
+	if _leg_right != null:
+		_leg_right.visible = not kicking
+	var horiz: float = Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and horiz > 0.35:
+		_body_stride_phase += delta * horiz * 1.95
+		var swing: float = sin(_body_stride_phase) * clampf(horiz / walk_speed, 0.0, 1.2) * 0.56
+		if _leg_left != null:
+			_leg_left.rotation.x = lerpf(_leg_left.rotation.x, swing, minf(1.0, delta * 14.0))
+		if _leg_right != null:
+			_leg_right.rotation.x = lerpf(_leg_right.rotation.x, -swing, minf(1.0, delta * 14.0))
+	elif not is_on_floor():
+		if _leg_left != null:
+			_leg_left.rotation.x = lerpf(_leg_left.rotation.x, 0.34, minf(1.0, delta * 10.0))
+		if _leg_right != null:
+			_leg_right.rotation.x = lerpf(_leg_right.rotation.x, -0.22, minf(1.0, delta * 10.0))
+	else:
+		if _leg_left != null:
+			_leg_left.rotation.x = lerpf(_leg_left.rotation.x, 0.0, minf(1.0, delta * 12.0))
+		if _leg_right != null:
+			_leg_right.rotation.x = lerpf(_leg_right.rotation.x, 0.0, minf(1.0, delta * 12.0))
 
 
 func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
@@ -253,9 +344,9 @@ func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
 	camera.position = shake_offset
 	camera.rotation.z = lerpf(camera.rotation.z, target_roll + shake_roll, minf(1.0, delta * 12.0))
 
-	# Dynamic FOV on dash
-	var target_fov: float = base_fov + (dash_fov_boost if _dash_timer > 0.0 else 0.0)
-	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 12.0))
+	# Dynamic FOV on dash & cinematic execution zoom
+	var target_fov: float = base_fov + (dash_fov_boost if _dash_timer > 0.0 else 0.0) + _execution_fov_offset
+	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 14.0))
 
 	# Fade PSX flash
 	if _flash_intensity > 0.0:

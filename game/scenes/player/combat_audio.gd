@@ -36,6 +36,8 @@ var _ambient_player: AudioStreamPlayer
 var _heartbeat_player: AudioStreamPlayer
 var _heartbeat_timer: float = 0.0
 var _low_hp_level: float = 0.0
+var sfx_volume_offset_db: float = 0.0
+var ambient_volume_db: float = -14.5
 
 
 func _ready() -> void:
@@ -81,6 +83,13 @@ func set_low_hp_intensity(intensity: float) -> void:
 	_low_hp_level = clampf(intensity, 0.0, 1.0)
 
 
+func apply_audio_settings(sfx_db: float, ambient_db: float) -> void:
+	sfx_volume_offset_db = sfx_db
+	ambient_volume_db = ambient_db
+	if is_instance_valid(_ambient_player):
+		_ambient_player.volume_db = ambient_volume_db
+
+
 func play_footstep() -> void:
 	_step_toggle = not _step_toggle
 	play(&"footstep_1" if _step_toggle else &"footstep_2", -9.5, 0.09)
@@ -96,7 +105,7 @@ func play(sound_id: StringName, volume_db: float = -4.0, pitch_jitter: float = 0
 	var asp: AudioStreamPlayer = _players[_cursor]
 	_cursor = (_cursor + 1) % _players.size()
 	asp.stream = stream
-	asp.volume_db = volume_db
+	asp.volume_db = volume_db + sfx_volume_offset_db
 	asp.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
 	asp.play()
 

@@ -10,13 +10,22 @@ enum CombatState {
 	SWINGING,
 	RECOVERING,
 	BLOCKING,
+	EXECUTING,
+}
+
+enum AttackStyle {
+	NORMAL,
+	DASH_STRIKE,
+	JUMP_SLAM,
 }
 
 const TWO_HANDED_IDS: Array[StringName] = [&"greataxe", &"warhammer"]
+const TROPHY_MAX_DURABILITY: int = 7
+const ENEMY_HURTBOX_MASK: int = 64
 
 @export var weapons: Array[WeaponData] = []
-@export var execution_heal_hp: float = 20.0
-@export var execution_restore_stamina: float = 30.0
+@export var execution_heal_hp: float = 25.0
+@export var execution_restore_stamina: float = 40.0
 @export var parry_restore_stamina: float = 35.0
 @export var block_damage_multiplier: float = 0.35
 @export var block_stamina_cost: float = 18.0
@@ -63,7 +72,14 @@ var _parry_window_timer: float = 0.0
 var _throw_anim_timer: float = 0.0
 var _throw_key_was_down: bool = false
 var _swing_is_heavy: bool = false
+var _swing_style: AttackStyle = AttackStyle.NORMAL
 var _swing_duration: float = 0.25
+var _heavy_splash_done: bool = false
+var _execution_timer: float = 0.0
+var _execution_duration: float = 0.38
+var _trophy_durability: int = TROPHY_MAX_DURABILITY
+var _weapon_bloodiness: Dictionary = {}
+var _vm_blood_mats: Array[Dictionary] = []
 var _sway_offset: Vector2 = Vector2.ZERO
 var _draw_timer: float = 0.0
 var _recoil_pos: Vector3 = Vector3.ZERO
@@ -140,12 +156,15 @@ func equip_weapon(index: int, play_sfx: bool = true) -> void:
 	if _viewmodel_instance != null:
 		_viewmodel_instance.queue_free()
 		_viewmodel_instance = null
+	_vm_blood_mats.clear()
 
 	if current_weapon != null and current_weapon.viewmodel_scene != null:
 		var inst: Node = current_weapon.viewmodel_scene.instantiate()
 		if inst is Node3D:
 			_viewmodel_instance = inst as Node3D
 			weapon_mount.add_child(_viewmodel_instance)
+			_cache_weapon_blood_materials(_viewmodel_instance)
+			_apply_weapon_blood_visual()
 
 	_update_hitbox_reach()
 	_draw_timer = 0.28
@@ -209,6 +228,7 @@ func _try_pickup_fallen_enemy_weapon() -> void:
 			existing_idx = i
 			break
 
+	_trophy_durability = TROPHY_MAX_DURABILITY
 	if existing_idx >= 0:
 		equip_weapon(existing_idx, true)
 	else:
@@ -238,12 +258,12 @@ func _get_effective_speed_mult() -> float:
 	return attack_speed_multiplier * (1.0 + rage * 0.30)
 
 
-func _update_hitbox_reach() -> void:
+func _update_hitbox_reach(extra_reach: float = 0.0) -> void:
 	if current_weapon == null or melee_shape == null:
 		return
 	if melee_shape.shape is BoxShape3D:
 		var box: BoxShape3D = melee_shape.shape as BoxShape3D
-		var reach: float = maxf(1.4, current_weapon.reach)
+		var reach: float = maxf(1.4, current_weapon.reach + extra_reach)
 		box.size = Vector3(1.15, 0.95, reach)
 		melee_hitbox.position = Vector3(0.0, 0.0, -reach * 0.55)
 	if trail_tip != null:
@@ -251,11 +271,59 @@ func _update_hitbox_reach() -> void:
 		trail_tip.position = Vector3(0.0, tip_y, 0.0)
 
 
+func _perform_heavy_aoe_splash() -> void:
+	if player == null or current_weapon == null:
+		return
+	var fwd: Vector3 = -player.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var center: Vector3 = player.global_position + fwd * 1.9 + Vector3(0.0, 0.75, 0.0)
+
+	if gib_spawner != null:
+		gib_spawner.spawn_slam_dust(Vector3(center.x, player.global_position.y, center.z), 26)
+	player.add_camera_shake(0.28)
+
+	var shape: SphereShape3D = SphereShape3D.new()
+	shape.radius = 2.65
+	var query: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.transform = Transform3D(Basis.IDENTITY, center)
+	query.collision_mask = ENEMY_HURTBOX_MASK
+	query.collide_with_areas = true
+	query.collide_with_bodies = false
+
+	var hits: Array[Dictionary] = get_world_3d().direct_space_state.intersect_shape(query, 16)
+	var splashed: Dictionary = {}
+	for h: Dictionary in hits:
+		var hb: HurtboxComponent = h["collider"] as HurtboxComponent
+		if hb == null or hb.owner_actor == null or hb.owner_actor == player:
+			continue
+		var aid: int = hb.owner_actor.get_instance_id()
+		if splashed.has(aid):
+			continue
+		splashed[aid] = true
+		var splash_dmg: DamageData = DamageData.new()
+		splash_dmg.amount = current_weapon.heavy_damage * 0.58 * _get_effective_damage_mult()
+		splash_dmg.knockback_force = current_weapon.knockback_force * 1.9
+		splash_dmg.is_heavy = true
+		splash_dmg.can_dismember = true
+		splash_dmg.hit_point = hb.global_position
+		splash_dmg.hit_normal = -fwd
+		splash_dmg.limb_zone = hb.limb_zone
+		splash_dmg.source = player
+		hb.receive_hit(splash_dmg)
+		if hb.owner_actor.has_method("on_parried") and current_weapon.id == &"warhammer":
+			hb.owner_actor.call("on_parried", 0.95)
+		if gib_spawner != null:
+			gib_spawner.spawn_hit_sparks(hb.global_position, -fwd, Color(0.75, 0.08, 0.06), 10)
+
+
 func _process(delta: float) -> void:
 	if player == null:
 		return
 
 	_update_rage(delta)
+	_update_weapon_blood_decay(delta)
 	_handle_weapon_switch_input()
 
 	if _throw_anim_timer > 0.0:
@@ -295,6 +363,12 @@ func _process(delta: float) -> void:
 					if not Input.is_action_pressed("block_parry"):
 						state = CombatState.IDLE
 						_parry_window_timer = 0.0
+				CombatState.EXECUTING:
+					_execution_timer -= delta
+					if _execution_timer <= 0.0:
+						state = CombatState.IDLE
+						if player != null:
+							player.set_execution_fov_zoom(0.0)
 
 	_update_viewmodel_pose(delta)
 	_update_left_gauntlet_pose(delta)
@@ -328,6 +402,14 @@ func _process_idle_input() -> void:
 		return
 
 	if Input.is_action_just_pressed("attack_primary"):
+		# Атака сразу после дэша (Shift + ЛКМ) или в прыжке срабатывает мгновенно особым приёмом!
+		if player.recently_dashed():
+			player.consume_recent_dash()
+			_start_swing(false, AttackStyle.DASH_STRIKE)
+			return
+		if not player.is_on_floor():
+			_start_swing(true, AttackStyle.JUMP_SLAM)
+			return
 		state = CombatState.CHARGING
 		_charge_timer = 0.0
 		_heavy_ready_notified = false
@@ -350,50 +432,87 @@ func _process_charging(delta: float) -> void:
 		_start_swing(is_heavy)
 
 
-func _start_swing(is_heavy: bool) -> void:
+func _start_swing(is_heavy: bool, style: AttackStyle = AttackStyle.NORMAL) -> void:
 	var stamina_cost: float = current_weapon.heavy_stamina_cost if is_heavy else current_weapon.light_stamina_cost
+	if style == AttackStyle.DASH_STRIKE:
+		stamina_cost = current_weapon.light_stamina_cost * 1.15
+	elif style == AttackStyle.JUMP_SLAM:
+		stamina_cost = current_weapon.heavy_stamina_cost * 0.9
 	if not player.consume_stamina(stamina_cost):
 		state = CombatState.IDLE
 		return
 
 	_swing_is_heavy = is_heavy
+	_swing_style = style
+	_heavy_splash_done = false
 	_last_combo_used = _combo_step
 	var speed: float = maxf(0.25, current_weapon.attack_speed * _get_effective_speed_mult())
-	_swing_duration = (0.38 if is_heavy else 0.26) / speed
+	var base_dur: float = 0.38 if is_heavy else 0.25
+	if current_weapon.id == &"rapier" and not is_heavy:
+		base_dur = 0.19
+	elif style == AttackStyle.DASH_STRIKE:
+		base_dur = 0.24
+	elif style == AttackStyle.JUMP_SLAM:
+		base_dur = 0.32
+	_swing_duration = base_dur / speed
 	_state_timer = _swing_duration
 	state = CombatState.SWINGING
 
+	var dmg_mult: float = 1.0
+	if style == AttackStyle.DASH_STRIKE:
+		dmg_mult = 1.45
+		player.apply_lunge_impulse(-player.global_basis.z, 11.5, 0.16)
+	elif style == AttackStyle.JUMP_SLAM:
+		dmg_mult = 1.55
+		player.velocity.y = minf(player.velocity.y, -7.5)
+	elif current_weapon.id == &"rapier" and (_last_combo_used == 2 or is_heavy):
+		player.apply_lunge_impulse(-player.global_basis.z, 9.2, 0.12)
+
 	var base_dmg: float = current_weapon.heavy_damage if is_heavy else current_weapon.light_damage
 	var dmg: DamageData = DamageData.new()
-	dmg.amount = base_dmg * _get_effective_damage_mult()
-	dmg.knockback_force = current_weapon.knockback_force * (1.55 if is_heavy else 1.0)
-	dmg.is_heavy = is_heavy
+	dmg.amount = base_dmg * dmg_mult * _get_effective_damage_mult()
+	dmg.knockback_force = current_weapon.knockback_force * (1.75 if (is_heavy or style == AttackStyle.JUMP_SLAM) else 1.15)
+	dmg.is_heavy = is_heavy or style == AttackStyle.JUMP_SLAM or style == AttackStyle.DASH_STRIKE
 	dmg.is_execution = false
 	dmg.can_dismember = true
 	dmg.source = player
 	melee_hitbox.damage_data = dmg
+	# Расширяем дальность при выпаде из дэша или рапирном уколе
+	_update_hitbox_reach(0.65 if style == AttackStyle.DASH_STRIKE else (0.35 if current_weapon.id == &"rapier" else 0.0))
 	melee_hitbox.set_active(true)
 
 	if weapon_trail != null:
 		var trail_col: Color = Color(0.95, 0.16, 0.12, 0.85) if is_heavy else Color(0.86, 0.9, 1.0, 0.68)
-		if rage >= 0.6:
+		if style == AttackStyle.DASH_STRIKE:
+			trail_col = Color(1.0, 0.72, 0.22, 0.92)
+		elif style == AttackStyle.JUMP_SLAM:
+			trail_col = Color(1.0, 0.28, 0.08, 0.92)
+		elif rage >= 0.6:
 			trail_col = Color(1.0, 0.24, 0.14, 0.88)
 		weapon_trail.start_trail(trail_col)
 
 	if combat_audio != null:
-		combat_audio.play(&"swing_heavy" if is_heavy else &"swing_light", -5.0, 0.1)
+		combat_audio.play(&"swing_heavy" if (is_heavy or style == AttackStyle.JUMP_SLAM) else &"swing_light", -4.5, 0.1)
 
-	player.add_camera_shake(0.14 if is_heavy else 0.05)
+	player.add_camera_shake(0.18 if (is_heavy or style == AttackStyle.JUMP_SLAM) else 0.06)
 
 
 func _process_swinging(delta: float) -> void:
 	_state_timer -= delta
+	var progress: float = 1.0 - clampf(_state_timer / maxf(0.01, _swing_duration), 0.0, 1.0)
+	# Тяжёлый удар двуручным молотом/секирой или удар в прыжке создаёт ударную волну-сплэш по области!
+	if not _heavy_splash_done and progress >= 0.42:
+		var is_heavy_2h: bool = _swing_is_heavy and current_weapon != null and current_weapon.id in TWO_HANDED_IDS
+		if is_heavy_2h or _swing_style == AttackStyle.JUMP_SLAM:
+			_heavy_splash_done = true
+			_perform_heavy_aoe_splash()
 	if _state_timer <= 0.0:
 		melee_hitbox.set_active(false)
+		_update_hitbox_reach(0.0)
 		if weapon_trail != null:
 			weapon_trail.stop_trail()
 		var speed: float = maxf(0.25, current_weapon.attack_speed * _get_effective_speed_mult())
-		_state_timer = (0.28 if _swing_is_heavy else 0.14) / speed
+		_state_timer = (0.26 if _swing_is_heavy else 0.13) / speed
 		state = CombatState.RECOVERING
 		_combo_step = (_combo_step + 1) % 3
 		_combo_reset_timer = 1.05
@@ -474,7 +593,7 @@ func try_parry_incoming(damage_data: DamageData) -> bool:
 	if spark_pos == Vector3.ZERO:
 		spark_pos = weapon_mount.global_position
 	if gib_spawner != null:
-		gib_spawner.spawn_hit_sparks(spark_pos, Vector3.UP, Color(1.0, 0.88, 0.4), 18)
+		gib_spawner.spawn_parry_flash(spark_pos)
 
 	EventBus.enemy_parried.emit(attacker, spark_pos)
 	return true
@@ -500,9 +619,16 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 	var is_stunned_target: bool = _is_target_stunned(target)
 
 	if is_stunned_target and not damage_data.is_execution:
+		# Кинематографичная брутальная казнь (рывок, зум FOV, слоу-мо, кровь на клинке и полу!)
+		melee_hitbox.set_active(false)
+		state = CombatState.EXECUTING
+		_execution_timer = _execution_duration
+		if weapon_trail != null:
+			weapon_trail.stop_trail()
+
 		var exec_dmg: DamageData = DamageData.new()
 		exec_dmg.amount = current_weapon.execution_damage * _get_effective_damage_mult()
-		exec_dmg.knockback_force = current_weapon.knockback_force * 2.0
+		exec_dmg.knockback_force = current_weapon.knockback_force * 2.2
 		exec_dmg.is_heavy = true
 		exec_dmg.is_execution = true
 		exec_dmg.can_dismember = true
@@ -512,18 +638,26 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 		exec_dmg.source = player
 		hurtbox.receive_hit(exec_dmg)
 
+		player.apply_lunge_impulse(-player.global_basis.z, 7.5, 0.14)
+		player.set_execution_fov_zoom(-14.0)
 		player.heal_from_execution(execution_heal_hp, execution_restore_stamina)
-		player.trigger_hitstop(0.095)
-		player.add_camera_shake(0.5)
-		player.trigger_screen_flash(Color(0.85, 0.08, 0.08), 0.32)
-		_add_rage(0.38)
+		player.add_camera_shake(0.58)
+		player.trigger_screen_flash(Color(0.88, 0.06, 0.06), 0.42)
+		_trigger_execution_slowmo()
+		_add_rage(0.42)
+		_add_weapon_blood(0.70)
 		if combat_audio != null:
-			combat_audio.play(&"execution_crunch", -1.5, 0.06)
+			combat_audio.play(&"execution_crunch", -1.0, 0.06)
+		if gib_spawner != null:
+			gib_spawner.spawn_hit_sparks(damage_data.hit_point, damage_data.hit_normal, Color(0.85, 0.04, 0.05), 30)
+			gib_spawner.spawn_blood_decal(damage_data.hit_point, 1.65)
 		EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, damage_data.hit_point)
+		_consume_trophy_durability(damage_data.hit_point, hurtbox)
 		return
 
 	# Обычное или тяжёлое попадание
 	_add_rage(0.24 if damage_data.is_heavy else 0.14)
+	_add_weapon_blood(0.45 if damage_data.is_heavy else 0.26)
 	add_movement_impulse(Vector3(0.0, -0.03, 0.08), Vector3(0.18 if damage_data.is_heavy else 0.09, 0.0, 0.0))
 	var hitstop_time: float = 0.06 if damage_data.is_heavy else 0.03
 	player.trigger_hitstop(hitstop_time)
@@ -534,11 +668,121 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 
 	if gib_spawner != null:
 		gib_spawner.spawn_hit_sparks(damage_data.hit_point, damage_data.hit_normal)
+		gib_spawner.spawn_blood_decal(damage_data.hit_point, 1.05 if damage_data.is_heavy else 0.65)
 
 	if hurtbox.dismemberable and damage_data.can_dismember:
 		var chance: float = (current_weapon.dismember_chance + dismember_chance_bonus) * (1.6 if damage_data.is_heavy else 1.0)
 		if randf() <= clampf(chance, 0.0, 1.0):
 			EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, damage_data.hit_point)
+
+	_consume_trophy_durability(damage_data.hit_point, hurtbox)
+
+
+func _trigger_execution_slowmo() -> void:
+	Engine.time_scale = 0.24
+	get_tree().create_timer(0.16, true, false, true).timeout.connect(func() -> void:
+		Engine.time_scale = 1.0
+	)
+
+
+func _consume_trophy_durability(hit_pos: Vector3, hurtbox: HurtboxComponent) -> void:
+	if current_weapon == null or current_weapon.id != &"skeleton_blade":
+		return
+	_trophy_durability -= 1
+	if _trophy_durability > 0:
+		if _trophy_durability <= 2 and gib_spawner != null:
+			# Искры-предупреждение: проклятый клинок на грани разрушения!
+			gib_spawner.spawn_hit_sparks(weapon_mount.global_position, Vector3.UP, Color(1.0, 0.85, 0.4), 10)
+		return
+
+	# Хрупкий трофейный фальшион эффектно разлетается стальными осколками с бонусным крит-уроном!
+	if is_instance_valid(hurtbox):
+		var shatter_dmg: DamageData = DamageData.new()
+		shatter_dmg.amount = 28.0 * _get_effective_damage_mult()
+		shatter_dmg.is_heavy = true
+		shatter_dmg.can_dismember = true
+		shatter_dmg.hit_point = hit_pos
+		shatter_dmg.hit_normal = player.camera.global_basis.z if player != null else Vector3.BACK
+		shatter_dmg.limb_zone = hurtbox.limb_zone
+		shatter_dmg.source = player
+		hurtbox.receive_hit(shatter_dmg)
+
+	if gib_spawner != null and player != null:
+		gib_spawner.spawn_weapon_shatter(hit_pos, -player.camera.global_basis.z)
+	if combat_audio != null:
+		combat_audio.play(&"parry_clang", -1.5, 0.14)
+		combat_audio.play(&"hit_heavy", -2.0, 0.10)
+	if player != null:
+		player.add_camera_shake(0.45)
+		player.trigger_screen_flash(Color(1.0, 0.82, 0.45), 0.28)
+
+	melee_hitbox.set_active(false)
+	if weapon_trail != null:
+		weapon_trail.stop_trail()
+	weapons.remove_at(current_weapon_index)
+	if _viewmodel_instance != null:
+		_viewmodel_instance.queue_free()
+		_viewmodel_instance = null
+	_vm_blood_mats.clear()
+	current_weapon = null
+	state = CombatState.IDLE
+	if not weapons.is_empty():
+		equip_weapon(0, true)
+
+
+func _cache_weapon_blood_materials(root_node: Node3D) -> void:
+	_vm_blood_mats.clear()
+	for child: Node in root_node.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = child as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var lower_name: String = mi.name.to_lower()
+		# Кровью покрываются только клинки/бойки/гарды (не кожаные рукояти и древки)
+		if "grip" in lower_name or "shaft" in lower_name or "leather" in lower_name:
+			continue
+		for surf_idx: int in range(mi.mesh.get_surface_count()):
+			var base_mat: Material = mi.get_active_material(surf_idx)
+			if base_mat is StandardMaterial3D:
+				var dup: StandardMaterial3D = (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+				mi.set_surface_override_material(surf_idx, dup)
+				_vm_blood_mats.append({
+					"mat": dup,
+					"orig_color": dup.albedo_color,
+					"orig_rough": dup.roughness,
+				})
+
+
+func _add_weapon_blood(amount: float) -> void:
+	if current_weapon == null:
+		return
+	var cur: float = float(_weapon_bloodiness.get(current_weapon.id, 0.0))
+	_weapon_bloodiness[current_weapon.id] = clampf(cur + amount, 0.0, 1.0)
+	_apply_weapon_blood_visual()
+
+
+func _update_weapon_blood_decay(delta: float) -> void:
+	if current_weapon == null:
+		return
+	var cur: float = float(_weapon_bloodiness.get(current_weapon.id, 0.0))
+	if cur <= 0.0:
+		return
+	_weapon_bloodiness[current_weapon.id] = maxf(0.0, cur - delta * 0.025)
+	_apply_weapon_blood_visual()
+
+
+func _apply_weapon_blood_visual() -> void:
+	if current_weapon == null or _vm_blood_mats.is_empty():
+		return
+	var blood: float = clampf(float(_weapon_bloodiness.get(current_weapon.id, 0.0)), 0.0, 1.0)
+	var blood_tint: Color = Color(0.42, 0.035, 0.04, 1.0)
+	for entry: Dictionary in _vm_blood_mats:
+		var mat: StandardMaterial3D = entry["mat"] as StandardMaterial3D
+		if mat == null:
+			continue
+		var orig_c: Color = entry["orig_color"] as Color
+		var orig_r: float = float(entry["orig_rough"])
+		mat.albedo_color = orig_c.lerp(blood_tint, blood * 0.72)
+		mat.roughness = lerpf(orig_r, 0.18, blood * 0.55)
 
 
 func _is_target_stunned(target: Node) -> bool:
@@ -666,18 +910,34 @@ func _update_viewmodel_pose(delta: float) -> void:
 				var p: float = 1.0 - clampf(_state_timer / maxf(0.01, _swing_duration), 0.0, 1.0)
 				# Все углы строго в анатомическом диапазоне (X: -0.95..+0.35, Y: -0.35..+0.35, Z: -0.55..+0.65),
 				# чтобы предплечье никогда не заворачивалось локтем в камеру!
-				if current_weapon.id == &"rapier":
-					if p < 0.18:
-						var w: float = p / 0.18
-						target_pos += Vector3(0.04 * w, -0.04 * w, 0.12 * w)
-						target_rot = Vector3(-0.78, 0.04, 0.05)
+				if _swing_style == AttackStyle.DASH_STRIKE:
+					# Стремительный выпад из дэша — длинный прокол/рассечение строго вперёд!
+					var s: float = _ease_out_expo(clampf(p / 0.65, 0.0, 1.0))
+					var ret: float = clampf((p - 0.65) / 0.35, 0.0, 1.0)
+					var ext: float = s * (1.0 - ret * 0.45)
+					target_pos += Vector3(-0.16 * ext, -0.05 * ext, -0.52 * ext)
+					target_rot = Vector3(lerpf(-0.25, -0.92, ext), 0.12 * ext, 0.22 * ext)
+				elif _swing_style == AttackStyle.JUMP_SLAM:
+					# Сокрушительный вертикальный удар в прыжке сверху-вниз!
+					var s: float = _ease_out_expo(clampf(p / 0.58, 0.0, 1.0))
+					target_pos += Vector3(lerpf(0.06, -0.14, s), lerpf(0.28, -0.32, s), -0.34 * sin(s * PI))
+					target_rot = Vector3(lerpf(0.38, -0.96, s), 0.04, 0.08 * s)
+				elif current_weapon.id == &"rapier":
+					# 3 разных фехтовальных выпада рапирой (верхний -> нижний финт -> длинный пробой!)
+					if p < 0.16:
+						var w: float = p / 0.16
+						var y_off: float = -0.10 if _last_combo_used == 1 else (0.04 if _last_combo_used == 0 else -0.03)
+						target_pos += Vector3(0.05 * w, y_off * w, 0.14 * w)
+						target_rot = Vector3(-0.80, 0.06 * (-1.0 if _last_combo_used == 1 else 1.0), 0.06)
 					else:
-						var s: float = _ease_out_expo((p - 0.18) / 0.82)
-						var retract: float = clampf((p - 0.68) / 0.32, 0.0, 1.0)
-						var ext: float = s * (1.0 - retract * 0.5)
-						var thrust_dist: float = 0.52 if _swing_is_heavy else 0.40
-						target_pos += Vector3(-0.14 * ext, -0.06 * ext, -thrust_dist * ext)
-						target_rot = Vector3(-0.96, 0.02, 0.08 * (1.0 - ext))
+						var s: float = _ease_out_expo((p - 0.16) / 0.84)
+						var retract: float = clampf((p - 0.66) / 0.34, 0.0, 1.0)
+						var ext: float = s * (1.0 - retract * 0.52)
+						var thrust_dist: float = 0.58 if (_swing_is_heavy or _last_combo_used == 2) else 0.42
+						var x_bias: float = -0.18 if _last_combo_used == 1 else -0.12
+						var y_bias: float = -0.12 if _last_combo_used == 1 else -0.04
+						target_pos += Vector3(x_bias * ext, y_bias * ext, -thrust_dist * ext)
+						target_rot = Vector3(-0.96, 0.03, 0.12 * (1.0 - ext))
 				elif _swing_is_heavy:
 					# Тяжёлый рубящий удар сверху-вниз строго лезвием вперёд
 					var snap: float = _ease_out_expo(clampf(p / 0.68, 0.0, 1.0))
@@ -724,6 +984,19 @@ func _update_viewmodel_pose(delta: float) -> void:
 				target_rot = Vector3(-0.14, 0.24, 0.68) + _recoil_rot
 				pos_speed = 22.0
 				rot_speed = 22.0
+			CombatState.EXECUTING:
+				# Брутальная финальная анимация казни: глубокий добивающий выпад и резкое выдёргивание клинка!
+				var ep: float = 1.0 - clampf(_execution_timer / maxf(0.01, _execution_duration), 0.0, 1.0)
+				if ep < 0.45:
+					var plunge: float = _ease_out_expo(ep / 0.45)
+					target_pos += Vector3(-0.22 * plunge, -0.16 * plunge, -0.46 * plunge)
+					target_rot = Vector3(lerpf(0.28, -0.95, plunge), 0.16 * plunge, 0.28 * plunge)
+				else:
+					var rip: float = _ease_in_out_cubic((ep - 0.45) / 0.55)
+					target_pos += Vector3(lerpf(-0.22, 0.14, rip), lerpf(-0.16, 0.08, rip), lerpf(-0.46, 0.04, rip))
+					target_rot = Vector3(lerpf(-0.95, -0.20, rip), lerpf(0.16, -0.14, rip), lerpf(0.28, -0.18, rip))
+				pos_speed = 36.0
+				rot_speed = 36.0
 			CombatState.RECOVERING:
 				target_pos += Vector3(-0.03, -0.05, 0.04)
 				target_rot += Vector3(-0.12, 0.04, 0.05)

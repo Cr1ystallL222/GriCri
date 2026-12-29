@@ -86,7 +86,13 @@ func _physics_process(delta: float) -> void:
 	var hurtbox: HurtboxComponent = hit["collider"] as HurtboxComponent
 
 	if hurtbox != null:
-		_apply_enemy_hit(hurtbox, hit_pos, hit_normal)
+		var is_cursed_trophy: bool = weapon_data != null and weapon_data.id == &"skeleton_blade"
+		_apply_enemy_hit(hurtbox, hit_pos, hit_normal, is_cursed_trophy)
+		if is_cursed_trophy:
+			if is_instance_valid(source_player) and source_player.gib_spawner != null:
+				source_player.gib_spawner.spawn_weapon_shatter(hit_pos, velocity.normalized())
+			queue_free()
+			return
 		# Отскакивает чуть вверх и падает на землю рядом для подбора
 		global_position = hit_pos + hit_normal * 0.25
 		velocity = (hit_normal * 2.2) + Vector3(0.0, 2.5, 0.0)
@@ -95,11 +101,11 @@ func _physics_process(delta: float) -> void:
 	_lodge(hit_pos + hit_normal * 0.15)
 
 
-func _apply_enemy_hit(hurtbox: HurtboxComponent, hit_pos: Vector3, hit_normal: Vector3) -> void:
+func _apply_enemy_hit(hurtbox: HurtboxComponent, hit_pos: Vector3, hit_normal: Vector3, shatter_crit: bool = false) -> void:
 	var dmg: DamageData = DamageData.new()
-	var base: float = weapon_data.heavy_damage * 1.45 if weapon_data != null else 65.0
+	var base: float = weapon_data.heavy_damage * (2.0 if shatter_crit else 1.45) if weapon_data != null else 65.0
 	dmg.amount = base * damage_multiplier
-	dmg.knockback_force = (weapon_data.knockback_force if weapon_data != null else 8.0) * 1.8
+	dmg.knockback_force = (weapon_data.knockback_force if weapon_data != null else 8.0) * (2.2 if shatter_crit else 1.8)
 	dmg.hit_point = hit_pos
 	dmg.hit_normal = hit_normal
 	dmg.is_heavy = true
@@ -109,17 +115,20 @@ func _apply_enemy_hit(hurtbox: HurtboxComponent, hit_pos: Vector3, hit_normal: V
 
 	var target: Node = hurtbox.owner_actor
 	if target != null and target.has_method("on_parried"):
-		target.call("on_parried", 1.4)
+		target.call("on_parried", 1.8 if shatter_crit else 1.4)
 	if hurtbox.dismemberable:
 		EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, hit_pos)
 
 	if is_instance_valid(source_player):
-		source_player.trigger_hitstop(0.065)
-		source_player.add_camera_shake(0.35)
+		source_player.trigger_hitstop(0.085 if shatter_crit else 0.065)
+		source_player.add_camera_shake(0.48 if shatter_crit else 0.35)
 		if source_player.combat_audio != null:
-			source_player.combat_audio.play(&"hit_heavy", -2.0, 0.08)
+			source_player.combat_audio.play(&"hit_heavy", -1.5, 0.08)
+			if shatter_crit:
+				source_player.combat_audio.play(&"parry_clang", -2.0, 0.12)
 		if source_player.gib_spawner != null:
-			source_player.gib_spawner.spawn_hit_sparks(hit_pos, hit_normal, Color(0.8, 0.06, 0.06), 18)
+			source_player.gib_spawner.spawn_hit_sparks(hit_pos, hit_normal, Color(0.8, 0.06, 0.06), 22 if shatter_crit else 18)
+			source_player.gib_spawner.spawn_blood_decal(hit_pos, 1.25 if shatter_crit else 0.9)
 
 
 func _lodge(pos: Vector3) -> void:
