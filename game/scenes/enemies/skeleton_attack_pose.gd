@@ -4,6 +4,7 @@ extends Node3D
 signal foot_planted(at: Vector3)
 signal crawl_pull_started
 
+const Grip := preload("res://scenes/enemies/sword_grip.gd")
 const Leg := preload("res://scenes/enemies/skeleton_leg.gd")
 const Blade := preload("res://scenes/enemies/sword_motion.gd")
 const SHOULDER_PIVOT: Vector3 = Vector3(0.0, 0.34, 0.0)
@@ -24,6 +25,7 @@ var drag_stance: bool = false
 var _bracing: bool = false
 var _brace_planted: bool = false
 var _recovery_planted: bool = false
+var _grip: Grip
 var _blade := Blade.new()
 var reduced: bool = false
 var _crawl: float = 0.0
@@ -70,10 +72,20 @@ func _ready() -> void:
 	preload("res://scenes/enemies/skeleton_armor.gd").equip(self, bow != null)
 	_configure_gait()
 	drag_stance = get_parent().get("drags_sword")
-	if drag_stance:
+	if _sword != null:
 		var steel: Node3D = _sword.get_child(0)
-		steel.scale *= Blade.HEAVY_SCALE
-		steel.position += Blade.PIVOT * (1.0 - Blade.HEAVY_SCALE)
+		var size: float = Blade.HEAVY_SCALE if drag_stance else 1.0
+		steel.scale *= size
+		steel.position += Blade.PIVOT * (1.0 - size) - Blade.GRIP_OFFSET * size
+		_grip = Grip.new()
+		_grip.fit(_elbow, _sword, Blade.hilt_frame(), Blade.PIVOT)
+		locomotion()
+
+
+func release_grip() -> void:
+	if _grip != null:
+		_grip.release()
+		_grip = null
 
 
 func _configure_gait() -> void:
@@ -142,8 +154,8 @@ func emerge(progress: float, mode: int = 0, origin: Vector3 = Vector3.ZERO) -> v
 	if mode == 0 or mode == 4:
 		_left_step.emerge(position, -0.54 * brace)
 		_right_step.emerge(position, 0.28 * brace)
-	_rotate_arm(_left, _walk_arm(false).lerp(Vector3(left_pitch, -0.12, -0.20), brace))
-	_rotate_arm(_right, _walk_arm(true).lerp(Vector3(right_pitch, 0.16, 0.18), brace))
+	_rotate_arm(_left, _walk_arm(false).lerp(Vector3(left_pitch, -0.12, -0.20), brace), 1.0 - brace)
+	_rotate_arm(_right, _walk_arm(true).lerp(Vector3(right_pitch, 0.16, 0.18), brace), 1.0 - brace)
 	_pose_body(0.0)
 	_fold_spine(tilt)
 	if mode == 2:
@@ -298,6 +310,7 @@ func _blend_upper_body(weight: float) -> void:
 		var anchor: Vector3 = (start * pivot).lerp(part.transform * pivot, weight)
 		part.basis = start.basis.orthonormalized().slerp(part.basis.orthonormalized(), weight).orthonormalized()
 		part.position = anchor - part.basis * pivot
+	_seat_hilt()
 	if bow != null:
 		_align_bow(0.0, weight)
 		bow.set_draw(_interrupted_draw * (1.0 - weight), false)
@@ -307,7 +320,7 @@ func stagger(progress: float) -> void:
 	locomotion()
 	var weight: float = 1.0 - smoothstep(0.55, 1.0, progress)
 	var kick: float = sin(PI * smoothstep(0.0, 0.39, progress))
-	_rotate_arm(_right, _walk_arm(true).lerp(Vector3(0.34 + 0.86 * kick, -0.61, 0.45), weight))
+	_rotate_arm(_right, _walk_arm(true).lerp(Vector3(0.34 + 0.86 * kick, -0.61, 0.45), weight), 1.0 - weight)
 	_fold_spine(-0.43 * weight + 0.54 * kick)
 	_blend_upper_body(smoothstep(0.0, 0.20, progress))
 
@@ -329,8 +342,8 @@ func react_to_hit(direction: Vector2, heavy: bool, headshot: bool, zone: StringN
 
 func locomotion() -> void:
 	_bracing = false
-	_rotate_arm(_right, _walk_arm(true))
-	_rotate_arm(_left, _walk_arm(false))
+	_rotate_arm(_right, _walk_arm(true), 1.0)
+	_rotate_arm(_left, _walk_arm(false), 1.0)
 	_pose_body(0.0)
 	var settle: float = sin(_idle_clock * 1.03) * _idle_strength
 	_torso.rotation.z += settle * 0.028
@@ -438,21 +451,20 @@ func sword_pose(timing: Blade.Timing, elapsed: float) -> void:
 	_torso.rotation.x -= weight * (0.05 + 0.14 * extension)
 	_head.position += shift
 	_head.rotation.y -= twist * weight * 0.32
-	_rotate_arm(_left, _walk_arm(false).lerp(Vector3(0.48 - 0.64 * extension, 0, -0.25), weight))
+	_rotate_arm(_left, _walk_arm(false).lerp(Vector3(0.48 - 0.64 * extension, 0, -0.25), weight), 1.0 - weight)
 	_left.position += shift
 	var shoulder := Vector3(1.34, angle + 0.29, 0.04)
 	if jab:
 		shoulder = Vector3(-0.74 + 1.50 * extension, 0.29, 0.07)
-	_rotate_arm(_right, _walk_arm(true).lerp(shoulder, weight))
+	_rotate_arm(_right, _walk_arm(true).lerp(shoulder, weight), 1.0 - weight)
 	_right.position += shift
 	if jab and is_instance_valid(_elbow):
 		# Fold the elbow to chamber the point by the ribs. Keep the hilt
 		# attached to the forearm while the arm straightens for the thrust.
 		_elbow.rotation.x = lerpf(_elbow.rotation.x, 2.29 - 1.36 * extension, weight)
-		_sword.basis = _elbow.basis
-		_sword.position = Vector3.ZERO
 	var pitch: float = lerpf(0.26, 0.07, extension) if jab else -0.07
-	_blade.direct_blade(_sword, _right, 0.10 if jab else angle, weight, pitch)
+	_blade.direct_blade(_sword, _right, 0.10 if jab else angle, weight, pitch, not jab)
+	_seat_hilt()
 
 
 func _sword_footwork(timing: Blade.Timing, elapsed: float, weight: float, extension: float) -> void:
@@ -546,11 +558,11 @@ func _heavy_pose(lift: float, strike: float, follow: float, recovery: float) -> 
 func wind_up(progress: float) -> void:
 	if bow == null:
 		var coil: float = _blade.wind_weight(progress)
-		_rotate_arm(_right, _walk_arm(true).lerp(Blade.WIND[_blade.cut], coil))
-		_rotate_arm(_left, _walk_arm(false).lerp(Vector3(0.48, 0.0, 0.0), coil))
+		_rotate_arm(_right, _walk_arm(true).lerp(Blade.WIND[_blade.cut], coil), 1.0 - coil)
+		_rotate_arm(_left, _walk_arm(false).lerp(Vector3(0.48, 0.0, 0.0), coil), 1.0 - coil)
 		_pose_body(_blade.twist() * coil)
-		if _blade.cut == Blade.Cut.THRUST or _blade.cut == Blade.Cut.POMMEL:
-			_blade.aim(_sword, _right, coil, 0.0)
+		_blade.aim(_sword, _right, coil, 0.0, 0.0)
+		_seat_hilt()
 	else:
 		var lift: float = smoothstep(0.0, BOW_DRAW_START, progress)
 		var draw: float = smoothstep(BOW_DRAW_START, 1.0, progress)
@@ -578,10 +590,10 @@ func swing(progress: float, contact_progress: float) -> void:
 	var recover: float = smoothstep(0.60 if _blade.cut == Blade.Cut.CLEAVE else 0.48, 1.0, progress)
 	var angle: Vector3 = Blade.WIND[_blade.cut].lerp(Blade.STRIKE[_blade.cut], impact)
 	angle = angle.lerp(Blade.FINISH[_blade.cut], carry).lerp(_walk_arm(true), recover)
-	_rotate_arm(_right, angle)
-	_rotate_arm(_left, Vector3(0.48, 0.0, 0.0).lerp(_walk_arm(false), progress))
-	var aim: float = 1.0 if _blade.cut in [Blade.Cut.THRUST, Blade.Cut.POMMEL] else impact
-	_blade.aim(_sword, _right, aim * (1.0 - recover), carry)
+	_rotate_arm(_right, angle, recover)
+	_rotate_arm(_left, Vector3(0.48, 0.0, 0.0).lerp(_walk_arm(false), progress), progress)
+	_blade.aim(_sword, _right, 1.0 - recover, impact, carry)
+	_seat_hilt()
 	_pose_body(_blade.twist() * (1.0 - 1.8 * impact) * (1.0 - recover))
 	var lean: float = impact * (1.0 - recover) * (0.13 if _blade.cut == Blade.Cut.THRUST else 0.045)
 	_torso.position.z -= lean
@@ -625,6 +637,11 @@ func _draw_string(lift: float, draw: float, transfer: float) -> void:
 
 
 func _walk_arm(right: bool) -> Vector3:
+	if _grip != null and not drag_stance:
+		# Keep the point in front of the opponent while the elbow absorbs each step.
+		if right:
+			return Vector3(0.23 + 0.064 * _stride, 0.19, 0.096 + _roll * 0.28)
+		return Vector3(0.07 - 0.12 * _stride, -0.34, -0.16 + _roll * 0.36)
 	var side: float = 1.0 if right else -1.0
 	var amplitude: float = 0.15 if bow != null else 0.24
 	var carry: float = 0.035 if right or bow != null else -0.07
@@ -639,7 +656,7 @@ func _pose_body(yaw: float) -> void:
 	_head.rotation = Vector3(-0.04 + _bob * 0.65, _stride * 0.055, _roll * 0.42) + _recoil * _head_recoil_scale
 
 
-func _rotate_arm(arm: Node3D, angle: Vector3) -> void:
+func _rotate_arm(arm: Node3D, angle: Vector3, guard: float = 0.0) -> void:
 	var struck: bool = (_hit_zone == &"arm_l" and arm == _left) or (_hit_zone == &"arm_r" and arm == _right)
 	arm.rotation = angle + _recoil * (2.1 if struck else 0.50)
 	arm.position = SHOULDER_PIVOT - arm.basis * SHOULDER_PIVOT
@@ -650,10 +667,30 @@ func _rotate_arm(arm: Node3D, angle: Vector3) -> void:
 	if not is_instance_valid(elbow) or not arm.get_parent().visible:
 		return
 	var bend: float = (0.28 + side * _stride * 0.085) * (1.0 - smoothstep(0.27, 1.15, angle.x))
+	if _grip != null and not drag_stance:
+		bend = lerpf(bend, 1.13 - _stride * 0.05 if arm == _right else 1.02, guard)
 	elbow.rotation = Vector3(bend, 0.0, 0.0)
 	if arm == _right and is_instance_valid(_sword) and _right.is_ancestor_of(_sword):
 		_sword.position = Vector3.ZERO
 		_sword.rotation = Vector3(bend, 0.0, 0.0)
+		if not drag_stance:
+			_point_guard()
+		_seat_hilt()
+
+
+func _point_guard() -> void:
+	var pitch: float = 0.64 + 0.05 * _stride + 0.024 * sin(_idle_clock * 1.8)
+	_blade.direct_blade(_sword, _right, 0.245 + 0.045 * _roll, 1.0, pitch)
+
+
+func _seat_hilt() -> void:
+	if _grip == null or not is_instance_valid(_elbow):
+		return
+	# Seat the heel of the palm at the wrist, leaving the pommel clear
+	# of the forearm even when the point extends straight into a thrust.
+	var wrist: Vector3 = _elbow.transform * Vector3(0, -0.285, -0.055)
+	var heel: Vector3 = _grip.transform * Vector3(0, -0.022, 0.054)
+	_sword.position = wrist - _sword.basis * heel
 
 
 func _align_bow(lift: float, blend: float = 1.0) -> void:

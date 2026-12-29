@@ -561,6 +561,8 @@ func _drop_weapon() -> void:
 	if weapon is ArcherBow:
 		(weapon as ArcherBow).set_draw(0.0, false)
 		_limbs.bow = null
+	else:
+		_limbs.release_grip()
 	weapon.show()
 	var center := Vector3(-0.19, -0.234, -0.22) if weapon is ArcherBow else Vector3(0.29, -0.18, -0.24)
 	var size := Vector3(0.1, 1.30, 0.14) if weapon is ArcherBow else Vector3(0.74, 0.17, 0.20)
