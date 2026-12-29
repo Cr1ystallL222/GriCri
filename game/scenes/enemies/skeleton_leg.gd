@@ -33,6 +33,8 @@ func emerge(offset: Vector3, pitch: float) -> void:
 
 
 func sample_ground() -> void:
+	if not is_instance_valid(_boot) or not thigh.is_ancestor_of(_boot):
+		return
 	var sole: Vector3 = contact_point()
 	var query := PhysicsRayQueryParameters3D.create(sole + Vector3.UP * 0.25, sole + Vector3.DOWN * 0.48, 1)
 	var hit: Dictionary = thigh.get_world_3d().direct_space_state.intersect_ray(query)
@@ -48,6 +50,8 @@ func sample_ground() -> void:
 
 
 func step(phase: float, weight: float, stride_length: float, drop: float, axis: Vector3, delta: float, lift_scale: float) -> void:
+	if not is_instance_valid(_knee) or not thigh.is_ancestor_of(_knee):
+		return
 	var swing: bool = phase > PI
 	var t: float = fposmod(phase, PI) / PI
 	var travel: float = smoothstep(0.0, 1.0, t) if swing else 1.0 - t

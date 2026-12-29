@@ -15,6 +15,8 @@ const HIT_RISE_TIME: float = 0.045
 const BOW_DRAW_START: float = 0.36
 
 var _blade := Blade.new()
+var _crawl: float = 0.0
+var _hit_zone: StringName
 var _walk_phase: float = 0.0
 var _walk_weight: float = 0.0
 var _stride: float = 0.0
@@ -138,7 +140,10 @@ func advance_motion(delta: float, planar_distance: float) -> void:
 	_glance = sin(_idle_clock * 0.93) * pow(maxf(0.0, sin(_idle_clock * 0.79)), 4.0) * _idle_strength
 	_left_step.step(plant_phase, _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 + _limp * 0.48)
 	_right_step.step(fposmod(plant_phase + PI, TAU), _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 - _limp * 0.48)
-	if next_plant != previous_plant and speed > 0.18:
+	if _crawl > 0.0:
+		_left_step.emerge(Vector3.DOWN * 0.76 * _crawl, -1.42 * _crawl)
+		_right_step.emerge(Vector3.DOWN * 0.76 * _crawl, -1.42 * _crawl)
+	if _crawl == 0.0 and next_plant != previous_plant and speed > 0.18:
 		var foot: Leg = _left_step if next_plant % 2 == 1 else _right_step
 		foot_planted.emit(foot.contact_point())
 
@@ -150,11 +155,42 @@ func advance_motion(delta: float, planar_distance: float) -> void:
 			_recoil = _recoil_target * (1.0 - smoothstep(HIT_RISE_TIME, _hit_duration, _hit_elapsed))
 
 
-func react_to_hit(direction: Vector2, heavy: bool, headshot: bool) -> void:
+func lower_body(amount: float) -> void:
+	_crawl = amount
+	$Torso.position.y = 1.29 - amount * 0.86
+	$Head.position.y = 1.78 - amount * 1.08
+	$Head.position.z = -0.035 - amount * 0.34
+	for side: String in ["Left", "Right"]:
+		var shoulder: Node3D = get_node("Arm" + side)
+		shoulder.position.y = 1.21 - amount * 0.94
+		shoulder.position.z = -amount * 0.21
+		var leg_zone: Node3D = get_node("Leg" + side)
+		leg_zone.position.y = 0.52 - amount * 0.39
+		leg_zone.position.z = 0.45 * amount
+		leg_zone.rotation.x = -1.32 * amount
+
+
+func stagger(progress: float) -> void:
+	locomotion()
+	var weight: float = 1.0 - smoothstep(0.55, 1.0, progress)
+	_torso.rotation.x -= 0.53 * weight
+	_head.position += Vector3(0.0, -0.19, -0.23) * weight
+	_head.rotation.x -= 0.48 * weight
+	_rotate_arm(_right, _walk_arm(true).lerp(Vector3(0.34, -0.61, 0.45), weight))
+	if bow != null:
+		_align_bow(0.0)
+
+
+func react_to_hit(direction: Vector2, heavy: bool, headshot: bool, zone: StringName = &"torso") -> void:
+	_hit_zone = zone
 	var push: Vector2 = direction.normalized() if not direction.is_zero_approx() else Vector2.DOWN
 	var strength: float = 1.0 if heavy else 0.60
 	_recoil_start = _recoil
 	_recoil_target = Vector3(push.y * 0.34, -push.x * 0.17, -push.x * 0.32) * strength
+	if zone == &"torso":
+		_recoil_target.x -= 0.19 * strength
+	elif zone in [&"leg_l", &"leg_r"]:
+		_recoil_target.z += (0.25 if zone == &"leg_l" else -0.25) * strength
 	_hit_elapsed = 0.0
 	_hit_duration = 0.29 if heavy else 0.20
 	_head_recoil_scale = 1.53 if headshot else 1.05
@@ -167,6 +203,10 @@ func locomotion() -> void:
 	var settle: float = sin(_idle_clock * 1.03) * _idle_strength
 	_torso.rotation.z += settle * 0.028
 	_torso.position.x += settle * 0.014
+	if _crawl > 0.0:
+		_torso.rotation.x -= _crawl * 0.91
+		_rotate_arm(_left, Vector3(0.89 + 0.39 * sin(_walk_phase), 0.0, -0.16) * _crawl)
+		_rotate_arm(_right, Vector3(0.89 - 0.39 * sin(_walk_phase), 0.0, 0.16) * _crawl)
 	_head.rotation.y += _attention + _glance * 0.26
 	_head.rotation.x -= _idle_strength * 0.12 + _glance * 0.065
 	_head.position.x += settle * 0.018
@@ -275,7 +315,8 @@ func _pose_body(yaw: float) -> void:
 
 
 func _rotate_arm(arm: Node3D, angle: Vector3) -> void:
-	arm.rotation = angle + _recoil * 0.50
+	var struck: bool = (_hit_zone == &"arm_l" and arm == _left) or (_hit_zone == &"arm_r" and arm == _right)
+	arm.rotation = angle + _recoil * (2.1 if struck else 0.50)
 	arm.position = SHOULDER_PIVOT - arm.basis * SHOULDER_PIVOT
 	var side: float = 1.0 if arm == _right else -1.0
 	arm.position += Vector3(_sway, _bob + side * _roll * 0.26, -0.065 * _walk_weight)
@@ -285,7 +326,7 @@ func _rotate_arm(arm: Node3D, angle: Vector3) -> void:
 		return
 	var bend: float = (0.28 + side * _stride * 0.085) * (1.0 - smoothstep(0.27, 1.15, angle.x))
 	elbow.rotation = Vector3(bend, 0.0, 0.0)
-	if arm == _right and _sword != null:
+	if arm == _right and is_instance_valid(_sword) and _right.is_ancestor_of(_sword):
 		_sword.position = Vector3.ZERO
 		_sword.rotation = Vector3(bend, 0.0, 0.0)
 

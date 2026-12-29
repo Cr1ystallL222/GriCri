@@ -1,4 +1,4 @@
-[gd_scene load_steps=27 format=3]
+[gd_scene load_steps=28 format=3]
 
 [ext_resource type="Script" path="res://scenes/enemies/undead_rig.gd" id="Rig"]
 [ext_resource type="Script" path="res://scenes/enemies/base_enemy.gd" id="1"]
@@ -17,6 +17,9 @@
 [sub_resource type="CapsuleShape3D" id="BodyShape"]
 radius = 0.34
 height = 1.90
+
+[sub_resource type="BoxShape3D" id="LegShape"]
+size = Vector3(0.174, 0.79, 0.19)
 
 [sub_resource type="BoxShape3D" id="AttackShape"]
 size = Vector3(1.05, 1.35, 1.8)
@@ -161,6 +164,32 @@ shape = SubResource("ArmRightShape")
 [node name="Pose" type="Node3D" parent="Limbs/ArmRight"]
 
 [node name="Model" parent="Limbs/ArmRight/Pose" instance=ExtResource("6")]
+
+[node name="LegLeft" type="Area3D" parent="Limbs"]
+position = Vector3(-0.111, 0.52, 0)
+collision_layer = 64
+collision_mask = 0
+monitoring = false
+script = ExtResource("3")
+limb_zone = &"leg_l"
+damage_multiplier = 0.8
+dismemberable = true
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Limbs/LegLeft"]
+shape = SubResource("LegShape")
+
+[node name="LegRight" type="Area3D" parent="Limbs"]
+position = Vector3(0.111, 0.52, 0)
+collision_layer = 64
+collision_mask = 0
+monitoring = false
+script = ExtResource("3")
+limb_zone = &"leg_r"
+damage_multiplier = 0.8
+dismemberable = true
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Limbs/LegRight"]
+shape = SubResource("LegShape")
 
 [node name="LegLeft" parent="." instance=ExtResource("7")]
 position = Vector3(-0.111, 0.52, 0)

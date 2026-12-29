@@ -26,6 +26,12 @@ var health_multiplier: float = 1.0
 var souls_multiplier: float = 1.0
 var state: State = State.IDLE
 
+var _disarmed: bool = false
+var _crawling: bool = false
+var _crawl: float = 0.0
+var _terminal: DamageData
+var _terminal_delay: float = 0.0
+var _leg_pain: float = 0.0
 var _evade_time: float = 0.0
 var _evade_delay: float = 0.0
 var _evade_side: float = 1.0
@@ -57,6 +63,7 @@ func _ready() -> void:
 		data = load(default_data_path) as EnemyData
 	if data == null:
 		data = EnemyData.new()
+	_body_shape.shape = _body_shape.shape.duplicate() as CapsuleShape3D
 	_sounds.configure(projectile_scene != null)
 	_limbs.foot_planted.connect(_sounds.play_footstep)
 	_health.reset_health(data.max_hp * health_multiplier)
@@ -94,6 +101,10 @@ func _physics_process(delta: float) -> void:
 		_advance_death()
 		return
 
+	_advance_injuries(delta)
+	if state == State.DEAD:
+		return
+	_leg_pain = maxf(0.0, _leg_pain - delta)
 	velocity.x = 0.0
 	velocity.z = 0.0
 	if not is_on_floor():
@@ -214,13 +225,16 @@ func _chase_target() -> void:
 
 	var offset: Vector3 = target.global_position - global_position
 	var planar_distance: float = Vector2(offset.x, offset.z).length()
-	if projectile_scene != null and planar_distance < 3.2 and _evade_delay <= 0.0:
+	if not _disarmed and not _crawling and projectile_scene != null and planar_distance < 3.2 and _evade_delay <= 0.0:
 		_evade_time = 0.44
 		_evade_delay = 3.5
 		_evade_side *= -1.0
-	if _evade_time > 0.0 and _retreat(offset):
+	if not _crawling and not _disarmed and _evade_time > 0.0 and _retreat(offset):
 		return
-	if planar_distance <= data.attack_range and absf(offset.y) <= 1.5 and _has_attack_line():
+	if (_disarmed or _crawling or _terminal != null) and planar_distance < 1.0:
+		_face(offset)
+		return
+	if not _disarmed and not _crawling and _terminal == null and planar_distance <= data.attack_range and absf(offset.y) <= 1.5 and _has_attack_line():
 		_face(offset)
 		_change_state(State.WINDUP)
 		return
@@ -234,7 +248,8 @@ func _chase_target() -> void:
 
 	var direction: Vector3 = _agent.get_next_path_position() - global_position
 	direction.y = 0.0
-	var motion: Vector3 = direction.normalized() * data.move_speed * move_speed_multiplier
+	var speed: float = 0.23 if _crawling else (0.55 if _leg_pain > 0 else 1.0)
+	var motion: Vector3 = direction.normalized() * data.move_speed * move_speed_multiplier * speed
 	_face(direction)
 	velocity.x = motion.x
 	velocity.z = motion.z
@@ -292,6 +307,8 @@ func _change_state(next_state: State) -> void:
 
 func _update_attack_pose() -> void:
 	match state:
+		State.STUNNED:
+			_limbs.stagger(_elapsed / maxf(0.01, _stun_duration))
 		State.WINDUP:
 			var progress: float = clampf(_elapsed / maxf(data.windup_time, 0.001), 0.0, 1.0)
 			_limbs.wind_up(progress)
@@ -344,15 +361,59 @@ func _on_limb_hit(damage: DamageData, zone: StringName, limb: HurtboxComponent) 
 	limb.dismemberable = false
 	limb.set_deferred(&"monitorable", false)
 	limb.hide()
+	_injure(zone, damage)
 	_scatter_limb.call_deferred(limb, global_position, Vector3.ZERO)
 	EventBus.enemy_dismembered.emit(self, zone, damage.hit_point)
+
+
+func _injure(zone: StringName, damage: DamageData) -> void:
+	match zone:
+		&"arm_r", &"arm_l":
+			if zone == &"arm_r" or projectile_scene != null:
+				_disarmed = true
+				_drop_weapon.call_deferred()
+		&"leg_l", &"leg_r":
+			_crawling = true
+			_drop_weapon.call_deferred()
+		&"head", &"torso":
+			_terminal = damage.duplicate() as DamageData
+			_terminal_delay = 0.48 if zone == &"head" else 0.04
+	if _disarmed or _crawling or _terminal != null:
+		if state in [State.ATTACK, State.WINDUP]:
+			_change_state(State.CHASE)
+
+
+func _drop_weapon() -> void:
+	var weapon: Node3D = _limbs.bow if projectile_scene != null else _limbs.get_node_or_null("ArmRight/Pose/Sword")
+	if weapon == null or not _limbs.is_ancestor_of(weapon):
+		return
+	if weapon is ArcherBow:
+		(weapon as ArcherBow).set_draw(0.0, false)
+		_limbs.bow = null
+	weapon.show()
+	SkeletonBoneEffects.scatter_part(get_parent_node_3d(), weapon, global_position, Vector3(0.13, 0.25, 0.84), -global_basis.z)
+
+
+func _advance_injuries(delta: float) -> void:
+	if _terminal != null:
+		_terminal_delay -= delta
+		if _terminal_delay <= 0.0:
+			_terminal.amount = _health.current_hp
+			_health.apply_damage(_terminal)
+	if _crawling:
+		_crawl = move_toward(_crawl, 1.0, delta * 3.2)
+		_limbs.lower_body(_crawl)
+		_body_shape.position.y = lerpf(0.95, 0.42, _crawl)
+		(_body_shape.shape as CapsuleShape3D).height = _body_shape.position.y * 2.0
 
 
 func _on_damaged(damage: DamageData) -> void:
 	var point: Vector3 = damage.hit_point if not damage.hit_point.is_zero_approx() else global_position + Vector3.UP
 	_emit_bone_chips.call_deferred(point, damage.hit_normal, 16 if damage.is_heavy else 9)
 	var local_direction: Vector3 = global_basis.inverse() * -damage.hit_normal
-	_limbs.react_to_hit(Vector2(local_direction.x, local_direction.z), damage.is_heavy, damage.limb_zone == &"head")
+	_limbs.react_to_hit(Vector2(local_direction.x, local_direction.z), damage.is_heavy, damage.limb_zone == &"head", damage.limb_zone)
+	if damage.limb_zone in [&"leg_l", &"leg_r"]:
+		_leg_pain = 1.35
 
 
 func _on_died(damage: DamageData) -> void:
@@ -405,8 +466,6 @@ func _scatter_corpse() -> void:
 		var limb: HurtboxComponent = child as HurtboxComponent
 		if limb.visible:
 			_scatter_limb(limb, _death_origin, kick)
-	SkeletonBoneEffects.scatter_part(parent, $LegLeft, _death_origin, Vector3(0.15, 0.92, 0.19), kick)
-	SkeletonBoneEffects.scatter_part(parent, $LegRight, _death_origin, Vector3(0.15, 0.92, 0.19), kick)
 	var scatter_point: Vector3 = _death_origin + _death_direction * 0.95 + Vector3.UP * 0.25
 	_emit_bone_chips(scatter_point, Vector3.UP, 24)
 	_sounds.play_scatter(parent, scatter_point)
@@ -415,6 +474,9 @@ func _scatter_corpse() -> void:
 
 func _scatter_limb(limb: HurtboxComponent, pivot: Vector3, kick: Vector3) -> void:
 	var part: Node3D = limb.get_node_or_null("Pose/Model") as Node3D
+	if limb.limb_zone in [&"leg_l", &"leg_r"]:
+		var leg: Node3D = $LegLeft if limb.limb_zone == &"leg_l" else $LegRight
+		part = leg.get_node_or_null("leg")
 	if part == null:
 		return
 	var collider: CollisionShape3D = limb.get_node("CollisionShape3D") as CollisionShape3D
