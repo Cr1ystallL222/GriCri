@@ -65,39 +65,58 @@ func sample_ground() -> void:
 		_normal = actor.global_basis.inverse() * hit.normal
 
 
-func step(phase: float, weight: float, stride_length: float, drop: float, axis: Vector3, delta: float, lift_scale: float, extra_lift: float = 0.0) -> void:
+func step(phase: float, weight: float, stride_length: float, drop: float, axis: Vector3, delta: float, lift_scale: float, extra_lift: float = 0.0, run_blend: float = 0.0) -> void:
 	if not is_instance_valid(_knee) or not thigh.is_ancestor_of(_knee):
 		return
 	var swing: bool = phase > PI
 	var t: float = fposmod(phase, PI) / PI
 	var travel: float = smoothstep(0.0, 1.0, t) if swing else 1.0 - t
-	var lift: float = sin(PI * smoothstep(0.0, 0.95, t)) if swing else 0.0
+	var lift: float = sin(PI * smoothstep(0.0, 0.92, t)) if swing else 0.0
 	var offset: Vector3 = axis * ((travel - 0.5) * stride_length * weight)
-	offset.x = clampf(offset.x, -0.17, 0.17)
+	var lat_cap: float = lerpf(0.19, 0.28, run_blend)
+	offset.x = clampf(offset.x, -lat_cap, lat_cap)
 	var actor: Node3D = thigh.get_parent()
-	if not swing and weight > 0.7 and delta > 0.0:
+	if not swing and weight > 0.7 and delta > 0.0 and run_blend < 0.45:
 		if not _anchored:
 			_anchor = actor.to_global(rest + offset)
 			_anchored = true
 		var locked: Vector3 = actor.to_local(_anchor) - rest
-		offset = Vector3(locked.x, 0, locked.z).limit_length(0.48)
+		offset = Vector3(locked.x, 0, locked.z).limit_length(0.52)
 	else:
 		_anchored = false
 	_floor = lerpf(_floor, _ground_height, 1.0 - exp(-23.0 * delta))
-	var down: float = THIGH_LENGTH + SHIN_LENGTH + drop - extra_lift - 0.103 * lift * weight * lift_scale - _floor
-	var target: Vector3 = offset + Vector3.DOWN * down
+	var dyn_lift: float = (0.115 + 0.135 * run_blend) * lift * weight * lift_scale
+	var down: float = THIGH_LENGTH + SHIN_LENGTH + drop - extra_lift - dyn_lift - _floor
+	var target: Vector3 = offset + Vector3.DOWN * maxf(0.24, down)
 	var reach: float = target.length()
 	var direction: Vector3 = target.normalized()
 	var length: float = maxf(THIGH_LENGTH, reach - SHIN_LENGTH)
-	var along: float = (length * length + reach * reach - SHIN_LENGTH * SHIN_LENGTH) / (2.0 * reach)
-	var pole: Vector3 = Vector3(signf(rest.x) * 0.16, 0.0, -1.0).slide(direction).normalized()
+	var along: float = (length * length + reach * reach - SHIN_LENGTH * SHIN_LENGTH) / (2.0 * maxf(reach, 0.001))
+	var pole: Vector3 = Vector3(signf(rest.x) * (0.16 + 0.06 * run_blend), 0.0, -1.0).slide(direction).normalized()
 	var knee: Vector3 = direction * along + pole * sqrt(maxf(0.0, length * length - along * along))
 	var shin: Basis = Basis(Quaternion(Vector3.DOWN, (target - knee).normalized()))
 	thigh.basis = Basis(Quaternion(Vector3.DOWN, knee.normalized()))
 	thigh.position = rest + HIP + Vector3.UP * drop - thigh.basis * HIP
 	_knee.basis = thigh.basis.inverse() * shin
 	_knee.position = HIP + Vector3.DOWN * length - _knee.basis * KNEE
-	var toe: float = -0.43 * lift * weight * (1.0 - t)
+	var toe: float = -(0.45 + 0.28 * run_blend) * lift * weight * (1.0 - t) + (0.22 * run_blend * t if not swing else 0.0)
 	var sole_basis := Basis(Quaternion(Vector3.UP, _normal.normalized())) * Basis(Vector3.RIGHT, toe)
 	_boot.basis = shin.inverse() * sole_basis
+	_boot.position = ANKLE - _boot.basis * ANKLE
+
+
+func airborne(leap_t: float, is_lead: bool) -> void:
+	if not is_instance_valid(_knee) or not thigh.is_ancestor_of(_knee):
+		return
+	_anchored = false
+	var tuck: float = sin(PI * clampf(leap_t, 0.0, 1.0))
+	var thigh_pitch: float = (0.92 if is_lead else -0.68) * tuck
+	var knee_bend: float = (-1.18 if is_lead else -0.82) * tuck
+	var upper := Basis(Vector3.RIGHT, thigh_pitch) * Basis(Vector3.BACK, signf(rest.x) * 0.14 * tuck)
+	var lower := upper * Basis(Vector3.RIGHT, knee_bend)
+	thigh.basis = upper
+	thigh.position = rest + HIP - thigh.basis * HIP
+	_knee.basis = thigh.basis.inverse() * lower
+	_knee.position = Vector3.ZERO
+	_boot.basis = Basis(Vector3.RIGHT, -0.35 * tuck)
 	_boot.position = ANKLE - _boot.basis * ANKLE

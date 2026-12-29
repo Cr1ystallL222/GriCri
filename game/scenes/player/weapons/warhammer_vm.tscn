@@ -1,39 +1,7 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=2 format=3]
 
-[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/warhammer_head.obj" id="1_head_mesh"]
-[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/warhammer_shaft.obj" id="2_shaft_mesh"]
-[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/warhammer_fittings.obj" id="3_fit_mesh"]
-[ext_resource type="Texture2D" path="res://assets/weapons/textures/blood_steel.png" id="4_blood_tex"]
-[ext_resource type="Texture2D" path="res://assets/weapons/textures/dark_oak.png" id="5_oak_tex"]
-[ext_resource type="Texture2D" path="res://assets/weapons/textures/aged_bronze.png" id="6_bronze_tex"]
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_head"]
-albedo_texture = ExtResource("4_blood_tex")
-metallic = 0.74
-roughness = 0.4
-texture_filter = 0
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_shaft"]
-albedo_texture = ExtResource("5_oak_tex")
-roughness = 0.92
-texture_filter = 0
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_fittings"]
-albedo_texture = ExtResource("6_bronze_tex")
-metallic = 0.62
-roughness = 0.45
-texture_filter = 0
+[ext_resource type="PackedScene" path="res://assets/models/weapons/warhammer.glb" id="1_glb"]
 
 [node name="WarhammerVM" type="Node3D"]
 
-[node name="HammerHead" type="MeshInstance3D" parent="."]
-material_override = SubResource("StandardMaterial3D_head")
-mesh = ExtResource("1_head_mesh")
-
-[node name="Shaft" type="MeshInstance3D" parent="."]
-material_override = SubResource("StandardMaterial3D_shaft")
-mesh = ExtResource("2_shaft_mesh")
-
-[node name="Fittings" type="MeshInstance3D" parent="."]
-material_override = SubResource("StandardMaterial3D_fittings")
-mesh = ExtResource("3_fit_mesh")
+[node name="Model" parent="." instance=ExtResource("1_glb")]

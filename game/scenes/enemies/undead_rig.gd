@@ -81,9 +81,10 @@ func _solve() -> void:
 		var parent: int = get_bone_parent(id)
 		var pose: Transform3D = _solved[parent].affine_inverse() * target
 		if control == _jaw or control == _hands[0] or control == _hands[1]:
-			var angle: float = -0.045 - 0.08 * pow(maxf(0.0, sin(_phase + _time * 3.2)), 8.0)
+			var roar: float = _limbs.roar_intensity if _limbs != null else 0.0
+			var angle: float = -0.045 - 0.08 * pow(maxf(0.0, sin(_phase + _time * 3.2)), 8.0) - roar * 0.44
 			if control != _jaw:
-				angle = 0.08 * sin(_phase + _time * 2.8)
+				angle = 0.09 * sin(_phase + _time * 3.1) - roar * 0.22
 			pose = get_bone_rest(id)
 			pose.basis = Basis(Vector3.RIGHT, angle)
 		set_bone_pose(id, pose)

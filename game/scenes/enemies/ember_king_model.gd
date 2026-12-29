@@ -11,6 +11,7 @@ var edge: StandardMaterial3D = _material(Color("9a754e"), 0.66, 0.49)
 var mantle: StandardMaterial3D = _material(Color("3f2725"), 0.0, 0.95)
 var coal: StandardMaterial3D = _material(Color("311c17"), 0.12, 0.85)
 var glow: StandardMaterial3D = _material(Color("883724"), 0.12, 0.65)
+var cloak_node: MeshInstance3D
 
 
 func dress(limbs: Node3D) -> void:
@@ -122,7 +123,7 @@ func _cloak(parent: Node3D) -> void:
 	surface.generate_normals()
 	mantle.cull_mode = BaseMaterial3D.CULL_DISABLED
 	surface.set_material(mantle)
-	_mesh(parent, Vector3.ZERO, surface.commit(), mantle)
+	cloak_node = _mesh(parent, Vector3.ZERO, surface.commit(), mantle)
 
 
 func _flame(parent: Node3D, at: Vector3, yaw: float, height: float, material: Material, scale_x: float = 1.0) -> void:

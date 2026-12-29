@@ -15,6 +15,129 @@ func _ready() -> void:
 	appearance.build_mace(_sword)
 
 
+func update_cloak(delta: float, move_ratio: float, airborne: float = 0.0, twist_impulse: float = 0.0) -> void:
+	if appearance == null or not is_instance_valid(appearance.cloak_node):
+		return
+	var billow: float = 0.08 + move_ratio * 0.32 + airborne * 0.52 + sin(_idle_clock * 3.8) * (0.04 + 0.06 * move_ratio)
+	var sway_z: float = sin(_idle_clock * 2.9) * (0.04 + 0.07 * move_ratio) + twist_impulse * 0.28
+	var k: float = 1.0 - exp(-9.0 * delta)
+	appearance.cloak_node.rotation.x = lerpf(appearance.cloak_node.rotation.x, billow, k)
+	appearance.cloak_node.rotation.z = lerpf(appearance.cloak_node.rotation.z, sway_z, k)
+
+
+func boss_leap_slam(stage: int, progress: float) -> void:
+	_bracing = true
+	var p: float = clampf(progress, 0.0, 1.0)
+	if stage == 0:
+		# Глубокий хищный присед-телеграф перед прыжком (булава отведена за спину, рёв!)
+		var c: float = smoothstep(0.0, 1.0, p)
+		roar_intensity = c * 0.85
+		var sink: float = -0.36 * c
+		_left_step.step(0.0, c, 0.52, sink, Vector3.FORWARD, 0.0, 1.0)
+		_right_step.step(0.0, c, 0.44, sink, Vector3.BACK, 0.0, 1.0)
+		_pose_body(-0.42 * c)
+		var shift := Vector3(0.0, sink, 0.14 * c)
+		_torso.position += shift
+		_torso.rotation.x -= 0.46 * c
+		_head.position += shift + Vector3(0.0, -0.05 * c, -0.10 * c)
+		_head.rotation.x += 0.34 * c
+		_rotate_arm(_left, Vector3(0.75 * c, -0.28 * c, -0.45 * c))
+		_rotate_arm(_right, Vector3(-0.65 * c, -0.30 * c, 0.48 * c))
+		_left.position += shift
+		_right.position += shift
+		_blade.drag_arc(_sword, _right, self, 0.35 * c, 0.0, 0.0, 0.0)
+	elif stage == 1:
+		# Полёт в воздухе: ноги поджаты, булава высоко занесена над головой для сокрушительного удара!
+		roar_intensity = 1.0
+		_left_step.airborne(p, true)
+		_right_step.airborne(p, false)
+		var wind: float = smoothstep(0.0, 0.65, p)
+		var plunge: float = smoothstep(0.68, 1.0, p)
+		_pose_body(-0.35 * (1.0 - plunge) + 0.45 * plunge)
+		var shift := Vector3(0.0, 0.08 * sin(PI * p), -0.18 * plunge)
+		_torso.position += shift
+		_torso.rotation.x += 0.28 * wind - 0.62 * plunge
+		_head.position += shift
+		_head.rotation.x += -0.18 * wind + 0.25 * plunge
+		_rotate_arm(_left, Vector3(1.35 * wind - 0.9 * plunge, -0.35, -0.65))
+		_rotate_arm(_right, Vector3(lerpf(2.95, 1.55, plunge), 0.15 * plunge, 0.28))
+		_left.position += shift
+		_right.position += shift
+		_blade.drag_arc(_sword, _right, self, 1.0, plunge * 0.88, 0.0, 0.0)
+	else:
+		# Жёсткое приземление и удар булавой в камень с тяжёлым выдохом и отдачей
+		var rec: float = smoothstep(0.28, 1.0, p)
+		roar_intensity = (1.0 - rec) * 0.55
+		var squash: float = 1.0 - rec
+		var sink: float = -0.34 * squash
+		_left_step.step(0.0, squash, 0.62, sink, Vector3.FORWARD, 0.0, 1.0)
+		_right_step.step(0.0, squash, 0.36, sink, Vector3.BACK, 0.0, 1.0)
+		_pose_body(0.54 * squash)
+		var shift := Vector3(0.0, sink, -0.26 * squash)
+		_torso.position += shift
+		_torso.rotation.x -= 0.52 * squash
+		_head.position += shift + Vector3(0.0, -0.05 * squash, -0.12 * squash)
+		_head.rotation.x -= 0.22 * squash
+		_rotate_arm(_left, Vector3(-0.32 * squash, -0.18, -0.45 * squash))
+		_rotate_arm(_right, Vector3(lerpf(0.95, -0.2, rec), 0.35 * squash, 0.22))
+		_left.position += shift
+		_right.position += shift
+		_blade.drag_arc(_sword, _right, self, 1.0, 1.0, 1.0 - rec * 0.8, rec)
+	_apply_pose_blend()
+
+
+func boss_wave_slash(progress: float, swing_t: float) -> void:
+	# Размашистый горизонтальный замах с проворотом корпуса на 160° для запуска веера огненных волн!
+	_bracing = true
+	var p: float = clampf(progress, 0.0, 1.0)
+	var coil: float = smoothstep(0.0, 0.48, p) * (1.0 - smoothstep(0.48, 0.66, p))
+	var sweep: float = smoothstep(0.46, 0.72, p)
+	var recover: float = smoothstep(0.76, 1.0, p)
+	var active: float = 1.0 - recover
+	roar_intensity = sweep * (1.0 - recover) * 0.9
+	var yaw_arc: float = lerpf(-1.18, 1.38, sweep) * active
+	var sink: float = -0.16 * (coil + sweep * (1.0 - recover))
+	_left_step.step(0.0, active, 0.52, sink, Vector3.FORWARD, 0.0, 1.0)
+	_right_step.step(0.0, active, 0.36, sink, Vector3.BACK, 0.0, 1.0)
+	_pose_body(yaw_arc * 0.72)
+	var shift := Vector3(0.06 * yaw_arc, sink, -0.18 * sweep * active)
+	_torso.position += shift
+	_torso.rotation.x -= 0.24 * active
+	_head.position += shift
+	_head.rotation.y -= yaw_arc * 0.45
+	_rotate_arm(_left, Vector3(0.65 - 0.85 * sweep, -0.35, -0.45 * active))
+	_rotate_arm(_right, Vector3(1.22, yaw_arc + 0.22, 0.18))
+	_left.position += shift
+	_right.position += shift
+	_blade.direct_blade(_sword, _right, yaw_arc, active, -0.14 + 0.18 * swing_t, true)
+	_seat_hilt()
+	_apply_pose_blend()
+
+
+func boss_enrage_roar(progress: float) -> void:
+	# Эпический рёв перехода во 2-ю фазу: голова запрокинута, руки в стороны, корона пылает!
+	_bracing = true
+	var p: float = clampf(progress, 0.0, 1.0)
+	var swell: float = smoothstep(0.0, 0.30, p) * (1.0 - smoothstep(0.75, 1.0, p))
+	var tremor: float = sin(p * 38.0) * 0.045 * swell
+	roar_intensity = swell
+	var sink: float = -0.14 * swell
+	_left_step.step(0.0, swell, 0.36, sink, Vector3.LEFT, 0.0, 1.0)
+	_right_step.step(0.0, swell, 0.36, sink, Vector3.RIGHT, 0.0, 1.0)
+	_pose_body(tremor)
+	_torso.position += Vector3(0.0, sink, 0.08 * swell)
+	_torso.rotation.x += 0.34 * swell
+	_head.position += Vector3(0.0, sink + 0.04 * swell, 0.10 * swell)
+	_head.rotation.x += 0.62 * swell + tremor
+	_rotate_arm(_left, Vector3(0.45 * swell, -0.55 * swell, -1.05 * swell))
+	_rotate_arm(_right, Vector3(0.75 * swell, 0.48 * swell, 0.95 * swell))
+	_left.position.y += sink
+	_right.position.y += sink
+	_blade.direct_blade(_sword, _right, 0.55, swell, 0.65, false)
+	_seat_hilt()
+	_apply_pose_blend()
+
+
 func rise(progress: float) -> void:
 	locomotion()
 	var rise_weight: float = smoothstep(0.13, 0.81, progress)

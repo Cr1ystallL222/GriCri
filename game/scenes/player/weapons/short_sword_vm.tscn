@@ -1,39 +1,7 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=2 format=3]
 
-[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/short_sword_blade.obj" id="1_blade_mesh"]
-[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/short_sword_guard.obj" id="2_guard_mesh"]
-[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/short_sword_grip.obj" id="3_grip_mesh"]
-[ext_resource type="Texture2D" path="res://assets/weapons/textures/dark_steel.png" id="4_steel_tex"]
-[ext_resource type="Texture2D" path="res://assets/weapons/textures/aged_bronze.png" id="5_bronze_tex"]
-[ext_resource type="Texture2D" path="res://assets/weapons/textures/leather_wrap.png" id="6_leather_tex"]
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_blade"]
-albedo_texture = ExtResource("4_steel_tex")
-metallic = 0.68
-roughness = 0.36
-texture_filter = 0
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_guard"]
-albedo_texture = ExtResource("5_bronze_tex")
-metallic = 0.62
-roughness = 0.44
-texture_filter = 0
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_grip"]
-albedo_texture = ExtResource("6_leather_tex")
-roughness = 0.92
-texture_filter = 0
+[ext_resource type="PackedScene" path="res://assets/models/weapons/short_sword.glb" id="1_glb"]
 
 [node name="ShortSwordVM" type="Node3D"]
 
-[node name="Blade" type="MeshInstance3D" parent="."]
-material_override = SubResource("StandardMaterial3D_blade")
-mesh = ExtResource("1_blade_mesh")
-
-[node name="GuardAndPommel" type="MeshInstance3D" parent="."]
-material_override = SubResource("StandardMaterial3D_guard")
-mesh = ExtResource("2_guard_mesh")
-
-[node name="Grip" type="MeshInstance3D" parent="."]
-material_override = SubResource("StandardMaterial3D_grip")
-mesh = ExtResource("3_grip_mesh")
+[node name="Model" parent="." instance=ExtResource("1_glb")]

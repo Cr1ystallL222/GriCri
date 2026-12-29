@@ -55,6 +55,17 @@ var _glance: float = 0.0
 var _last_heading: float = 0.0
 var _idle_strength: float = 0.0
 var _floor_tick: int = 0
+var roar_intensity: float = 0.0
+var _run_blend: float = 0.0
+var _target_run_blend: float = 0.0
+var _lateral_lean: float = 0.0
+var _target_lateral_lean: float = 0.0
+var _rush_blend: float = 0.0
+var _target_rush_blend: float = 0.0
+var _dodge_lean: float = 0.0
+var _target_dodge_lean: float = 0.0
+var _pose_blend_elapsed: float = 1.0
+var _pose_blend_duration: float = 0.14
 
 @onready var _right: Node3D = $ArmRight/Pose
 @onready var _left: Node3D = $ArmLeft/Pose
@@ -103,6 +114,25 @@ func _configure_gait() -> void:
 		_burden = 0.77
 	_stride_length = WALK_CYCLE_DISTANCE * 0.5 * (0.93 if bow != null else 1.0)
 	_last_heading = get_parent().rotation.y
+
+
+func set_motion_feel(run_ratio: float, lateral_ratio: float, rushing: bool, dodge_side: float = 0.0, roar: float = 0.0) -> void:
+	_target_run_blend = clampf(run_ratio, 0.0, 1.0)
+	_target_lateral_lean = clampf(lateral_ratio, -1.0, 1.0)
+	_target_rush_blend = 1.0 if rushing else 0.0
+	_target_dodge_lean = clampf(dodge_side, -1.0, 1.0)
+	roar_intensity = clampf(roar, 0.0, 1.0)
+
+
+func begin_pose_blend(duration: float = 0.14) -> void:
+	capture_upper_body()
+	_pose_blend_elapsed = 0.0
+	_pose_blend_duration = maxf(0.04, duration)
+
+
+func _apply_pose_blend() -> void:
+	if _pose_blend_elapsed < _pose_blend_duration and not _transition.is_empty():
+		_blend_upper_body(smoothstep(0.0, _pose_blend_duration, _pose_blend_elapsed))
 
 
 func steer(delta: float, movement: Vector3, focus: Node3D) -> void:
@@ -202,6 +232,12 @@ func buckle(amount: float) -> void:
 
 func advance_motion(delta: float, planar_distance: float) -> void:
 	_idle_clock += delta
+	_pose_blend_elapsed = minf(_pose_blend_elapsed + delta, _pose_blend_duration + 0.01)
+	var smooth_k: float = 1.0 - exp(-11.0 * delta)
+	_run_blend = lerpf(_run_blend, _target_run_blend, smooth_k)
+	_lateral_lean = lerpf(_lateral_lean, _target_lateral_lean, smooth_k)
+	_rush_blend = lerpf(_rush_blend, _target_rush_blend, 1.0 - exp(-9.5 * delta))
+	_dodge_lean = lerpf(_dodge_lean, _target_dodge_lean, 1.0 - exp(-16.0 * delta))
 	if _crawl > 0.0:
 		# Use travel after collision, so turning or pushing against a wall
 		# cannot trigger a new scrape.
@@ -214,9 +250,10 @@ func advance_motion(delta: float, planar_distance: float) -> void:
 	planar_distance += maxf(0.0, _turn_step - planar_distance)
 	_turn_step = 0.0
 	var speed: float = planar_distance / maxf(delta, 0.001)
-	var gait: float = clampf(speed / 1.28, 0.0, 1.0)
+	var gait: float = clampf(speed / 1.35, 0.0, 1.0)
 	_walk_weight = move_toward(_walk_weight, gait, delta / WALK_BLEND_TIME)
-	var advance: float = planar_distance * PI / _stride_length
+	var effective_stride: float = _stride_length * lerpf(1.0, 1.46, _run_blend)
+	var advance: float = planar_distance * PI / effective_stride
 	if speed < 0.05 and _walk_weight > 0.0:
 		# Finish the airborne foot on stopping, without starting another step.
 		var remaining: float = fposmod(PI * 0.5 - _walk_phase, PI)
@@ -229,17 +266,19 @@ func advance_motion(delta: float, planar_distance: float) -> void:
 	_walk_phase = fposmod(next_phase, TAU)
 	var plant_phase: float = fposmod(_walk_phase - PI * 0.5, TAU)
 	_stride = sin(_walk_phase) * _walk_weight
-	var stagger_wave: float = sin(_idle_clock * 1.57) * 0.68 + sin(_idle_clock * 2.71) * 0.32
-	_sway = -sin(plant_phase) * 0.054 * _walk_weight + stagger_wave * 0.024
-	_roll = (-sin(plant_phase - 0.38) * 0.098 * _walk_weight + 0.045 * stagger_wave) * _burden
+	var stagger_wave: float = sin(_idle_clock * 1.95) * 0.65 + sin(_idle_clock * 3.15) * 0.35
+	_sway = -sin(plant_phase) * (0.068 + 0.042 * _run_blend) * _walk_weight + stagger_wave * 0.028
+	_roll = (-sin(plant_phase - 0.34) * (0.12 + 0.08 * _run_blend) * _walk_weight + 0.052 * stagger_wave) * _burden
+	_roll += -_lateral_lean * 0.22 - _dodge_lean * 0.32
 	# Weight settles just after contact. The unloaded shoulder trails the hip.
-	var impact: float = pow(absf(cos(plant_phase - 0.39)), 3.0)
-	_bob = -(0.022 + 0.064 * impact * _burden + 0.024 * _limp * _stride) * _walk_weight
+	var impact: float = pow(absf(cos(plant_phase - 0.36)), 2.6)
+	var breath: float = sin(_idle_clock * 2.4) * 0.014 * (0.35 + 0.65 * _idle_strength)
+	_bob = -(0.026 + (0.075 + 0.052 * _run_blend) * impact * _burden + 0.026 * _limp * _stride + 0.085 * absf(_dodge_lean)) * _walk_weight + breath
 	_idle_strength = 1.0 - _walk_weight
-	_glance = sin(_idle_clock * 0.93) * pow(maxf(0.0, sin(_idle_clock * 0.79)), 4.0) * _idle_strength
+	_glance = sin(_idle_clock * 1.18) * pow(maxf(0.0, sin(_idle_clock * 0.87)), 3.0) * _idle_strength
 	if _crawl < 1.0 and (not reduced or _floor_tick % 2 == 0):
-		_left_step.step(plant_phase, _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 + _limp * 0.48)
-		_right_step.step(fposmod(plant_phase + PI, TAU), _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 - _limp * 0.48)
+		_left_step.step(plant_phase, _walk_weight, effective_stride, _bob, _travel_axis, delta, 1.0 + _limp * 0.48, 0.0, _run_blend)
+		_right_step.step(fposmod(plant_phase + PI, TAU), _walk_weight, effective_stride, _bob, _travel_axis, delta, 1.0 - _limp * 0.48, 0.0, _run_blend)
 	if _crawl > 0.0:
 		_left_step.drag(_crawl, sin(TAU * _crawl_distance / CRAWL_STRIDE))
 		_right_step.drag(_crawl, -sin(TAU * _crawl_distance / CRAWL_STRIDE))
@@ -364,12 +403,49 @@ func locomotion() -> void:
 		_head.position.y += 0.035 * absf(roll)
 		_pull_hand(_left, cycle)
 		_pull_hand(_right, fposmod(cycle + (0.5 if both_hands else 0.0), 1.0))
-	_head.rotation.y += _attention + _glance * 0.26
-	_head.rotation.x -= _idle_strength * 0.12 + _glance * 0.065
+	_head.rotation.y += _attention + _glance * 0.28
+	_head.rotation.x -= _idle_strength * 0.10 + _glance * 0.065 - _rush_blend * 0.22
+	_head.rotation.z += sin(_idle_clock * 1.7) * 0.055 * (0.4 + 0.6 * _idle_strength) - _lateral_lean * 0.14
 	_head.position.x += settle * 0.018
 	if bow != null:
 		_align_bow(0.0)
 		bow.set_draw(0.0, false)
+	_apply_pose_blend()
+
+
+func leap_pose(phase: float, is_heavy: bool = false) -> void:
+	_bracing = true
+	var p: float = clampf(phase, 0.0, 1.0)
+	var crouch: float = 1.0 - smoothstep(0.08, 0.26, p)
+	var air: float = smoothstep(0.18, 0.32, p) * (1.0 - smoothstep(0.70, 0.84, p))
+	var impact: float = smoothstep(0.72, 0.86, p) * (1.0 - smoothstep(0.88, 1.0, p))
+	var sink: float = -0.26 * crouch - 0.22 * impact + 0.10 * air
+	if air > 0.25:
+		_left_step.airborne(smoothstep(0.18, 0.82, p), true)
+		_right_step.airborne(smoothstep(0.18, 0.82, p), false)
+	else:
+		var bend: float = maxf(crouch, impact)
+		_left_step.step(0.0, bend, 0.56, sink, Vector3.FORWARD, 0.0, 1.0)
+		_right_step.step(0.0, bend, 0.42, sink, Vector3.BACK, 0.0, 1.0)
+	var twist: float = -0.34 * crouch - 0.48 * air + 0.58 * impact
+	_pose_body(twist)
+	var shift := Vector3(0.0, sink, -0.14 * air - 0.24 * impact + 0.10 * crouch)
+	_torso.position += shift
+	_torso.rotation.x += -0.36 * crouch + 0.26 * air - 0.52 * impact
+	_head.position += shift + Vector3(0.0, -0.04 * crouch, -0.08 * impact)
+	_head.rotation.x += 0.22 * crouch - 0.24 * air + 0.18 * impact
+	var r_arm: Vector3 = Vector3(0.25, -0.35, 0.28) * crouch + Vector3(2.85, -0.22, 0.34) * air + Vector3(0.32, 0.42, 0.16) * impact
+	var l_arm: Vector3 = Vector3(0.65, -0.25, -0.35) * crouch + Vector3(1.15, -0.35, -0.58) * air + Vector3(-0.35, -0.18, -0.42) * impact
+	_rotate_arm(_right, r_arm, 0.0)
+	_rotate_arm(_left, l_arm, 0.0)
+	_right.position += shift
+	_left.position += shift
+	if is_heavy:
+		_blade.drag_arc(_sword, _right, self, clampf(crouch + air, 0.0, 1.0), impact, impact * 0.85, 0.0)
+	else:
+		_blade.aim(_sword, _right, 1.0, impact, impact * 0.7)
+		_seat_hilt()
+	_apply_pose_blend()
 
 
 func crawl_pull_speed() -> float:
@@ -469,6 +545,7 @@ func sword_pose(timing: Blade.Timing, elapsed: float) -> void:
 	var pitch: float = lerpf(0.26, 0.07, extension) if jab else -0.07
 	_blade.direct_blade(_sword, _right, 0.10 if jab else angle, weight, pitch, not jab)
 	_seat_hilt()
+	_apply_pose_blend()
 
 
 func _sword_footwork(timing: Blade.Timing, elapsed: float, weight: float, extension: float) -> void:
@@ -507,6 +584,7 @@ func brace_sword(progress: float) -> void:
 	if progress >= 0.43 and not _brace_planted:
 		_brace_planted = true
 		foot_planted.emit(_left_step.contact_point())
+	_apply_pose_blend()
 
 
 func overhead_cut(progress: float, contact: float) -> void:
@@ -518,6 +596,7 @@ func overhead_cut(progress: float, contact: float) -> void:
 	if recovery >= 0.56 and not _recovery_planted:
 		_recovery_planted = true
 		foot_planted.emit(_right_step.contact_point())
+	_apply_pose_blend()
 
 
 func _brace_step(load_weight: float, recovery: float) -> void:
@@ -642,22 +721,33 @@ func _draw_string(lift: float, draw: float, transfer: float) -> void:
 
 func _walk_arm(right: bool) -> Vector3:
 	if _grip != null and not drag_stance:
-		# Keep the point in front of the opponent while the elbow absorbs each step.
+		# Живой боевой хват: на шаге клинок дышит и пружинит, на рывке уходит в хищный замах-бросок!
+		var breathe: float = sin(_idle_clock * 2.35) * 0.045
 		if right:
-			return Vector3(0.23 + 0.064 * _stride, 0.19, 0.096 + _roll * 0.28)
-		return Vector3(0.07 - 0.12 * _stride, -0.34, -0.16 + _roll * 0.36)
+			var rush_pitch: float = lerpf(0.24 + (0.14 + 0.18 * _run_blend) * _stride, -0.34 + 0.24 * _stride, _rush_blend)
+			var rush_yaw: float = lerpf(0.20 + 0.08 * _lateral_lean, -0.42, _rush_blend)
+			var rush_roll: float = lerpf(0.11 + _roll * 0.34, 0.36 + _roll * 0.25, _rush_blend)
+			return Vector3(rush_pitch + breathe, rush_yaw, rush_roll)
+		var off_swing: float = -(0.24 + 0.46 * _run_blend) * _stride + _rush_blend * 0.48
+		return Vector3(0.12 + off_swing - breathe, -0.34 - 0.14 * _rush_blend, -0.18 - 0.20 * _rush_blend + _roll * 0.42)
 	var side: float = 1.0 if right else -1.0
-	var amplitude: float = 0.15 if bow != null else 0.24
-	var carry: float = 0.035 if right or bow != null else -0.07
-	return Vector3(carry + _stride * amplitude * side + _idle_strength * sin(_idle_clock * 1.3 + side) * 0.04, 0.0, side * 0.068 + _roll * 0.45)
+	var amplitude: float = (0.18 if bow != null else 0.32) + 0.36 * _run_blend
+	var carry: float = (0.04 if right or bow != null else -0.06) + 0.22 * _rush_blend * (0.0 if right else 1.0)
+	return Vector3(carry + _stride * amplitude * side + _idle_strength * sin(_idle_clock * 1.9 + side) * 0.065, -0.12 * side * _rush_blend, side * (0.085 + 0.14 * _rush_blend) + _roll * 0.52)
 
 
 func _pose_body(yaw: float) -> void:
-	var shift: Vector3 = Vector3(_sway - _recoil.z * 0.22, _bob, _recoil.x * 0.22 - 0.038 * _walk_weight)
+	var breath_x: float = sin(_idle_clock * 2.4) * 0.032 * (0.35 + 0.65 * _idle_strength)
+	var forward_lean: float = -0.06 - _walk_weight * (0.16 + 0.14 * _run_blend) - _rush_blend * 0.24 - absf(_dodge_lean) * 0.18
+	var shift: Vector3 = Vector3(
+		_sway - _recoil.z * 0.22 + _dodge_lean * 0.12,
+		_bob - _rush_blend * 0.075,
+		_recoil.x * 0.22 - (0.045 + 0.065 * _run_blend + 0.06 * _rush_blend) * _walk_weight
+	)
 	_torso.position = shift
-	_torso.rotation = Vector3(-0.045 - _walk_weight * 0.15, yaw - _stride * 0.16, _roll) + _recoil
-	_head.position = shift + Vector3(-_roll * 0.21, -0.016 * _walk_weight, -0.012 - 0.047 * _walk_weight)
-	_head.rotation = Vector3(-0.04 + _bob * 0.65, _stride * 0.055, _roll * 0.42) + _recoil * _head_recoil_scale
+	_torso.rotation = Vector3(forward_lean + breath_x, yaw - _stride * (0.18 + 0.16 * _run_blend) + _lateral_lean * 0.14, _roll) + _recoil
+	_head.position = shift + Vector3(-_roll * 0.24, -0.016 * _walk_weight + breath_x * 0.25, -0.015 - (0.055 + 0.065 * _rush_blend) * _walk_weight)
+	_head.rotation = Vector3(-0.04 + _bob * 0.72 - forward_lean * 0.45, _stride * 0.075, _roll * 0.48) + _recoil * _head_recoil_scale
 
 
 func _rotate_arm(arm: Node3D, angle: Vector3, guard: float = 0.0) -> void:
@@ -683,8 +773,9 @@ func _rotate_arm(arm: Node3D, angle: Vector3, guard: float = 0.0) -> void:
 
 
 func _point_guard() -> void:
-	var pitch: float = 0.64 + 0.05 * _stride + 0.024 * sin(_idle_clock * 1.8)
-	_blade.direct_blade(_sword, _right, 0.245 + 0.045 * _roll, 1.0, pitch)
+	var pitch: float = lerpf(0.64 + 0.08 * _stride + 0.045 * sin(_idle_clock * 2.1), -0.32 + 0.12 * _stride, _rush_blend)
+	var yaw: float = lerpf(0.245 + 0.065 * _roll, -0.68, _rush_blend)
+	_blade.direct_blade(_sword, _right, yaw, 1.0, pitch)
 
 
 func _seat_hilt() -> void:
