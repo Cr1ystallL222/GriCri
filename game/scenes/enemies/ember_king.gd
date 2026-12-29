@@ -426,7 +426,7 @@ func _change_state(next_state: State) -> void:
 		_burst = false
 	super._change_state(next_state)
 	if next_state == State.WINDUP:
-		var shape: Shape3D = _burst_shape if _burst else _attack_shape
+		var shape: Shape3D = (_burst_shape as Shape3D) if _burst else (_attack_shape as Shape3D)
 		_hit_shape.set_deferred(&"shape", shape)
 		if _burst:
 			_hitbox.position = Vector3.UP * 0.44

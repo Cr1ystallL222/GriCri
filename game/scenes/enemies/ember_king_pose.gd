@@ -1,4 +1,4 @@
-extends SkeletonAttackPose
+extends "res://scenes/enemies/skeleton_attack_pose.gd"
 
 const Appearance := preload("res://scenes/enemies/ember_king_model.gd")
 const WRIST := Vector3(0, -0.285, -0.055)
