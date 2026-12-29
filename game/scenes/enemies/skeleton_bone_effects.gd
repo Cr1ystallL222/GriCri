@@ -56,8 +56,9 @@ static func scatter_part(parent: Node3D, model: Node3D, pivot: Vector3, size: Ve
 	body.can_sleep = true
 	body.angular_damp = 1.7
 
+	var model_scale: Vector3 = pose.basis.get_scale()
 	var box: BoxShape3D = BoxShape3D.new()
-	box.size = size
+	box.size = size * model_scale.abs()
 	var collider: CollisionShape3D = CollisionShape3D.new()
 	collider.shape = box
 	body.add_child(collider)
@@ -66,7 +67,7 @@ static func scatter_part(parent: Node3D, model: Node3D, pivot: Vector3, size: Ve
 	body.global_transform = pose.translated_local(center).orthonormalized()
 	body.global_position.y = maxf(body.global_position.y, pivot.y + 0.10)
 	model.reparent(body)
-	model.transform = Transform3D(Basis.IDENTITY, -center)
+	model.transform = Transform3D(Basis.from_scale(model_scale), -center * model_scale)
 
 	var outward: Vector3 = pose.origin - pivot
 	outward.y = 0.0

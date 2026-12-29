@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scenes/enemies/ember_king_pose.gd" id="3"]
 
 [node name="EmberKing" instance=ExtResource("1")]
+scale = Vector3(1.76, 1.76, 1.76)
 script = ExtResource("2")
 default_data_path = "res://data/enemies/ember_king.tres"
 emerge_on_spawn = true

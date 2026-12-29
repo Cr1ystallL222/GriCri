@@ -117,10 +117,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion: InputEventMouseMotion = event as InputEventMouseMotion
-		rotate_y(-motion.relative.x * mouse_sensitivity)
-		head.rotate_x(-motion.relative.y * mouse_sensitivity)
-		head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
-		combat.add_look_sway(motion.relative)
+		if combat != null and combat.is_rapier_slowmo():
+			combat.steer_rapier_slowmo(motion.relative)
+			# Мягкое подруливание камеры (15%), чтобы основной ход мыши напрямую водил клинок рапиры!
+			rotate_y(-motion.relative.x * mouse_sensitivity * 0.15)
+			head.rotate_x(-motion.relative.y * mouse_sensitivity * 0.12)
+			head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
+		else:
+			rotate_y(-motion.relative.x * mouse_sensitivity)
+			head.rotate_x(-motion.relative.y * mouse_sensitivity)
+			head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
+			combat.add_look_sway(motion.relative)
 
 
 func _physics_process(delta: float) -> void:
@@ -364,6 +371,10 @@ func _on_hurtbox_hit_received(damage_data: DamageData, _limb_zone: StringName) -
 	if combat.try_parry_incoming(damage_data):
 		return
 
+	# Любой пропущенный или заблокированный удар немедленно прерывает слоу-мо рапиры!
+	if combat.is_rapier_slowmo():
+		combat.cancel_rapier_slowmo()
+
 	# 2. Проверка обычного блока
 	var final_damage: DamageData = damage_data.duplicate() as DamageData
 	if combat.is_blocking() and consume_stamina(combat.block_stamina_cost):
@@ -391,6 +402,9 @@ func _on_health_changed(current: float, max_hp: float) -> void:
 
 
 func _on_died(_last_damage: DamageData) -> void:
+	if combat != null and combat.is_rapier_slowmo():
+		combat.cancel_rapier_slowmo(false)
+	Engine.time_scale = 1.0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	EventBus.player_died.emit()
 

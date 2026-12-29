@@ -11,6 +11,7 @@ enum CombatState {
 	RECOVERING,
 	BLOCKING,
 	EXECUTING,
+	RAPIER_SLOWMO,
 }
 
 enum AttackStyle {
@@ -19,9 +20,14 @@ enum AttackStyle {
 	JUMP_SLAM,
 }
 
+const FALLEN_BLADE: WeaponData = preload("res://data/weapons/skeleton_blade.tres")
+const BLADE_PICKUP_RANGE: float = 3.4
+const BLADE_PICKUP_WORLD_MASK: int = 1
 const TWO_HANDED_IDS: Array[StringName] = [&"greataxe", &"warhammer"]
 const TROPHY_MAX_DURABILITY: int = 7
 const ENEMY_HURTBOX_MASK: int = 64
+const RAPIER_SLOWMO_SCALE: float = 0.22
+const RAPIER_HOLD_THRESHOLD: float = 0.16
 
 @export var weapons: Array[WeaponData] = []
 @export var execution_heal_hp: float = 25.0
@@ -80,6 +86,11 @@ var _execution_duration: float = 0.38
 var _trophy_durability: int = TROPHY_MAX_DURABILITY
 var _weapon_bloodiness: Dictionary = {}
 var _vm_blood_mats: Array[Dictionary] = []
+var _rapier_aim: Vector2 = Vector2.ZERO
+var _rapier_vel: Vector2 = Vector2.ZERO
+var _rapier_motion_accum: float = 0.0
+var _rapier_slash_sfx_cd: float = 0.0
+var _rapier_hit_cooldowns: Dictionary = {}
 var _sway_offset: Vector2 = Vector2.ZERO
 var _draw_timer: float = 0.0
 var _recoil_pos: Vector3 = Vector3.ZERO
@@ -102,6 +113,7 @@ func _ready() -> void:
 
 	EventBus.upgrade_selected.connect(_on_upgrade_selected)
 	EventBus.curse_applied.connect(_on_curse_applied)
+	EventBus.enemy_killed.connect(_on_enemy_killed_during_slowmo)
 	_apply_existing_run_modifiers()
 
 	if weapons.is_empty():
@@ -147,7 +159,7 @@ func add_movement_impulse(pos_kick: Vector3, rot_kick: Vector3) -> void:
 func equip_weapon(index: int, play_sfx: bool = true) -> void:
 	if index < 0 or index >= weapons.size():
 		return
-	if state == CombatState.SWINGING:
+	if state in [CombatState.SWINGING, CombatState.EXECUTING, CombatState.RAPIER_SLOWMO]:
 		return
 
 	current_weapon_index = index
@@ -191,49 +203,47 @@ func recover_thrown_weapon(data: WeaponData) -> void:
 		equip_weapon(weapons.size() - 1, false)
 
 
+func _physics_process(_delta: float) -> void:
+	if Input.is_action_just_pressed("interact") and state == CombatState.IDLE:
+		_try_pickup_fallen_enemy_weapon()
+
+
 func _try_pickup_fallen_enemy_weapon() -> void:
-	var root: Node = get_tree().current_scene
-	if root == null or player == null:
+	var arena: Node = get_tree().current_scene
+	if arena == null or not is_instance_valid(player) or player.health_component.is_dead:
 		return
 
-	var player_pos: Vector3 = player.global_position + Vector3(0.0, 0.9, 0.0)
-	var best_body: RigidBody3D = null
-	var best_dist: float = 3.4
-
-	for child: Node in root.get_children():
-		if not (child is RigidBody3D):
+	var player_pos: Vector3 = player.global_position + Vector3.UP * 0.9
+	var space: PhysicsDirectSpaceState3D = player.get_world_3d().direct_space_state
+	var best_body: RigidBody3D
+	var best_dist: float = BLADE_PICKUP_RANGE * BLADE_PICKUP_RANGE
+	for drop: Node in get_tree().get_nodes_in_group(&"fallen_skeleton_blade"):
+		var body: RigidBody3D = drop as RigidBody3D
+		if body == null or body.is_queued_for_deletion() or not arena.is_ancestor_of(body):
 			continue
-		var rb: RigidBody3D = child as RigidBody3D
-		if rb.get_node_or_null("Sword") == null and rb.find_child("swordsman_blade", true, false) == null:
+		var distance: float = player_pos.distance_squared_to(body.global_position)
+		if distance >= best_dist:
 			continue
-		var d: float = rb.global_position.distance_to(player_pos)
-		if d < best_dist:
-			best_dist = d
-			best_body = rb
-
+		var sight := PhysicsRayQueryParameters3D.create(player_pos, body.global_position, BLADE_PICKUP_WORLD_MASK)
+		if not space.intersect_ray(sight).is_empty():
+			continue
+		best_body = body
+		best_dist = distance
 	if best_body == null:
 		return
 
-	best_body.queue_free()
-	var trophy_path: String = "res://data/weapons/skeleton_blade.tres"
-	if not ResourceLoader.exists(trophy_path):
-		return
-	var trophy: WeaponData = load(trophy_path) as WeaponData
-	if trophy == null:
-		return
-
-	var existing_idx: int = -1
-	for i: int in range(weapons.size()):
-		if weapons[i] != null and weapons[i].id == trophy.id:
-			existing_idx = i
+	var trophy_index: int = -1
+	for i: int in weapons.size():
+		if weapons[i] != null and weapons[i].id == FALLEN_BLADE.id:
+			trophy_index = i
 			break
+	if trophy_index < 0:
+		weapons.append(FALLEN_BLADE)
+		trophy_index = weapons.size() - 1
 
 	_trophy_durability = TROPHY_MAX_DURABILITY
-	if existing_idx >= 0:
-		equip_weapon(existing_idx, true)
-	else:
-		weapons.append(trophy)
-		equip_weapon(weapons.size() - 1, true)
+	best_body.queue_free()
+	equip_weapon(trophy_index, true)
 	player.trigger_screen_flash(Color(0.95, 0.85, 0.55), 0.16)
 
 
@@ -341,9 +351,6 @@ func _process(delta: float) -> void:
 	var throw_just_pressed: bool = throw_down and not _throw_key_was_down
 	_throw_key_was_down = throw_down
 
-	if Input.is_action_just_pressed("interact") and state == CombatState.IDLE:
-		_try_pickup_fallen_enemy_weapon()
-
 	if current_weapon != null:
 		if throw_just_pressed and state == CombatState.IDLE:
 			_try_throw_current_weapon()
@@ -369,6 +376,8 @@ func _process(delta: float) -> void:
 						state = CombatState.IDLE
 						if player != null:
 							player.set_execution_fov_zoom(0.0)
+				CombatState.RAPIER_SLOWMO:
+					_process_rapier_slowmo(delta)
 
 	_update_viewmodel_pose(delta)
 	_update_left_gauntlet_pose(delta)
@@ -422,6 +431,11 @@ func _process_charging(delta: float) -> void:
 		return
 
 	_charge_timer += delta
+	# Удерживаешь ЛКМ на рапире — входишь в слоу-мо фехтование мышкой!
+	if current_weapon != null and current_weapon.id == &"rapier" and _charge_timer >= RAPIER_HOLD_THRESHOLD:
+		_enter_rapier_slowmo()
+		return
+
 	var effective_charge: float = current_weapon.heavy_charge_time / maxf(0.4, _get_effective_speed_mult())
 	if not _heavy_ready_notified and _charge_timer >= effective_charge:
 		_heavy_ready_notified = true
@@ -556,6 +570,185 @@ func is_perfect_parry_active() -> bool:
 
 func is_blocking() -> bool:
 	return state == CombatState.BLOCKING
+
+
+func is_rapier_slowmo() -> bool:
+	return state == CombatState.RAPIER_SLOWMO
+
+
+func steer_rapier_slowmo(mouse_delta: Vector2) -> void:
+	if state != CombatState.RAPIER_SLOWMO:
+		return
+	var step: Vector2 = Vector2(mouse_delta.x * 0.0044, -mouse_delta.y * 0.0044)
+	_rapier_aim.x = clampf(_rapier_aim.x + step.x, -1.0, 1.0)
+	_rapier_aim.y = clampf(_rapier_aim.y + step.y, -0.85, 0.85)
+	_rapier_vel = _rapier_vel.lerp(step * 42.0, 0.55)
+	_rapier_motion_accum = minf(1.0, _rapier_motion_accum + step.length() * 1.45)
+
+
+func _enter_rapier_slowmo() -> void:
+	state = CombatState.RAPIER_SLOWMO
+	_rapier_aim = Vector2.ZERO
+	_rapier_vel = Vector2.ZERO
+	_rapier_motion_accum = 0.0
+	_rapier_slash_sfx_cd = 0.0
+	_rapier_hit_cooldowns.clear()
+	Engine.time_scale = RAPIER_SLOWMO_SCALE
+	if player != null:
+		player.set_execution_fov_zoom(-7.0)
+		player.trigger_screen_flash(Color(0.55, 0.82, 1.0), 0.14)
+	if weapon_trail != null:
+		weapon_trail.start_trail(Color(0.76, 0.94, 1.0, 0.92), 0.28)
+	if combat_audio != null:
+		combat_audio.play(&"weapon_draw", -5.0, 0.06)
+
+
+func cancel_rapier_slowmo(from_kill: bool = false) -> void:
+	if state != CombatState.RAPIER_SLOWMO:
+		return
+	Engine.time_scale = 1.0
+	state = CombatState.RECOVERING
+	_state_timer = 0.16
+	_rapier_hit_cooldowns.clear()
+	if weapon_trail != null:
+		weapon_trail.stop_trail()
+	if player != null:
+		player.set_execution_fov_zoom(0.0)
+		if from_kill:
+			player.trigger_screen_flash(Color(0.88, 0.10, 0.14), 0.24)
+			player.add_camera_shake(0.28)
+
+
+func _on_enemy_killed_during_slowmo(_enemy: Node, _is_execution: bool, _souls: int) -> void:
+	if state == CombatState.RAPIER_SLOWMO:
+		cancel_rapier_slowmo(true)
+
+
+func _process_rapier_slowmo(delta: float) -> void:
+	# Выход по отпусканию ЛКМ или смене оружия
+	if not Input.is_action_pressed("attack_primary") or current_weapon == null or current_weapon.id != &"rapier":
+		cancel_rapier_slowmo(false)
+		return
+
+	var real_dt: float = delta / maxf(Engine.time_scale, 0.04)
+	_rapier_vel = _rapier_vel.lerp(Vector2.ZERO, minf(1.0, real_dt * 12.0))
+	_rapier_motion_accum = maxf(0.0, _rapier_motion_accum - real_dt * 0.55)
+	_rapier_slash_sfx_cd = maxf(0.0, _rapier_slash_sfx_cd - real_dt)
+
+	# Уменьшаем пер-конечность КД в реальном времени, чтобы можно было колоть врага сериями!
+	var keys: Array = _rapier_hit_cooldowns.keys()
+	for k: Variant in keys:
+		var rem: float = float(_rapier_hit_cooldowns[k]) - real_dt
+		if rem <= 0.0:
+			_rapier_hit_cooldowns.erase(k)
+		else:
+			_rapier_hit_cooldowns[k] = rem
+
+	if _rapier_vel.length() > 0.45 and _rapier_slash_sfx_cd <= 0.0:
+		_rapier_slash_sfx_cd = 0.20
+		if combat_audio != null:
+			combat_audio.play(&"swing_light", -7.5, 0.14)
+
+	# Если игрок активно ведёт рапирой — проверяем точные уколы и выбивание оружия!
+	if _rapier_motion_accum >= 0.05:
+		_check_rapier_precision_hits()
+
+
+func _check_rapier_precision_hits() -> void:
+	if player == null or current_weapon == null:
+		return
+	var cam: Camera3D = player.camera
+	var origin: Vector3 = cam.global_position
+	var aim_dir: Vector3 = (
+		-cam.global_basis.z
+		+ cam.global_basis.x * (_rapier_aim.x * 0.56)
+		+ cam.global_basis.y * (_rapier_aim.y * 0.42)
+	).normalized()
+	var reach: float = current_weapon.reach + 0.65
+	var space: PhysicsDirectSpaceState3D = player.get_world_3d().direct_space_state
+
+	var wall_ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, origin + aim_dir * reach, 1)
+	var wall_hit: Dictionary = space.intersect_ray(wall_ray)
+	var max_dist: float = origin.distance_to(wall_hit["position"] as Vector3) if not wall_hit.is_empty() else reach
+
+	var hurtbox: HurtboxComponent = null
+	var hit_pos: Vector3 = origin + aim_dir * minf(max_dist, 1.8)
+	var hit_normal: Vector3 = -aim_dir
+
+	var ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, origin + aim_dir * max_dist, ENEMY_HURTBOX_MASK)
+	ray.collide_with_areas = true
+	ray.collide_with_bodies = false
+	var res: Dictionary = space.intersect_ray(ray)
+	if not res.is_empty() and res["collider"] is HurtboxComponent:
+		hurtbox = res["collider"] as HurtboxComponent
+		hit_pos = res["position"] as Vector3
+		hit_normal = res["normal"] as Vector3
+	else:
+		var probe_dist: float = minf(max_dist, 2.2)
+		var sp: SphereShape3D = SphereShape3D.new()
+		sp.radius = 0.22
+		var q: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+		q.shape = sp
+		q.transform = Transform3D(Basis.IDENTITY, origin + aim_dir * probe_dist)
+		q.collision_mask = ENEMY_HURTBOX_MASK
+		q.collide_with_areas = true
+		q.collide_with_bodies = false
+		var hits: Array[Dictionary] = space.intersect_shape(q, 4)
+		for h: Dictionary in hits:
+			if h["collider"] is HurtboxComponent:
+				hurtbox = h["collider"] as HurtboxComponent
+				hit_pos = hurtbox.global_position
+				break
+
+	if hurtbox == null or hurtbox.owner_actor == null or hurtbox.owner_actor == player:
+		return
+
+	var hb_id: int = hurtbox.get_instance_id()
+	if _rapier_hit_cooldowns.has(hb_id):
+		return
+	_rapier_hit_cooldowns[hb_id] = 0.14
+	_rapier_motion_accum = 0.0
+
+	var is_weapon_arm: bool = hurtbox.limb_zone in [&"arm_r", &"arm_l"]
+	var is_head: bool = hurtbox.limb_zone == &"head"
+	var dmg_amt: float = (34.0 if is_head else (24.0 if is_weapon_arm else 22.0)) * _get_effective_damage_mult()
+
+	var dmg: DamageData = DamageData.new()
+	dmg.amount = dmg_amt
+	dmg.knockback_force = 2.5
+	# Точный срез по руке с оружием (arm_r / arm_l) выбивает оружие и отсекает кисть!
+	dmg.is_heavy = is_weapon_arm or is_head
+	dmg.is_execution = false
+	dmg.can_dismember = is_weapon_arm or is_head
+	dmg.hit_point = hit_pos
+	dmg.hit_normal = hit_normal
+	dmg.limb_zone = hurtbox.limb_zone
+	dmg.source = player
+	hurtbox.receive_hit(dmg)
+
+	_add_rage(0.14)
+	_add_weapon_blood(0.24)
+	add_movement_impulse(Vector3(0.0, 0.0, 0.08), Vector3(0.10, randf_range(-0.08, 0.08), 0.0))
+	player.add_camera_shake(0.16 if is_weapon_arm else 0.09)
+
+	if combat_audio != null:
+		if is_weapon_arm:
+			combat_audio.play(&"parry_clang", -2.5, 0.10)
+			combat_audio.play(&"hit_heavy", -4.0, 0.08)
+		else:
+			combat_audio.play(&"hit_flesh", -2.5, 0.12)
+
+	if gib_spawner != null:
+		if is_weapon_arm:
+			gib_spawner.spawn_parry_flash(hit_pos)
+		else:
+			gib_spawner.spawn_hit_sparks(hit_pos, hit_normal, Color(0.75, 0.05, 0.06), 12)
+		gib_spawner.spawn_blood_decal(hit_pos, 0.70)
+
+
+func _exit_tree() -> void:
+	if Engine.time_scale != 1.0:
+		Engine.time_scale = 1.0
 
 
 func try_parry_incoming(damage_data: DamageData) -> bool:
@@ -984,6 +1177,23 @@ func _update_viewmodel_pose(delta: float) -> void:
 				target_rot = Vector3(-0.14, 0.24, 0.68) + _recoil_rot
 				pos_speed = 22.0
 				rot_speed = 22.0
+			CombatState.RAPIER_SLOWMO:
+				# Свободное наведение клинка рапиры мышкой в слоу-мо (как Blade Mode!)
+				var real_dt_vm: float = delta / maxf(Engine.time_scale, 0.04)
+				var thrust_ext: float = clampf(_rapier_vel.length() * 0.18, 0.0, 0.34)
+				target_pos = Vector3(
+					0.06 + _rapier_aim.x * 0.42,
+					-0.14 + _rapier_aim.y * 0.30,
+					-0.64 - thrust_ext
+				) + _recoil_pos
+				target_rot = Vector3(
+					-0.88 + _rapier_aim.y * 0.48 - _rapier_vel.y * 0.10,
+					-_rapier_aim.x * 0.56 - _rapier_vel.x * 0.12,
+					-_rapier_aim.x * 0.45 - _rapier_vel.x * 0.18
+				) + _recoil_rot
+				weapon_mount.position = weapon_mount.position.lerp(target_pos, minf(1.0, real_dt_vm * 26.0))
+				weapon_mount.rotation = weapon_mount.rotation.lerp(target_rot, minf(1.0, real_dt_vm * 26.0))
+				return
 			CombatState.EXECUTING:
 				# Брутальная финальная анимация казни: глубокий добивающий выпад и резкое выдёргивание клинка!
 				var ep: float = 1.0 - clampf(_execution_timer / maxf(0.01, _execution_duration), 0.0, 1.0)

@@ -5,7 +5,7 @@ extends Area3D
 ## не давая бесконечно кайтить босса назад. Можно перепрыгнуть, проскочить дэшем или заблокировать.
 
 const WORLD_MASK: int = 1
-const PLAYER_HURTBOX_MASK: int = 32
+const PLAYER_HURTBOX_MASK: int = 1 << 4
 
 var owner_actor: Node3D
 var direction: Vector3 = Vector3.FORWARD

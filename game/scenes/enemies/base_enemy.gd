@@ -268,7 +268,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 	var travel: Vector3 = get_position_delta()
-	var planar_distance: float = Vector2(travel.x, travel.z).length() if (state == State.CHASE or _combat_dodge_timer > 0.0) else 0.0
+	var planar_distance: float = Vector2(travel.x, travel.z).length() / global_basis.x.length() if (state == State.CHASE or _combat_dodge_timer > 0.0) else 0.0
 	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
 	var local_vel: Vector3 = global_basis.inverse() * velocity
 	var run_ratio: float = clampf((horiz_speed - 1.9) / 3.0, 0.0, 1.0)
@@ -919,6 +919,9 @@ func _drop_weapon() -> void:
 	var center := Vector3(-0.19, -0.234, -0.22) if weapon is ArcherBow else Vector3(0.29, -0.18, -0.24)
 	var size := Vector3(0.1, 1.30, 0.14) if weapon is ArcherBow else Vector3(0.74, 0.17, 0.20)
 	var body: RigidBody3D = SkeletonBoneEffects.scatter_part(get_parent_node_3d(), weapon, global_position, size, -global_basis.z, center)
+	# Only actual skeletal blades are trophies. The king drops a mace.
+	if not weapon is ArcherBow and not data.is_boss:
+		body.add_to_group(&"fallen_skeleton_blade")
 	SkeletonCombatAudio.watch_landing(body, not weapon is ArcherBow)
 
 
