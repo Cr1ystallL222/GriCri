@@ -55,5 +55,5 @@ func aim(sword: Node3D, arm: Node3D, amount: float, follow: float) -> void:
 			direction = Vector3(0.43, 0.68, 0.73)
 	var target := Basis(Quaternion(BLADE_AXIS.normalized(), direction.normalized()))
 	var grip: Vector3 = sword.basis * PIVOT
-	sword.basis = sword.basis.slerp(arm.basis.inverse() * target, amount)
+	sword.basis = sword.basis.orthonormalized().slerp(arm.basis.orthonormalized().inverse() * target, amount).orthonormalized()
 	sword.position = grip - sword.basis * PIVOT

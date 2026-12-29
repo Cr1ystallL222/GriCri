@@ -14,6 +14,9 @@ const WALK_BLEND_TIME: float = 0.23
 const HIT_RISE_TIME: float = 0.045
 const BOW_DRAW_START: float = 0.36
 
+var _interrupted_bow := Basis.IDENTITY
+var _interrupted_draw: float = 0.0
+var _transition: Dictionary[int, Transform3D] = {}
 var _blade := Blade.new()
 var reduced: bool = false
 var _crawl: float = 0.0
@@ -163,6 +166,7 @@ func buckle(amount: float) -> void:
 	_fold_spine(-0.29 * amount)
 	if bow != null:
 		_align_bow(0.0)
+	_blend_upper_body(smoothstep(0.0, 0.56, amount))
 
 
 func advance_motion(delta: float, planar_distance: float) -> void:
@@ -219,15 +223,62 @@ func lower_body(amount: float) -> void:
 		leg_zone.rotation.x = -1.32 * amount
 
 
+func _attached_parts() -> Array[Node3D]:
+	var parts: Array[Node3D] = [_torso, _head, _left, _right]
+	if is_instance_valid(_bow_elbow) and is_ancestor_of(_bow_elbow):
+		parts.append(_bow_elbow)
+	if is_instance_valid(_elbow) and is_ancestor_of(_elbow):
+		parts.append(_elbow)
+	if is_instance_valid(_sword) and is_ancestor_of(_sword):
+		parts.append(_sword)
+	return parts
+
+
+func capture_upper_body() -> void:
+	# A parry can interrupt any cut, including the instant before contact.
+	# Snapshot local poses only. A severed arm may be freed during the blend.
+	_transition.clear()
+	if bow != null:
+		_interrupted_bow = (_left.basis * bow.basis).orthonormalized()
+		_interrupted_draw = bow.draw_amount
+	for part: Node3D in _attached_parts():
+		_transition[part.get_instance_id()] = part.transform
+
+
+func _blend_upper_body(weight: float) -> void:
+	if _transition.is_empty():
+		return
+	if weight >= 1.0:
+		if bow != null:
+			_align_bow(0.0)
+			bow.set_draw(0.0, false)
+		_transition.clear()
+		return
+	for part: Node3D in _attached_parts():
+		var key: int = part.get_instance_id()
+		if not _transition.has(key):
+			continue
+		var pivot := Vector3.ZERO
+		if part == _left or part == _right:
+			pivot = SHOULDER_PIVOT
+		elif part == _sword:
+			pivot = Blade.PIVOT
+		var start: Transform3D = _transition[key]
+		var anchor: Vector3 = (start * pivot).lerp(part.transform * pivot, weight)
+		part.basis = start.basis.orthonormalized().slerp(part.basis.orthonormalized(), weight).orthonormalized()
+		part.position = anchor - part.basis * pivot
+	if bow != null:
+		_align_bow(0.0, weight)
+		bow.set_draw(_interrupted_draw * (1.0 - weight), false)
+
+
 func stagger(progress: float) -> void:
 	locomotion()
 	var weight: float = 1.0 - smoothstep(0.55, 1.0, progress)
-	_torso.rotation.x -= 0.53 * weight
-	_head.position += Vector3(0.0, -0.19, -0.23) * weight
-	_head.rotation.x -= 0.48 * weight
-	_rotate_arm(_right, _walk_arm(true).lerp(Vector3(0.34, -0.61, 0.45), weight))
-	if bow != null:
-		_align_bow(0.0)
+	var kick: float = sin(PI * smoothstep(0.0, 0.39, progress))
+	_rotate_arm(_right, _walk_arm(true).lerp(Vector3(0.34 + 0.86 * kick, -0.61, 0.45), weight))
+	_fold_spine(-0.43 * weight + 0.54 * kick)
+	_blend_upper_body(smoothstep(0.0, 0.20, progress))
 
 
 func react_to_hit(direction: Vector2, heavy: bool, headshot: bool, zone: StringName = &"torso") -> void:
@@ -312,6 +363,7 @@ func swing(progress: float, contact_progress: float) -> void:
 	_torso.position.z -= lean
 	_head.position.z -= lean
 	_right.position.z -= lean
+	_left.position.z -= lean
 
 
 func _pose_archer(lift: float, draw: float, reach: float, transfer: float) -> void:
@@ -343,9 +395,9 @@ func _draw_string(lift: float, draw: float, transfer: float) -> void:
 	var root: Vector3 = grip - axis * distance
 	var upper_basis := Basis(Quaternion(Vector3.DOWN, (joint - root).normalized()))
 	var lower_basis := Basis(Quaternion(BOW_WRIST.normalized(), (grip - joint).normalized()))
-	_right.basis = _right.basis.slerp(upper_basis, lift)
+	_right.basis = _right.basis.orthonormalized().slerp(upper_basis, lift).orthonormalized()
 	_right.position = shoulder.lerp(root, lift) - _right.basis * SHOULDER_PIVOT
-	_elbow.basis = _elbow.basis.slerp(upper_basis.inverse() * lower_basis, lift)
+	_elbow.basis = _elbow.basis.orthonormalized().slerp(upper_basis.inverse() * lower_basis, lift).orthonormalized()
 
 
 func _walk_arm(right: bool) -> Vector3:
@@ -380,11 +432,14 @@ func _rotate_arm(arm: Node3D, angle: Vector3) -> void:
 		_sword.rotation = Vector3(bend, 0.0, 0.0)
 
 
-func _align_bow(lift: float) -> void:
+func _align_bow(lift: float, blend: float = 1.0) -> void:
 	# Keep the bow in the hand as the arm rotates, with a slight cant while aiming.
 	var cant := Basis(Vector3.BACK, lerpf(-0.85, -0.29, lift))
 	var turn := Basis(Vector3.UP, 1.17 * (1.0 - lift))
-	bow.basis = _left.basis.inverse() * cant * turn
+	var target: Basis = cant * turn
+	if blend < 1.0:
+		target = _interrupted_bow.slerp(target, blend)
+	bow.basis = _left.basis.inverse() * target
 	var wrist: Vector3 = BOW_WRIST
 	if is_instance_valid(_bow_elbow) and _left.get_parent().visible:
 		wrist = _bow_elbow.transform * BOW_WRIST

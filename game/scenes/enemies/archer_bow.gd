@@ -7,6 +7,8 @@ const LOWER_TIP: Vector3 = Vector3(-0.014, -0.884, -0.165)
 const DRAW_TRAVEL: float = 0.245
 const ARROW_LENGTH: float = 0.66
 
+var draw_amount: float = 0.0
+
 @onready var arrow_tip: Node3D = $ArrowTip
 @onready var _upper: MeshInstance3D = $StringUpper
 @onready var _lower: MeshInstance3D = $StringLower
@@ -21,6 +23,7 @@ func nock_position(amount: float) -> Vector3:
 
 
 func set_draw(amount: float, has_arrow: bool) -> void:
+	draw_amount = amount
 	var nock: Vector3 = nock_position(amount)
 	_place_string(_upper, UPPER_TIP, nock)
 	_place_string(_lower, LOWER_TIP, nock)

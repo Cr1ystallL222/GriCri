@@ -160,6 +160,7 @@ func is_parry_stunned() -> bool:
 func on_parried(stun_duration: float) -> void:
 	if state == State.DEAD or state == State.EMERGING or stun_duration <= 0.0:
 		return
+	_limbs.capture_upper_body()
 	_sounds.parried()
 	_stun_duration = stun_duration
 	_change_state(State.STUNNED)
@@ -439,6 +440,8 @@ func _on_died(damage: DamageData) -> void:
 		limb.set_deferred(&"monitorable", false)
 
 	_kneel = not damage.is_heavy and not _crawling and damage.limb_zone != &"head"
+	if _kneel:
+		_limbs.capture_upper_body()
 	_shatter = damage.is_execution or _terminal != null
 	_death_origin = global_position
 	_death_basis = global_basis

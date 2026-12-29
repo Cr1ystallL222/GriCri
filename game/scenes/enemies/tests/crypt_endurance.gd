@@ -79,6 +79,11 @@ func _wave(count: int, cycle: int) -> void:
 				hit.can_dismember = true
 				var zone: String = ZONES[(floori(i / 2.0) + cycle) % ZONES.size()]
 				fighters[i].get_node("Limbs/" + zone).call("receive_hit", hit)
+		if frame == 412:
+			# Some of the detached arm and weapon nodes have already expired.
+			for fighter: Node3D in fighters:
+				if is_instance_valid(fighter):
+					fighter.call("on_parried", 0.52)
 		if frame == 440:
 			for fighter: Node3D in fighters:
 				if not is_instance_valid(fighter):
