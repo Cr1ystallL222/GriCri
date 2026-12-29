@@ -41,7 +41,7 @@ static func spray(parent: Node3D, at: Vector3, direction: Vector3, count: int) -
 	parent.get_tree().create_timer(0.55, false).timeout.connect(chips.queue_free)
 
 
-static func scatter_part(parent: Node3D, model: Node3D, pivot: Vector3, size: Vector3, kick: Vector3, center: Vector3 = Vector3.ZERO) -> void:
+static func scatter_part(parent: Node3D, model: Node3D, pivot: Vector3, size: Vector3, kick: Vector3, center: Vector3 = Vector3.ZERO) -> RigidBody3D:
 	var pose: Transform3D = model.global_transform
 	var body: RigidBody3D = RigidBody3D.new()
 	body.collision_layer = GIBS_LAYER
@@ -67,3 +67,26 @@ static func scatter_part(parent: Node3D, model: Node3D, pivot: Vector3, size: Ve
 	body.linear_velocity = outward.normalized() * 1.55 + kick + Vector3.UP * 1.35
 	body.angular_velocity = Vector3(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
 	parent.get_tree().create_timer(BONE_LIFETIME, false).timeout.connect(body.queue_free)
+	return body
+
+
+# A brief articulated collapse precedes separation. Anchors are measured from
+# the last animated pose so a bent arm does not snap back to a rest pose.
+static func link_fall(parts: Dictionary[StringName, RigidBody3D], duration: float) -> void:
+	var chest: RigidBody3D = parts.get(&"torso")
+	if chest == null:
+		return
+	chest.mass = 1.65
+	for zone: StringName in parts:
+		if zone == &"torso":
+			continue
+		var piece: RigidBody3D = parts[zone]
+		var pin := PinJoint3D.new()
+		pin.name = "FallJoint"
+		chest.get_parent().add_child(pin, true)
+		pin.add_to_group(&"undead_fall_joint")
+		var toward: float = 0.45 if zone == &"head" else 0.66
+		pin.global_position = piece.global_position.lerp(chest.global_position, toward)
+		pin.node_a = pin.get_path_to(chest)
+		pin.node_b = pin.get_path_to(piece)
+		pin.get_tree().create_timer(duration, false, true).timeout.connect(pin.queue_free)

@@ -19,6 +19,11 @@ const ACTOR_MASK: int = 2 | 4
 
 var data: EnemyData
 var target: Node3D
+var rise_style: int = 0
+var grave_origin: Vector3
+var _grave_offset: Vector3
+var _kneel: bool = false
+var _shatter: bool = false
 var emerge_on_spawn: bool = false
 var move_speed_multiplier: float = 1.0
 var damage_multiplier: float = 1.0
@@ -170,10 +175,13 @@ func _start_emergence() -> void:
 		(limb as HurtboxComponent).monitorable = false
 	if is_instance_valid(target):
 		_face(target.global_position - global_position)
-	_limbs.emerge(0.0)
+	_grave_offset = to_local(grave_origin) if rise_style == 4 else Vector3.ZERO
+	_limbs.emerge(0.0, rise_style, _grave_offset)
+	_spawn_dust.position = _grave_offset + Vector3.UP * 0.04
 	_spawn_dust.restart()
 	_emergence_cued = false
-	_spawn_ground_fracture()
+	if rise_style != 4:
+		_spawn_ground_fracture()
 
 
 func _advance_emergence() -> void:
@@ -182,7 +190,7 @@ func _advance_emergence() -> void:
 		# Wait in the braced pose while someone occupies the spawn point.
 		progress = EMERGE_CLEARANCE_PHASE
 		_elapsed = EMERGE_CLEARANCE_PHASE * EMERGE_TIME
-	_limbs.emerge(progress)
+	_limbs.emerge(progress, rise_style, _grave_offset)
 	if not _emergence_cued and progress >= EMERGE_VOICE_PHASE:
 		_emergence_cued = true
 		_sounds.play_emergence()
@@ -428,9 +436,13 @@ func _on_died(damage: DamageData) -> void:
 	for limb: Node in _limbs.get_children():
 		limb.set_deferred(&"monitorable", false)
 
+	_kneel = not damage.is_heavy and not _crawling and damage.limb_zone != &"head"
+	_shatter = damage.is_execution or _terminal != null
 	_death_origin = global_position
 	_death_basis = global_basis
 	_death_direction = Vector3(-damage.hit_normal.x, 0.0, -damage.hit_normal.z)
+	if _kneel:
+		_death_direction = -global_basis.z
 	if _death_direction.length_squared() < 0.01:
 		_death_direction = global_basis.z
 	_death_direction = _death_direction.normalized()
@@ -455,7 +467,10 @@ func _advance_death() -> void:
 		_death_axis = Vector3(local_direction.z, 0.0, -local_direction.x).normalized()
 
 	var progress: float = clampf(_elapsed / DEATH_FALL_TIME, 0.0, 1.0)
-	global_basis = _death_basis * Basis(_death_axis, deg_to_rad(90.0) * pow(progress, 1.65))
+	if _kneel:
+		_limbs.buckle(smoothstep(0.0, 0.82, progress))
+	var tilt: float = 72.0 if _shatter else (32.0 if _kneel else 53.0)
+	global_basis = _death_basis * Basis(_death_axis, deg_to_rad(tilt) * pow(progress, 1.65))
 	global_position = _death_origin + Vector3.UP * (0.25 * sin(progress * PI * 0.5))
 	if progress >= 1.0:
 		_scatter_corpse()
@@ -465,27 +480,32 @@ func _scatter_corpse() -> void:
 	_scattered = true
 	var parent: Node3D = get_parent_node_3d()
 	_drop_weapon()
-	var kick: Vector3 = _death_direction * 0.75
+	var kick: Vector3 = _death_direction * (1.6 if _shatter else 0.75)
+	var parts: Dictionary[StringName, RigidBody3D] = {}
 	for child: Node in _limbs.get_children():
 		var limb: HurtboxComponent = child as HurtboxComponent
 		if limb.visible:
-			_scatter_limb(limb, _death_origin, kick)
+			var body: RigidBody3D = _scatter_limb(limb, _death_origin, kick)
+			if body != null:
+				parts[limb.limb_zone] = body
+	if not _shatter:
+		SkeletonBoneEffects.link_fall(parts, DEATH_SCATTER_TIME * 0.88)
 	var scatter_point: Vector3 = _death_origin + _death_direction * 0.95 + Vector3.UP * 0.25
 	_emit_bone_chips(scatter_point, Vector3.UP, 24)
 	_sounds.play_scatter(parent, scatter_point)
 	hide()
 
 
-func _scatter_limb(limb: HurtboxComponent, pivot: Vector3, kick: Vector3) -> void:
+func _scatter_limb(limb: HurtboxComponent, pivot: Vector3, kick: Vector3) -> RigidBody3D:
 	var part: Node3D = limb.get_node_or_null("Pose/Model") as Node3D
 	if limb.limb_zone in [&"leg_l", &"leg_r"]:
 		var leg: Node3D = $LegLeft if limb.limb_zone == &"leg_l" else $LegRight
 		part = leg.get_node_or_null("leg")
 	if part == null:
-		return
+		return null
 	var collider: CollisionShape3D = limb.get_node("CollisionShape3D") as CollisionShape3D
 	var size: Vector3 = (collider.shape as BoxShape3D).size
-	SkeletonBoneEffects.scatter_part(get_parent_node_3d(), part, pivot, size, kick)
+	return SkeletonBoneEffects.scatter_part(get_parent_node_3d(), part, pivot, size, kick)
 
 
 func _emit_bone_chips(point: Vector3, direction: Vector3, count: int) -> void:

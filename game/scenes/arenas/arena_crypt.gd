@@ -18,6 +18,7 @@ var _phase: Phase = Phase.WAVES
 var _player: Node3D
 var _wave_slot: int = 0
 var _next_spawn: float = 0.0
+var _rise_cursor: int = 0
 var _spawn_cursor: int = 0
 var _pending: Array[EnemyData] = []
 var _live: Dictionary[int, BaseEnemy] = {}
@@ -111,6 +112,14 @@ func _find_spawn_point() -> Marker3D:
 		)
 		if not space.intersect_ray(sight).is_empty():
 			continue
+		if marker.has_meta("grave"):
+			var grave: Vector3 = to_global(marker.get_meta("grave"))
+			var to_grave := Vector2(grave.x - player_position.x, grave.z - player_position.z)
+			if forward.dot(to_grave.normalized()) < SPAWN_MIN_FORWARD_DOT or to_grave.length() < SPAWN_MIN_DISTANCE:
+				continue
+			sight.to = grave + Vector3.UP * 0.38
+			if not space.intersect_ray(sight).is_empty():
+				continue
 		var occupied: bool = false
 		for enemy: BaseEnemy in _live.values():
 			if enemy.global_position.distance_squared_to(marker.global_position) < 1.44:
@@ -128,6 +137,12 @@ func _spawn_enemy(entry: EnemyData, point: Marker3D) -> void:
 	enemy.data = entry
 	enemy.target = _player
 	enemy.emerge_on_spawn = true
+	if point.has_meta("grave"):
+		enemy.rise_style = 4
+		enemy.grave_origin = to_global(point.get_meta("grave"))
+	else:
+		enemy.rise_style = _rise_cursor % 4
+		_rise_cursor += 1
 	enemy.health_multiplier = _enemy_health
 	enemy.move_speed_multiplier = _enemy_speed
 	enemy.damage_multiplier = _enemy_damage

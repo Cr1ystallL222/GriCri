@@ -92,7 +92,7 @@ func steer(delta: float, movement: Vector3, focus: Node3D) -> void:
 		_right_step.sample_ground()
 
 
-func emerge(progress: float) -> void:
+func emerge(progress: float, mode: int = 0, origin: Vector3 = Vector3.ZERO) -> void:
 	var rise: float = smoothstep(0.0, 0.96, progress)
 	var brace: float = 1.0 - smoothstep(0.46, 1.0, progress)
 	position = Vector3(0.0, lerpf(-1.96, 0.0, rise), 0.23 * brace)
@@ -103,18 +103,49 @@ func emerge(progress: float) -> void:
 	var right_pitch: float = lerpf(lerpf(1.38, 2.45, right_reach), 0.97, right_pull)
 	_rotate_arm(_right, Vector3(right_pitch, 0.16, 0.18) * brace)
 	_pose_body(0.0)
+	var loose: float = 1.0 - smoothstep(0.04, 0.88, progress)
+	var left_offset: Vector3 = Vector3.ZERO
+	var right_offset: Vector3 = Vector3.ZERO
+	match mode:
+		1: # Rise from one knee.
+			position.y = -0.53 * brace
+			_left.rotation.x = 0.79 * brace
+			_right.rotation.x = 0.24 * brace
+		2, 3: # A heap of loose bones, or a prone corpse.
+			position = Vector3.ZERO
+			var spread: float = 0.47 if mode == 2 else 0.12
+			_left.position += Vector3(-spread, -0.82, 0.27) * loose
+			_right.position += Vector3(spread, -0.80, -0.19) * loose
+			_torso.position.y -= 0.82 * loose
+			_torso.rotation.x -= 1.86 * loose
+			_head.position += Vector3(0.18, -0.93, -0.32) * loose
+			left_offset = Vector3(-spread, -0.37, 0.36) * loose
+			right_offset = Vector3(spread, -0.38, 0.51) * loose
+		4: # Haul over the sarcophagus rim, then drop to the free floor marker.
+			var slide: float = smoothstep(0.32, 0.84, progress)
+			position = origin * (1.0 - slide)
+			position.y += lerpf(-1.47, 0.14, smoothstep(0.0, 0.54, progress)) * (1.0 - slide)
+			position.y -= 0.13 * sin(PI * smoothstep(0.76, 1.0, progress))
 	_torso.position += Vector3(0.0, -0.19, -0.15) * brace
 	_torso.rotation.x += 0.67 * brace
 	_head.position += Vector3(0.0, -0.52, -0.28) * brace
 	_head.rotation.x += 0.39 * brace
-	_left_step.emerge(position, -0.54 * brace)
-	_right_step.emerge(position, 0.28 * brace)
-
+	var folded: float = -1.35 if mode in [1, 2, 3] else -0.54
+	_left_step.emerge(position + left_offset, folded * brace)
+	_right_step.emerge(position + right_offset, (1.28 if mode in [1, 2, 3] else 0.28) * brace)
 	if bow != null:
 		_align_bow(0.0)
 		bow.visible = progress >= 0.64
 	elif _sword != null:
 		_sword.visible = progress >= 0.64
+
+
+func buckle(amount: float) -> void:
+	position.y = -0.51 * amount
+	_left_step.emerge(position, -1.25 * amount)
+	_right_step.emerge(position, -1.16 * amount)
+	_head.rotation.x -= amount * 0.29
+	_torso.rotation.x -= amount * 0.21
 
 
 func advance_motion(delta: float, planar_distance: float) -> void:
