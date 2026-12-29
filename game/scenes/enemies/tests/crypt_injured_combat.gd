@@ -32,6 +32,7 @@ func _run() -> void:
 		await _fight(role, ["LegLeft"], true)
 		await _fight(role, ["ArmRight", "LegRight"], true)
 		await _fight(role, ["ArmRight", "ArmLeft", "LegLeft"], true)
+		await _fight(role, ["LegRight"], true, false, 0.86)
 	# Let the last detached weapon finish its landing sound before teardown.
 	await create_timer(0.6).timeout
 	_arena.queue_free()
@@ -40,13 +41,13 @@ func _run() -> void:
 	quit(0 if _faults == 0 else 1)
 
 
-func _fight(role: String, cuts: Array[String], crawling: bool, interrupt: bool = false) -> void:
+func _fight(role: String, cuts: Array[String], crawling: bool, interrupt: bool = false, start_distance: float = 2.35) -> void:
 	var scene: PackedScene = load("res://scenes/enemies/skeleton_" + role + ".tscn")
 	var enemy: CharacterBody3D = scene.instantiate()
 	var actors: Node3D = _player.get_parent()
 	_player.global_position = Vector3(0, 0.02, 2.8)
-	enemy.position = actors.to_local(_player.global_position + Vector3.FORWARD * 2.35)
-	enemy.rotation.y = PI
+	enemy.position = actors.to_local(_player.global_position + Vector3.FORWARD * start_distance)
+	enemy.rotation.y = 0.0 if start_distance < 1.0 else PI
 	enemy.set("target", _player)
 	actors.add_child(enemy)
 	_health.reset_health()
@@ -58,8 +59,16 @@ func _fight(role: String, cuts: Array[String], crawling: bool, interrupt: bool =
 			if enemy.call("is_parryable"):
 				break
 		_check(enemy.call("is_parryable"), label + " did not start its original windup")
+	var weapon: WeaponData = load("res://data/weapons/short_sword.tres")
+	if cuts == ["ArmRight"]:
+		var light := DamageData.new()
+		light.amount = weapon.light_damage
+		light.can_dismember = true
+		var arm: HurtboxComponent = enemy.get_node("Limbs/ArmRight")
+		arm.receive_hit(light)
+		_check(arm.visible, label + " lost its arm to a light strike")
 	var limb_damage := DamageData.new()
-	limb_damage.amount = 2.0
+	limb_damage.amount = weapon.heavy_damage if cuts.size() == 1 else 2.0
 	limb_damage.can_dismember = true
 	limb_damage.is_heavy = true
 	for cut: String in cuts:
@@ -68,7 +77,12 @@ func _fight(role: String, cuts: Array[String], crawling: bool, interrupt: bool =
 		_check(not limb.visible, "Limb still attached after " + cut)
 	if interrupt:
 		_check(not enemy.call("is_parryable"), label + " failed to interrupt the original attack")
+	var enemy_health: HealthComponent = enemy.get_node("Health")
+	_check(not enemy_health.is_dead, label + " died before it could fight back")
 	var parried: bool = false
+	var lunge: float = 0.0
+	var min_sole: float = INF
+	var max_sole: float = -INF
 	var windup: bool = false
 	for tick: int in 660:
 		await physics_frame
@@ -78,6 +92,15 @@ func _fight(role: String, cuts: Array[String], crawling: bool, interrupt: bool =
 			if not enemy.call("is_parry_stunned"):
 				_check(false, label + " could not be parried")
 			parried = true
+		if crawling:
+			var travel: Vector3 = enemy.get_position_delta()
+			if int(enemy.get("state")) == 3:
+				lunge += Vector2(travel.x, travel.z).length()
+			if cuts == ["LegLeft"] and float(enemy.get("_crawl")) >= 1.0:
+				var limbs: Node3D = enemy.get_node("Limbs")
+				var sole: Vector3 = limbs.get("_right_step").contact_point()
+				min_sole = minf(min_sole, sole.y)
+				max_sole = maxf(max_sole, sole.y)
 		if _health.current_hp < _health.max_hp:
 			break
 	var hitbox: Area3D = enemy.get_node("Hitbox")
@@ -86,14 +109,18 @@ func _fight(role: String, cuts: Array[String], crawling: bool, interrupt: bool =
 	_check(windup, label + " did not telegraph its attack")
 	_check(enemy.get("_crawling") == crawling, label + " has an incorrect movement mode")
 	if crawling:
-		_check(enemy.global_position.distance_to(_player.global_position) < initial_distance - 0.8, label + " did not crawl toward the player")
+		if start_distance > 1.0:
+			_check(enemy.global_position.distance_to(_player.global_position) < initial_distance - 0.8, label + " did not crawl toward the player")
+		_check(lunge > 0.04, label + " did not drive forward before contact")
 		_check(hitbox.position.y < 0.5, label + " attacked at standing height")
+	if cuts == ["LegLeft"]:
+		_check(min_sole >= -0.035 and max_sole <= 0.12, label + " dragged the remaining boot away from the floor")
 	var sword: bool = role == "swordsman" and not crawling and cuts == ["ArmLeft"]
 	_check(enemy.call("_uses_close_attack") != sword, label + " selected the wrong attack")
 	for node: Node in actors.get_children():
 		var script: Script = node.get_script()
 		_check(script == null or not script.resource_path.ends_with("/enemy_projectile.gd"), label + " fired a projectile")
-	print(label, " parried=", parried, " hp_lost=", hp_lost, " hit_height=", hitbox.position.y)
+	print(label, " parried=", parried, " hp_lost=", hp_lost, " hit_height=", hitbox.position.y, " lunge=", lunge)
 	enemy.queue_free()
 	for debris: Node in get_nodes_in_group("skeleton_bone_debris"):
 		debris.queue_free()

@@ -32,6 +32,20 @@ func emerge(offset: Vector3, pitch: float) -> void:
 	thigh.position = rest + offset + HIP - thigh.basis * HIP
 
 
+func drag(amount: float, swing: float) -> void:
+	if not is_instance_valid(_knee) or not thigh.is_ancestor_of(_knee):
+		return
+	var hip: Vector3 = rest + HIP + Vector3.DOWN * 0.71 * amount
+	var upper := Basis(Vector3.RIGHT, -(1.34 + 0.04 * swing) * amount)
+	var lower := Basis(Vector3.RIGHT, -(1.46 - 0.04 * swing) * amount)
+	thigh.basis = thigh.basis.orthonormalized().slerp(upper, amount).orthonormalized()
+	thigh.position = hip - thigh.basis * HIP
+	_knee.position = Vector3.ZERO
+	_knee.basis = thigh.basis.inverse() * lower
+	_boot.basis = lower.inverse() * Basis(Vector3.RIGHT, -0.09 * amount)
+	_boot.position = ANKLE - _boot.basis * ANKLE
+
+
 func sample_ground() -> void:
 	if not is_instance_valid(_boot) or not thigh.is_ancestor_of(_boot):
 		return

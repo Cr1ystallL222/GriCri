@@ -10,6 +10,7 @@ const BOW_ARM_ROTATION: Vector3 = Vector3(1.55, -0.16, 0.31)
 const BOW_WRIST: Vector3 = Vector3(0.0, -0.335, -0.06)
 const BOW_GRIP: Vector3 = Vector3(-0.014, -0.234, -0.276)
 const WALK_CYCLE_DISTANCE: float = 1.72
+const CRAWL_STRIDE: float = 0.46
 const WALK_BLEND_TIME: float = 0.23
 const HIT_RISE_TIME: float = 0.045
 const BOW_DRAW_START: float = 0.36
@@ -20,6 +21,7 @@ var _transition: Dictionary[int, Transform3D] = {}
 var _blade := Blade.new()
 var reduced: bool = false
 var _crawl: float = 0.0
+var _crawl_distance: float = 0.0
 var _hit_zone: StringName
 var _walk_phase: float = 0.0
 var _walk_weight: float = 0.0
@@ -171,6 +173,7 @@ func buckle(amount: float) -> void:
 
 func advance_motion(delta: float, planar_distance: float) -> void:
 	_idle_clock += delta
+	_crawl_distance = fposmod(_crawl_distance + planar_distance, CRAWL_STRIDE)
 	planar_distance += maxf(0.0, _turn_step - planar_distance)
 	_turn_step = 0.0
 	var speed: float = planar_distance / maxf(delta, 0.001)
@@ -190,12 +193,12 @@ func advance_motion(delta: float, planar_distance: float) -> void:
 	_bob = -(0.022 + 0.064 * impact * _burden + 0.024 * _limp * _stride) * _walk_weight
 	_idle_strength = 1.0 - _walk_weight
 	_glance = sin(_idle_clock * 0.93) * pow(maxf(0.0, sin(_idle_clock * 0.79)), 4.0) * _idle_strength
-	if not reduced or _floor_tick % 2 == 0:
+	if _crawl < 1.0 and (not reduced or _floor_tick % 2 == 0):
 		_left_step.step(plant_phase, _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 + _limp * 0.48)
 		_right_step.step(fposmod(plant_phase + PI, TAU), _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 - _limp * 0.48)
 	if _crawl > 0.0:
-		_left_step.emerge(Vector3.DOWN * 0.76 * _crawl, -1.42 * _crawl)
-		_right_step.emerge(Vector3.DOWN * 0.76 * _crawl, -1.42 * _crawl)
+		_left_step.drag(_crawl, sin(TAU * _crawl_distance / CRAWL_STRIDE))
+		_right_step.drag(_crawl, -sin(TAU * _crawl_distance / CRAWL_STRIDE))
 	if _crawl == 0.0 and next_plant != previous_plant and speed > 0.18:
 		var foot: Leg = _left_step if next_plant % 2 == 1 else _right_step
 		foot_planted.emit(foot.contact_point())
@@ -305,14 +308,54 @@ func locomotion() -> void:
 	_torso.position.x += settle * 0.014
 	if _crawl > 0.0:
 		_torso.rotation.x -= _crawl * 0.91
-		_rotate_arm(_left, Vector3(0.89 + 0.39 * sin(_walk_phase), 0.0, -0.16) * _crawl)
-		_rotate_arm(_right, Vector3(0.89 - 0.39 * sin(_walk_phase), 0.0, 0.16) * _crawl)
+		var both_hands: bool = _left.get_parent().visible and _right.get_parent().visible
+		var cycle: float = _crawl_distance / CRAWL_STRIDE
+		var roll: float = sin(TAU * cycle) * _crawl
+		_torso.rotation.z += 0.13 * roll
+		_torso.position.y += 0.028 * absf(roll)
+		_head.position.y += 0.035 * absf(roll)
+		_pull_hand(_left, cycle)
+		_pull_hand(_right, fposmod(cycle + (0.5 if both_hands else 0.0), 1.0))
 	_head.rotation.y += _attention + _glance * 0.26
 	_head.rotation.x -= _idle_strength * 0.12 + _glance * 0.065
 	_head.position.x += settle * 0.018
 	if bow != null:
 		_align_bow(0.0)
 		bow.set_draw(0.0, false)
+
+
+func crawl_pull_speed() -> float:
+	var cycle: float = _crawl_distance / CRAWL_STRIDE
+	return lerpf(1.0, 0.62 + 0.78 * smoothstep(0.16, 0.42, cycle) * (1.0 - smoothstep(0.82, 1.0, cycle)), _crawl)
+
+
+func _pull_hand(arm: Node3D, cycle: float) -> void:
+	var elbow: Node3D = _elbow if arm == _right else _bow_elbow
+	if not arm.get_parent().visible or not is_instance_valid(elbow):
+		return
+	var recovery: float = smoothstep(0.0, 0.34, cycle)
+	var pull: float = clampf((cycle - 0.34) / 0.66, 0.0, 1.0)
+	var reach: float = recovery * (1.0 - pull)
+	var lift: float = sin(PI * recovery) * 0.15
+	var side: float = 1.0 if arm == _right else -1.0
+	var shoulder: Vector3 = arm.transform * SHOULDER_PIVOT
+	# Recover above the floor, then sweep back at ground height as the
+	# actor advances. The two arm segments keep their original lengths.
+	var wrist: Vector3 = shoulder + Vector3(0.10 * side, -0.51 + lift, -0.13 - 0.34 * reach)
+	var offset: Vector3 = wrist - shoulder
+	var direction: Vector3 = offset.normalized()
+	var upper: float = SHOULDER_PIVOT.length()
+	var lower: float = BOW_WRIST.length()
+	var length: float = minf(offset.length(), upper + lower - 0.001)
+	wrist = shoulder + direction * length
+	var along: float = (upper * upper - lower * lower + length * length) / (2.0 * length)
+	var pole: Vector3 = Vector3(side, 0.55, 0.5).slide(direction).normalized()
+	var joint: Vector3 = shoulder + direction * along + pole * sqrt(maxf(0.0, upper * upper - along * along))
+	var upper_basis := Basis(Quaternion(Vector3.DOWN, (joint - shoulder).normalized()))
+	var lower_basis := Basis(Quaternion(BOW_WRIST.normalized(), (wrist - joint).normalized()))
+	arm.basis = arm.basis.orthonormalized().slerp(upper_basis, _crawl).orthonormalized()
+	arm.position = shoulder - arm.basis * SHOULDER_PIVOT
+	elbow.basis = elbow.basis.orthonormalized().slerp(upper_basis.inverse() * lower_basis, _crawl).orthonormalized()
 
 
 func close_attack_pose(wind: float, thrust: float, missing_left: bool, missing_right: bool) -> void:
@@ -323,12 +366,14 @@ func close_attack_pose(wind: float, thrust: float, missing_left: bool, missing_r
 	var side: float = -1.0 if use_left else 1.0
 	var arm: Node3D = _left if use_left else _right
 	if not (missing_left and missing_right):
-		var angle: Vector3 = arm.rotation
-		angle = angle.lerp(Vector3(0.45, -0.48 * side, 0.52 * side), wind)
-		angle = angle.lerp(Vector3(1.53 + 0.25 * _crawl, 0.31 * side, -0.12 * side), thrust)
-		_rotate_arm(arm, angle)
-	var lunge: float = 0.31 if missing_left and missing_right else 0.15
-	var lean: float = lunge * thrust - 0.055 * wind
+		var reach_pose := Vector3(1.53 + 0.61 * _crawl, 0.31 * side, -0.12 * side)
+		var coil_pose := Vector3(0.45 + 0.32 * _crawl, -0.48 * side, 0.52 * side)
+		if wind + thrust > 0.0:
+			_rotate_arm(arm, arm.rotation.lerp(coil_pose, wind).lerp(reach_pose, thrust))
+	var lunge: float = 0.32 if (missing_left and missing_right) or _crawl > 0.0 else 0.15
+	var lean: float = lunge * thrust - (0.055 + _crawl * 0.085) * wind
+	_torso.rotation.x += _crawl * (0.47 * wind - 0.22 * thrust)
+	_head.position.y += _crawl * (0.17 * wind - 0.09 * thrust)
 	_torso.position.z -= lean
 	_head.position.z -= 1.35 * lean
 	_head.rotation.x -= 0.27 * thrust

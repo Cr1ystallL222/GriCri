@@ -9,6 +9,9 @@ const SWORD_CONTACT_TIME: float = 0.10
 const SWORD_ACTIVE_TIME: float = 0.17
 const CLAW_REACH: float = 1.24
 const BITE_REACH: float = 1.03
+const CRAWL_LUNGE_RANGE: float = 1.44
+const CRAWL_CONTACT_TIME: float = 0.21
+const CRAWL_ATTACK_DURATION: float = 0.64
 const DEATH_FALL_TIME: float = 0.46
 const DEATH_SCATTER_TIME: float = 0.32
 const EMERGE_TIME: float = 1.05
@@ -46,6 +49,7 @@ var _evade_side: float = 1.0
 var _elapsed: float = 0.0
 var _stun_duration: float = 0.0
 var _attack_committed: bool = false
+var _lunge_direction: Vector3 = Vector3.ZERO
 var _windup_cued: bool = false
 var _emergence_cued: bool = false
 var _death_origin: Vector3
@@ -136,12 +140,19 @@ func _physics_process(delta: float) -> void:
 				if _elapsed >= data.windup_time:
 					_change_state(State.ATTACK)
 		State.ATTACK:
+			var contact: float = CRAWL_CONTACT_TIME if _crawling else SWORD_CONTACT_TIME
+			if _crawling and _elapsed < contact:
+				# The body follows the reach through move_and_slide, so a lunge
+				# into a player or wall stops at the collider.
+				var surge: float = 2.45 * sin(PI * _elapsed / contact)
+				velocity.x = _lunge_direction.x * surge
+				velocity.z = _lunge_direction.z * surge
 			if not _uses_bow():
-				if not _attack_committed and _elapsed >= SWORD_CONTACT_TIME:
+				if not _attack_committed and _elapsed >= contact:
 					_commit_attack()
-				if _elapsed >= SWORD_CONTACT_TIME + SWORD_ACTIVE_TIME and _hitbox.monitoring:
+				if _elapsed >= contact + SWORD_ACTIVE_TIME and _hitbox.monitoring:
 					_hitbox.set_active(false)
-			if _elapsed >= ATTACK_DURATION:
+			if _elapsed >= (CRAWL_ATTACK_DURATION if _crawling else ATTACK_DURATION):
 				_change_state(State.CHASE)
 		State.STUNNED:
 			if _elapsed >= _stun_duration:
@@ -250,8 +261,9 @@ func _chase_target() -> void:
 	if _terminal != null and planar_distance < 1.0:
 		_face(offset)
 		return
-	var height_limit: float = 0.48 if _crawling else 1.5
-	if _terminal == null and planar_distance <= _attack_reach() and absf(offset.y) <= height_limit and _has_attack_line():
+	var height_limit: float = 0.57 if _crawling else 1.5
+	var approach_range: float = CRAWL_LUNGE_RANGE if _crawling else _attack_reach()
+	if _terminal == null and planar_distance <= approach_range and absf(offset.y) <= height_limit and _has_attack_line():
 		_face(offset)
 		_change_state(State.WINDUP)
 		return
@@ -266,6 +278,8 @@ func _chase_target() -> void:
 	var direction: Vector3 = _agent.get_next_path_position() - global_position
 	direction.y = 0.0
 	var speed: float = 0.23 if _crawling else (0.55 if _leg_pain > 0 else 1.0)
+	if _crawling:
+		speed *= _limbs.crawl_pull_speed()
 	var motion: Vector3 = direction.normalized() * data.move_speed * move_speed_multiplier * speed
 	_face(direction)
 	velocity.x = motion.x
@@ -331,6 +345,8 @@ func _change_state(next_state: State) -> void:
 	if state != State.DEAD:
 		_update_attack_pose()
 	if state == State.ATTACK:
+		if _crawling:
+			_lunge_direction = -global_basis.z
 		if _uses_bow():
 			_commit_attack()
 		elif not _uses_close_attack():
@@ -356,8 +372,9 @@ func _update_attack_pose() -> void:
 				else:
 					_sounds.play_windup(is_archer)
 		State.ATTACK:
-			var progress: float = clampf(_elapsed / ATTACK_DURATION, 0.0, 1.0)
-			var contact: float = SWORD_CONTACT_TIME / ATTACK_DURATION
+			var duration: float = CRAWL_ATTACK_DURATION if _crawling else ATTACK_DURATION
+			var progress: float = clampf(_elapsed / duration, 0.0, 1.0)
+			var contact: float = (CRAWL_CONTACT_TIME if _crawling else SWORD_CONTACT_TIME) / duration
 			if _uses_close_attack():
 				var thrust: float = smoothstep(0.0, contact, progress)
 				var recover: float = 1.0 - smoothstep(contact, 1.0, progress)
