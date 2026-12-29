@@ -567,19 +567,20 @@ func _update_left_gauntlet_pose(delta: float) -> void:
 		return
 
 	var is_two_handed: bool = current_weapon != null and current_weapon.id in TWO_HANDED_IDS
-	var target_pos: Vector3 = Vector3(-0.38, -0.46, -0.48) + Vector3(_sway_offset.x * 0.8, _sway_offset.y * 0.8, 0.0)
-	var target_rot: Vector3 = Vector3(0.18, -0.28, -0.22)
+	# Для одноручного оружия левая рука опущена чуть ниже края экрана, чтобы не мешать обзору
+	var target_pos: Vector3 = Vector3(-0.34, -0.56, -0.44) + Vector3(_sway_offset.x * 0.7, _sway_offset.y * 0.7, 0.0)
+	var target_rot: Vector3 = Vector3(0.08, -0.15, -0.12)
 
 	if _throw_anim_timer > 0.0:
-		target_pos = Vector3(-0.28, -0.34, -0.62)
-		target_rot = Vector3(0.1, -0.1, 0.0)
+		target_pos = Vector3(-0.22, -0.34, -0.58)
+		target_rot = Vector3(-0.15, -0.2, 0.05)
 	elif state == CombatState.BLOCKING:
-		target_pos = Vector3(-0.18, -0.22, -0.46)
-		target_rot = Vector3(0.32, -0.65, -0.55)
+		target_pos = Vector3(-0.20, -0.28, -0.48)
+		target_rot = Vector3(-0.12, -0.35, -0.28)
 	elif is_two_handed:
-		# Левая перчатка поддерживает нижнюю часть древка топора / молота
-		target_pos = weapon_mount.position + Vector3(-0.12, -0.22, 0.08)
-		target_rot = Vector3(0.28, -0.48, -0.32)
+		# Левая латная перчатка обхватывает нижнюю часть древка топора / молота
+		target_pos = weapon_mount.position + Vector3(-0.02, -0.26, 0.02)
+		target_rot = weapon_mount.rotation + Vector3(0.05, -0.18, 0.0)
 
 	left_gauntlet.position = left_gauntlet.position.lerp(target_pos, minf(1.0, delta * 16.0))
 	left_gauntlet.rotation = left_gauntlet.rotation.lerp(target_rot, minf(1.0, delta * 16.0))
