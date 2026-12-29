@@ -15,7 +15,7 @@
 
 [sub_resource type="CapsuleShape3D" id="BodyShape"]
 radius = 0.34
-height = 1.65
+height = 1.90
 
 [sub_resource type="BoxShape3D" id="AttackShape"]
 size = Vector3(1.05, 1.35, 1.8)
@@ -29,16 +29,16 @@ material = SubResource("WarningMaterial")
 size = Vector3(0.24, 0.08, 0.24)
 
 [sub_resource type="BoxShape3D" id="TorsoShape"]
-size = Vector3(0.58, 0.6, 0.34)
+size = Vector3(0.41, 0.72, 0.31)
 
 [sub_resource type="BoxShape3D" id="HeadShape"]
-size = Vector3(0.36, 0.36, 0.34)
+size = Vector3(0.235, 0.285, 0.265)
 
 [sub_resource type="BoxShape3D" id="ArmLeftShape"]
-size = Vector3(0.22, 0.64, 0.24)
+size = Vector3(0.165, 0.735, 0.19)
 
 [sub_resource type="BoxShape3D" id="ArmRightShape"]
-size = Vector3(0.22, 0.64, 0.24)
+size = Vector3(0.165, 0.735, 0.19)
 
 [sub_resource type="StandardMaterial3D" id="DustMaterial"]
 transparency = 1
@@ -78,14 +78,14 @@ collision_mask = 7
 script = ExtResource("1")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-position = Vector3(0, 0.825, 0)
+position = Vector3(0, 0.95, 0)
 shape = SubResource("BodyShape")
 
 [node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
 path_desired_distance = 0.35
 target_desired_distance = 0.3
 radius = 0.34
-height = 1.65
+height = 1.90
 
 [node name="Health" type="Node" parent="."]
 script = ExtResource("2")
@@ -94,7 +94,7 @@ script = ExtResource("2")
 script = ExtResource("AttackPose")
 
 [node name="Torso" type="Area3D" parent="Limbs"]
-position = Vector3(0, 1.05, 0)
+position = Vector3(0, 1.29, 0)
 collision_layer = 64
 collision_mask = 0
 monitoring = false
@@ -111,7 +111,7 @@ shape = SubResource("TorsoShape")
 [node name="Model" parent="Limbs/Torso/Pose" instance=ExtResource("4")]
 
 [node name="Head" type="Area3D" parent="Limbs"]
-position = Vector3(0, 1.55, 0)
+position = Vector3(0, 1.78, -0.035)
 collision_layer = 64
 collision_mask = 0
 monitoring = false
@@ -128,7 +128,7 @@ shape = SubResource("HeadShape")
 [node name="Model" parent="Limbs/Head/Pose" instance=ExtResource("5")]
 
 [node name="ArmLeft" type="Area3D" parent="Limbs"]
-position = Vector3(-0.44, 1.02, 0)
+position = Vector3(-0.265, 1.21, 0)
 collision_layer = 64
 collision_mask = 0
 monitoring = false
@@ -145,7 +145,7 @@ shape = SubResource("ArmLeftShape")
 [node name="Model" parent="Limbs/ArmLeft/Pose" instance=ExtResource("6")]
 
 [node name="ArmRight" type="Area3D" parent="Limbs"]
-position = Vector3(0.44, 1.02, 0)
+position = Vector3(0.265, 1.21, 0)
 collision_layer = 64
 collision_mask = 0
 monitoring = false
@@ -162,14 +162,14 @@ shape = SubResource("ArmRightShape")
 [node name="Model" parent="Limbs/ArmRight/Pose" instance=ExtResource("6")]
 
 [node name="LegLeft" parent="." instance=ExtResource("7")]
-position = Vector3(-0.15, 0.35, 0)
+position = Vector3(-0.111, 0.52, 0)
 
 [node name="LegRight" parent="." instance=ExtResource("7")]
-position = Vector3(0.15, 0.35, 0)
+position = Vector3(0.111, 0.52, 0)
 
 [node name="WindupMarker" type="MeshInstance3D" parent="."]
 visible = false
-position = Vector3(0, 1.92, 0)
+position = Vector3(0, 2.12, 0)
 mesh = SubResource("WarningMesh")
 
 [node name="Hitbox" type="Area3D" parent="."]

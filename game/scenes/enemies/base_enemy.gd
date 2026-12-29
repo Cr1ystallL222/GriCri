@@ -354,7 +354,7 @@ func _advance_death() -> void:
 	if _death_axis.is_zero_approx():
 		# Prefer the direction of the blow, with room for the body to fall.
 		var start: Vector3 = _death_origin + Vector3.UP * 0.55
-		var clearance: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(start, start + _death_direction * 1.65, WORLD_MASK)
+		var clearance: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(start, start + _death_direction * 1.9, WORLD_MASK)
 		if not get_world_3d().direct_space_state.intersect_ray(clearance).is_empty():
 			_death_direction = -_death_direction
 		var local_direction: Vector3 = _death_basis.inverse() * _death_direction
@@ -375,8 +375,8 @@ func _scatter_corpse() -> void:
 		var limb: HurtboxComponent = child as HurtboxComponent
 		if limb.visible:
 			_scatter_limb(limb, _death_origin, kick)
-	SkeletonBoneEffects.scatter_part(parent, $LegLeft, _death_origin, Vector3(0.15, 0.64, 0.19), kick)
-	SkeletonBoneEffects.scatter_part(parent, $LegRight, _death_origin, Vector3(0.15, 0.64, 0.19), kick)
+	SkeletonBoneEffects.scatter_part(parent, $LegLeft, _death_origin, Vector3(0.15, 0.92, 0.19), kick)
+	SkeletonBoneEffects.scatter_part(parent, $LegRight, _death_origin, Vector3(0.15, 0.92, 0.19), kick)
 	var scatter_point: Vector3 = _death_origin + _death_direction * 0.95 + Vector3.UP * 0.25
 	_emit_bone_chips(scatter_point, Vector3.UP, 24)
 	_sounds.play_scatter(parent, scatter_point)

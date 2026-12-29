@@ -1,11 +1,11 @@
 extends RefCounted
 
-# Pivots in leg.glb space. The neutral sole is 0.347 m below the origin.
-const HIP := Vector3(0.0, 0.33, 0.0)
-const KNEE := Vector3(0.0, 0.01, 0.0)
-const ANKLE := Vector3(0.0, -0.24, 0.0)
-const THIGH_LENGTH: float = 0.32
-const SHIN_LENGTH: float = 0.25
+# Pivots in leg.glb space. The neutral sole is 0.517 m below the origin.
+const HIP := Vector3(0.0, 0.44, 0.0)
+const KNEE := Vector3(0.0, 0.0, 0.0)
+const ANKLE := Vector3(0.0, -0.42, 0.0)
+const THIGH_LENGTH: float = 0.44
+const SHIN_LENGTH: float = 0.42
 
 var thigh: Node3D
 var rest: Vector3
@@ -21,7 +21,7 @@ func _init(model: Node3D) -> void:
 
 
 func contact_point() -> Vector3:
-	return _boot.to_global(Vector3(0.0, -0.347, -0.06))
+	return _boot.to_global(Vector3(0.0, -0.517, -0.06))
 
 
 func emerge(offset: Vector3, pitch: float) -> void:
