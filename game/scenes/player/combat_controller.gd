@@ -576,8 +576,8 @@ func _update_viewmodel_pose(delta: float) -> void:
 		)
 
 	var is_two_handed: bool = current_weapon != null and current_weapon.id in TWO_HANDED_IDS
-	var base_pos: Vector3 = _mount_rest_pos + (Vector3(-0.04, -0.04, -0.04) if is_two_handed else Vector3.ZERO)
-	var base_rot: Vector3 = _mount_rest_rot + (Vector3(-0.26, 0.16, 0.14) if is_two_handed else Vector3(-0.20, 0.10, 0.07))
+	var base_pos: Vector3 = _mount_rest_pos + (Vector3(-0.12, -0.16, -0.06) if is_two_handed else Vector3.ZERO)
+	var base_rot: Vector3 = _mount_rest_rot + (Vector3(-0.22, 0.14, 0.34) if is_two_handed else Vector3(-0.20, 0.10, 0.07))
 
 	var target_pos: Vector3 = base_pos + walk_offset + Vector3(_sway_offset.x, _sway_offset.y + breathe_y, 0.0) + _recoil_pos
 	var target_rot: Vector3 = base_rot + walk_rot + Vector3(breathe_rot, _sway_offset.x * 1.4, -_sway_offset.x * 1.8) + _recoil_rot
@@ -688,14 +688,21 @@ func _update_viewmodel_pose(delta: float) -> void:
 
 
 func _update_left_gauntlet_pose(delta: float) -> void:
+	var is_two_handed: bool = current_weapon != null and current_weapon.id in TWO_HANDED_IDS
+
+	# Правая ведущая рука: на двуручном топоре/молоте держит высоко у навершия (Y=+0.22),
+	# на одноручном мече/рапире — по центру рукояти (Y=-0.07).
+	if right_gauntlet != null:
+		var r_target: Vector3 = Vector3(0.0, 0.22, 0.0) if is_two_handed else Vector3(0.0, -0.07, 0.0)
+		right_gauntlet.position = right_gauntlet.position.lerp(r_target, minf(1.0, delta * 24.0))
+
 	if left_gauntlet == null:
 		return
 
-	var is_two_handed: bool = current_weapon != null and current_weapon.id in TWO_HANDED_IDS
 	if is_two_handed:
-		# Жёстко сидит на нижней части древка внутри WeaponMount — идеально движется в унисон с оружием!
+		# Широкий двуручный хват: левая рука держит низ древка (Y=-0.18), правая — верх (Y=+0.22)
 		left_gauntlet.visible = true
-		var target_pos: Vector3 = Vector3(0.0, -0.24, 0.0)
+		var target_pos: Vector3 = Vector3(0.0, -0.18, 0.0)
 		var target_rot: Vector3 = Vector3(0.0, 0.0, 0.0)
 		left_gauntlet.position = left_gauntlet.position.lerp(target_pos, minf(1.0, delta * 24.0))
 		left_gauntlet.rotation = left_gauntlet.rotation.lerp(target_rot, minf(1.0, delta * 24.0))
