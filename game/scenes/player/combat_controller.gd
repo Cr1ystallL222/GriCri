@@ -576,8 +576,9 @@ func _update_viewmodel_pose(delta: float) -> void:
 		)
 
 	var is_two_handed: bool = current_weapon != null and current_weapon.id in TWO_HANDED_IDS
-	var base_pos: Vector3 = _mount_rest_pos + (Vector3(-0.12, -0.16, -0.06) if is_two_handed else Vector3.ZERO)
-	var base_rot: Vector3 = _mount_rest_rot + (Vector3(-0.22, 0.14, 0.34) if is_two_handed else Vector3(-0.20, 0.10, 0.07))
+	# Для двуручного топора/молота держим чуть правее прицела, чтобы лезвие не перекрывало центр экрана!
+	var base_pos: Vector3 = _mount_rest_pos + (Vector3(-0.02, -0.18, -0.06) if is_two_handed else Vector3.ZERO)
+	var base_rot: Vector3 = _mount_rest_rot + (Vector3(-0.22, 0.14, 0.14) if is_two_handed else Vector3(-0.20, 0.10, 0.07))
 
 	var target_pos: Vector3 = base_pos + walk_offset + Vector3(_sway_offset.x, _sway_offset.y + breathe_y, 0.0) + _recoil_pos
 	var target_rot: Vector3 = base_rot + walk_rot + Vector3(breathe_rot, _sway_offset.x * 1.4, -_sway_offset.x * 1.8) + _recoil_rot

@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scenes/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://scenes/core/health_component.gd" id="2_health"]
@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://scenes/player/combat_audio.gd" id="8_audio"]
 [ext_resource type="PackedScene" path="res://scenes/player/gauntlet_mesh.tscn" id="9_gauntlet"]
 [ext_resource type="Script" path="res://scenes/player/weapon_trail.gd" id="10_trail"]
+[ext_resource type="PackedScene" path="res://scenes/player/gauntlet_left_mesh.tscn" id="11_left_gauntlet"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.4
@@ -58,8 +59,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.36, -0.34, -0.58)
 [node name="RightGauntlet" parent="Head/Camera3D/CombatController/WeaponMount" instance=ExtResource("9_gauntlet")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.06, 0)
 
-[node name="LeftGauntlet" parent="Head/Camera3D/CombatController/WeaponMount" instance=ExtResource("9_gauntlet")]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.24, 0)
+[node name="LeftGauntlet" parent="Head/Camera3D/CombatController/WeaponMount" instance=ExtResource("11_left_gauntlet")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.18, 0)
 
 [node name="TrailBase" type="Marker3D" parent="Head/Camera3D/CombatController/WeaponMount"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.14, 0)

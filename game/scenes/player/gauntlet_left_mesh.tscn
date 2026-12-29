@@ -1,0 +1,39 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/gauntlet_left_hand.obj" id="1_hand"]
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/gauntlet_left_bracer.obj" id="2_bracer"]
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/gauntlet_left_cuff.obj" id="3_cuff"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/gauntlet_steel.png" id="4_steel"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/chainmail_dark.png" id="5_mail"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/leather_wrap.png" id="6_leather"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_steel"]
+albedo_texture = ExtResource("4_steel")
+metallic = 0.72
+roughness = 0.38
+texture_filter = 0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mail"]
+albedo_texture = ExtResource("5_mail")
+metallic = 0.45
+roughness = 0.65
+texture_filter = 0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_straps"]
+albedo_texture = ExtResource("6_leather")
+roughness = 0.88
+texture_filter = 0
+
+[node name="GauntletLeftMesh" type="Node3D"]
+
+[node name="ArmorPlates" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_steel")
+mesh = ExtResource("1_hand")
+
+[node name="ChainmailSleeve" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_mail")
+mesh = ExtResource("2_bracer")
+
+[node name="LeatherStraps" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_straps")
+mesh = ExtResource("3_cuff")
