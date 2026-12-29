@@ -7,12 +7,16 @@ class Diagram extends Control:
 	var centers: Array[Vector2i]
 	var edges: Array[Vector2i]
 	var current: int = -1
-	var visited: Array[int] = []
 	var opened: Array[int] = []
+	var explored: Array[int] = []
+	var cleared: Array[int] = []
+	var player_at := Vector2.ZERO
 
 	func point(room: int) -> Vector2:
-		var center: Vector2i = centers[room]
-		return Vector2(size.x * 0.5 + center.x * 2.45, 11 - float(center.y) / 252.0 * (size.y - 22.0))
+		return project_point(Vector2(centers[room]))
+
+	func project_point(at: Vector2) -> Vector2:
+		return Vector2(size.x * 0.5 + at.x * 2.45, 11 - at.y / 252.0 * (size.y - 22.0))
 
 	func _draw() -> void:
 		var choices: Array[int] = []
@@ -23,12 +27,12 @@ class Diagram extends Control:
 				choices.append(edge.y)
 			var a: Vector2 = point(edge.x)
 			var b: Vector2 = point(edge.y)
-			var tint: Color = GOLD if active else (Color("#b09a79") if edge.x in visited and edge.y in visited else Color("#5e514e"))
+			var tint: Color = GOLD if active else (Color("#9dbca9") if i in explored else Color("#5e514e"))
 			draw_polyline(PackedVector2Array([a, Vector2(a.x, (a.y + b.y) * 0.5),
 				Vector2(b.x, (a.y + b.y) * 0.5), b]), tint, 2.4 if active else 1.4, true)
 		for room: int in centers.size():
 			var at: Vector2 = point(room)
-			var tint: Color = GOLD if room == current or room in choices else (Color("#b09a79") if room in visited else MUTED)
+			var tint: Color = GOLD if room == current or room in choices else (Color("#9dbca9") if room in cleared else MUTED)
 			if room == centers.size() - 1:
 				draw_colored_polygon(PackedVector2Array([at + Vector2(0,-6), at + Vector2(6,0),
 					at + Vector2(0,6), at + Vector2(-6,0)]), tint)
@@ -36,6 +40,9 @@ class Diagram extends Control:
 				draw_circle(at, 4.7, tint)
 			if room == current or room in choices:
 				draw_arc(at, 8.0, 0, TAU, 22, tint, 1.5, true)
+
+		if not centers.is_empty():
+			draw_circle(project_point(player_at), 2.7, Color("#fff3d3"))
 
 var _diagram: Diagram
 var _current: Label
@@ -89,18 +96,32 @@ func setup(centers: Array[Vector2i], edges: Array[Vector2i]) -> void:
 	_diagram.queue_redraw()
 
 
-func enter_room(room: int, title: String, visited: Array[int]) -> void:
+func enter_room(room: int, title: String, visited: Array[int], cleared: Array[int]) -> void:
 	_current.text = "◆ %d/7  %s" % [visited.size(), title]
 	_diagram.current = room
-	_diagram.visited = visited.duplicate()
+	_diagram.cleared = cleared.duplicate()
 	_diagram.opened.clear()
 	_diagram.queue_redraw()
 	_hint.text = ""
 	_hint.hide()
 
 
-func reveal_exits(exits: Array[int], names: Array[String]) -> void:
+func show_passages(exits: Array[int], explored: Array[int], names: Array[String], back_name: String) -> void:
 	_diagram.opened = exits.duplicate()
+	_diagram.explored = explored.duplicate()
 	_diagram.queue_redraw()
-	_hint.text = "← %s\n→ %s" % [names[0], names[1]] if names.size() == 2 else "Дальше → %s" % names[0]
-	_hint.show()
+	var lines := PackedStringArray()
+	if names.size() == 2:
+		lines.append("← %s   ·   %s →" % [names[0], names[1]])
+	elif names.size() == 1:
+		lines.append("Вперёд → %s" % names[0])
+	if not back_name.is_empty():
+		lines.append("Назад → %s" % back_name)
+	_hint.text = "\n".join(lines)
+	_hint.visible = not lines.is_empty()
+
+
+func set_player_position(at: Vector2) -> void:
+	if _diagram.player_at.distance_squared_to(at) >= 0.04:
+		_diagram.player_at = at
+		_diagram.queue_redraw()

@@ -13,6 +13,10 @@ var _route_map: RouteMap
 var _encounters: Array[WaveData]
 var _exits: Array[int] = []
 var _visited: Array[int] = []
+var _cleared: Dictionary[int, bool] = {}
+var _walked_edges: Array[int] = []
+var _entrance: int = -1
+var _map_room: int = -1
 var _current_room: int = ENTRY
 var _waiting_for_room: bool = true
 var _boss: EmberKing
@@ -51,16 +55,17 @@ func _start_wave() -> void:
 		_enter_room(ENTRY)
 	else:
 		_exits = _layout.exits_from(_current_room)
-		var names: Array[String] = []
 		for edge: int in _exits:
 			_layout.set_passage_open(edge, true)
-			names.append(_layout.title_for(_layout.passages[edge].rooms.y, true))
-		_route_map.reveal_exits(_exits, names)
+		_update_room_display(_current_room)
 
 
-func _enter_room(index: int) -> void:
+func _enter_room(index: int, passage: int = -1) -> void:
 	for edge: int in _exits:
 		_layout.set_passage_open(edge, false)
+	_entrance = passage
+	if passage >= 0:
+		_walked_edges.append(passage)
 	_exits.clear()
 	_current_room = index
 	_visited.append(index)
@@ -68,21 +73,56 @@ func _enter_room(index: int) -> void:
 	var encounter: WaveData = _encounters[_layout.themes[index]].duplicate() as WaveData
 	encounter.wave_index = _wave_slot + 1
 	waves[_wave_slot] = encounter
-	var title: String = _layout.title_for(index)
-	_room_caption.text = "%d / %d   %s" % [_wave_slot + 1, waves.size(), title]
-	_route_map.enter_room(index, title, _visited)
+	_update_room_display(index)
+
+
+func _finish_wave() -> void:
+	_cleared[_current_room] = true
+	if _entrance >= 0:
+		_layout.set_passage_open(_entrance, true)
+	_update_room_display(_current_room)
+	super._finish_wave()
+
+
+func _update_room_display(room: int) -> void:
+	_map_room = room
+	var title: String = _layout.title_for(room)
+	var step: int = _visited.find(room) + 1
+	_room_caption.text = "%d / %d   %s" % [step, waves.size(), title]
+	_route_map.enter_room(room, title, _visited, _cleared.keys())
+	var back_name: String = ""
+	var traversable: Array[int] = []
+	for edge: int in _walked_edges:
+		var link: Layout.Passage = _layout.passages[edge]
+		if not _cleared.has(link.rooms.y):
+			continue
+		traversable.append(edge)
+		if link.rooms.y == room:
+			back_name = _layout.title_for(link.rooms.x, true)
+	var forward_names: Array[String] = []
+	if room == _current_room:
+		for edge: int in _exits:
+			forward_names.append(_layout.title_for(_layout.passages[edge].rooms.y, true))
+	_route_map.show_passages(_exits, traversable, forward_names, back_name)
 
 
 func _physics_process(delta: float) -> void:
-	if _phase != Phase.WAVES:
+	if _phase == Phase.REWARD:
 		return
 	var at: Vector3 = to_local(_player.global_position)
 	var floor_point := Vector2(at.x, at.z)
+	_route_map.set_player_position(floor_point)
+	for room: int in _visited:
+		if room != _map_room and Rect2(_layout.rooms[room]).grow(-0.88).has_point(floor_point):
+			_update_room_display(room)
+			break
+	if _phase != Phase.WAVES:
+		return
 	if not _exits.is_empty():
 		for edge: int in _exits:
 			var destination: int = _layout.passages[edge].rooms.y
 			if Rect2(_layout.rooms[destination]).grow(-0.88).has_point(floor_point):
-				_enter_room(destination)
+				_enter_room(destination, edge)
 				break
 		return
 	if _waiting_for_room:
