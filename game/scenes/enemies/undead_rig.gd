@@ -4,6 +4,8 @@ extends Skeleton3D
 # under Pose/Model so a severed section can leave the rig as a single body.
 const SIDES: Array[String] = ["Left", "Right"]
 
+var reduced: bool = false
+var _since_update: float = 0.0
 var _controls: Array[Node3D] = []
 var _pivots: Array[Vector3] = []
 var _solved: Array[Transform3D] = []
@@ -62,6 +64,10 @@ func _joint(label: String, parent: int, control: Node3D, pivot: Vector3) -> int:
 
 func _process(delta: float) -> void:
 	_time += delta
+	_since_update += delta
+	if _since_update < (0.083 if reduced else 0.015):
+		return
+	_since_update = 0.0
 	_solve()
 
 

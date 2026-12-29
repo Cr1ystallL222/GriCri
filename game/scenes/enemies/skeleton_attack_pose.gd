@@ -15,6 +15,7 @@ const HIT_RISE_TIME: float = 0.045
 const BOW_DRAW_START: float = 0.36
 
 var _blade := Blade.new()
+var reduced: bool = false
 var _crawl: float = 0.0
 var _hit_zone: StringName
 var _walk_phase: float = 0.0
@@ -87,7 +88,7 @@ func steer(delta: float, movement: Vector3, focus: Node3D) -> void:
 		goal = clampf(atan2(-gaze.x, -gaze.z), -0.72, 0.72)
 	_attention = lerp_angle(_attention, goal, 1.0 - exp(-9.0 * delta))
 	_floor_tick += 1
-	if _floor_tick % 3 == 0:
+	if not reduced and _floor_tick % 3 == 0:
 		_left_step.sample_ground()
 		_right_step.sample_ground()
 
@@ -169,8 +170,9 @@ func advance_motion(delta: float, planar_distance: float) -> void:
 	_bob = -(0.022 + 0.064 * impact * _burden + 0.024 * _limp * _stride) * _walk_weight
 	_idle_strength = 1.0 - _walk_weight
 	_glance = sin(_idle_clock * 0.93) * pow(maxf(0.0, sin(_idle_clock * 0.79)), 4.0) * _idle_strength
-	_left_step.step(plant_phase, _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 + _limp * 0.48)
-	_right_step.step(fposmod(plant_phase + PI, TAU), _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 - _limp * 0.48)
+	if not reduced or _floor_tick % 2 == 0:
+		_left_step.step(plant_phase, _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 + _limp * 0.48)
+		_right_step.step(fposmod(plant_phase + PI, TAU), _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 - _limp * 0.48)
 	if _crawl > 0.0:
 		_left_step.emerge(Vector3.DOWN * 0.76 * _crawl, -1.42 * _crawl)
 		_right_step.emerge(Vector3.DOWN * 0.76 * _crawl, -1.42 * _crawl)

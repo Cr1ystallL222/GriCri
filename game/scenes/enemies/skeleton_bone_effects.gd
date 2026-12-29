@@ -3,6 +3,7 @@ extends RefCounted
 
 const WORLD_LAYER: int = 1
 const GIBS_LAYER: int = 128
+const MAX_DEBRIS: int = 96
 const BONE_LIFETIME: float = 6.0
 
 static var _chip_mesh: PrismMesh
@@ -42,12 +43,17 @@ static func spray(parent: Node3D, at: Vector3, direction: Vector3, count: int) -
 
 
 static func scatter_part(parent: Node3D, model: Node3D, pivot: Vector3, size: Vector3, kick: Vector3, center: Vector3 = Vector3.ZERO) -> RigidBody3D:
+	var debris: Array[Node] = parent.get_tree().get_nodes_in_group(&"skeleton_bone_debris")
+	if debris.size() >= MAX_DEBRIS:
+		debris[0].remove_from_group(&"skeleton_bone_debris")
+		debris[0].queue_free()
 	var pose: Transform3D = model.global_transform
 	var body: RigidBody3D = RigidBody3D.new()
 	body.collision_layer = GIBS_LAYER
 	body.collision_mask = WORLD_LAYER
 	body.mass = 0.32
 	body.linear_damp = 0.74
+	body.can_sleep = true
 	body.angular_damp = 1.7
 
 	var box: BoxShape3D = BoxShape3D.new()

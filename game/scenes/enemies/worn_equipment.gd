@@ -12,6 +12,7 @@ const PIVOTS: Dictionary[StringName, Vector3] = {
 	&"Shoulder": Vector3(0, 0.34, 0),
 }
 const HELMETS: Array[StringName] = [&"Helm", &"Kettle", &"Barrel", &"Diadem", &"Shackle"]
+var reduced: bool = false
 var _loose: Array[MeshInstance3D] = []
 var _helmet: Node3D
 var _spring := Vector2.ZERO
@@ -56,6 +57,8 @@ func _release(piece: Node3D, size: Vector3, pivot: Vector3) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if reduced and Engine.get_physics_frames() % 3 != 0:
+		return
 	var turn: float = angle_difference(_last_yaw, _actor.rotation.y)
 	_last_yaw = _actor.rotation.y
 	var speed: float = minf(_actor.get_real_velocity().length(), 4.0)
