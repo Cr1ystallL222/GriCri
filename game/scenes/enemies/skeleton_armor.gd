@@ -48,6 +48,7 @@ static func equip(limbs: Node3D, archer: bool) -> void:
 	torso.get_node("ribcage/Cuirass").visible = style == Harness.PLATE
 	torso.get_node("ribcage/Brigandine").visible = style == Harness.BRIGANDINE
 	torso.get_node("ribcage/Shroud").visible = style == Harness.RELIC
+	torso.get_node("ribcage/BackRag").visible = style == Harness.RELIC
 	torso.get_node("ribcage/Lappet").visible = damage != 2 and style < Harness.CRUSADER
 	if damage == 2 and not archer and style != Harness.PRISONER:
 		torso.add_child(SHAFT.instantiate())

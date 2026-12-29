@@ -41,7 +41,7 @@ static func spray(parent: Node3D, at: Vector3, direction: Vector3, count: int) -
 	parent.get_tree().create_timer(0.55, false).timeout.connect(chips.queue_free)
 
 
-static func scatter_part(parent: Node3D, model: Node3D, pivot: Vector3, size: Vector3, kick: Vector3) -> void:
+static func scatter_part(parent: Node3D, model: Node3D, pivot: Vector3, size: Vector3, kick: Vector3, center: Vector3 = Vector3.ZERO) -> void:
 	var pose: Transform3D = model.global_transform
 	var body: RigidBody3D = RigidBody3D.new()
 	body.collision_layer = GIBS_LAYER
@@ -57,10 +57,10 @@ static func scatter_part(parent: Node3D, model: Node3D, pivot: Vector3, size: Ve
 	body.add_child(collider)
 	parent.add_child(body)
 	body.add_to_group(&"skeleton_bone_debris")
-	body.global_transform = pose
+	body.global_transform = pose.translated_local(center).orthonormalized()
 	body.global_position.y = maxf(body.global_position.y, pivot.y + 0.10)
 	model.reparent(body)
-	model.transform = Transform3D.IDENTITY
+	model.transform = Transform3D(Basis.IDENTITY, -center)
 
 	var outward: Vector3 = pose.origin - pivot
 	outward.y = 0.0

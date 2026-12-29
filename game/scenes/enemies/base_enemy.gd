@@ -391,7 +391,9 @@ func _drop_weapon() -> void:
 		(weapon as ArcherBow).set_draw(0.0, false)
 		_limbs.bow = null
 	weapon.show()
-	SkeletonBoneEffects.scatter_part(get_parent_node_3d(), weapon, global_position, Vector3(0.13, 0.25, 0.84), -global_basis.z)
+	var center := Vector3(-0.19, -0.234, -0.22) if weapon is ArcherBow else Vector3(0.29, -0.18, -0.24)
+	var size := Vector3(0.1, 1.30, 0.14) if weapon is ArcherBow else Vector3(0.74, 0.17, 0.20)
+	SkeletonBoneEffects.scatter_part(get_parent_node_3d(), weapon, global_position, size, -global_basis.z, center)
 
 
 func _advance_injuries(delta: float) -> void:
@@ -408,6 +410,7 @@ func _advance_injuries(delta: float) -> void:
 
 
 func _on_damaged(damage: DamageData) -> void:
+	$Equipment.impact(damage.limb_zone, damage.is_heavy)
 	var point: Vector3 = damage.hit_point if not damage.hit_point.is_zero_approx() else global_position + Vector3.UP
 	_emit_bone_chips.call_deferred(point, damage.hit_normal, 16 if damage.is_heavy else 9)
 	var local_direction: Vector3 = global_basis.inverse() * -damage.hit_normal
@@ -461,6 +464,7 @@ func _advance_death() -> void:
 func _scatter_corpse() -> void:
 	_scattered = true
 	var parent: Node3D = get_parent_node_3d()
+	_drop_weapon()
 	var kick: Vector3 = _death_direction * 0.75
 	for child: Node in _limbs.get_children():
 		var limb: HurtboxComponent = child as HurtboxComponent
