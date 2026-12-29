@@ -7,6 +7,9 @@ const ANKLE := Vector3(0.0, -0.42, 0.0)
 const THIGH_LENGTH: float = 0.44
 const SHIN_LENGTH: float = 0.42
 
+var _normal: Vector3 = Vector3.UP
+var _ground_height: float = 0.0
+var _floor: float = 0.0
 var thigh: Node3D
 var rest: Vector3
 var _knee: Node3D
@@ -29,24 +32,43 @@ func emerge(offset: Vector3, pitch: float) -> void:
 	thigh.position = rest + offset + HIP - thigh.basis * HIP
 
 
-func step(phase: float, weight: float, stride_length: float, drop: float) -> void:
-	# The planted foot travels backwards at world speed. Only the return arc lifts.
+func sample_ground() -> void:
+	var sole: Vector3 = contact_point()
+	var query := PhysicsRayQueryParameters3D.create(sole + Vector3.UP * 0.25, sole + Vector3.DOWN * 0.48, 1)
+	var hit: Dictionary = thigh.get_world_3d().direct_space_state.intersect_ray(query)
+	_ground_height = 0.0
+	_normal = Vector3.UP
+	if hit.is_empty():
+		return
+	var actor: Node3D = thigh.get_parent()
+	var local: Vector3 = actor.to_local(hit.position)
+	if absf(local.y) <= 0.18 and hit.normal.y > 0.69:
+		_ground_height = local.y
+		_normal = actor.global_basis.inverse() * hit.normal
+
+
+func step(phase: float, weight: float, stride_length: float, drop: float, axis: Vector3, delta: float, lift_scale: float) -> void:
 	var swing: bool = phase > PI
 	var t: float = fposmod(phase, PI) / PI
 	var travel: float = smoothstep(0.0, 1.0, t) if swing else 1.0 - t
 	var lift: float = sin(t * PI) if swing else 0.0
-	var forward: float = (travel - 0.5) * stride_length * weight
-	var down: float = THIGH_LENGTH + SHIN_LENGTH + drop - 0.103 * lift * weight
-	var reach: float = Vector2(forward, down).length()
-	# Extend the thigh slightly on long steps rather than sliding the planted boot.
+	var offset: Vector3 = axis * ((travel - 0.5) * stride_length * weight)
+	offset.x = clampf(offset.x, -0.17, 0.17)
+	_floor = lerpf(_floor, _ground_height, 1.0 - exp(-23.0 * delta))
+	var down: float = THIGH_LENGTH + SHIN_LENGTH + drop - 0.103 * lift * weight * lift_scale - _floor
+	var target: Vector3 = offset + Vector3.DOWN * down
+	var reach: float = target.length()
+	var direction: Vector3 = target.normalized()
 	var length: float = maxf(THIGH_LENGTH, reach - SHIN_LENGTH)
-	var cosine: float = (length * length + reach * reach - SHIN_LENGTH * SHIN_LENGTH) / (2.0 * length * reach)
-	var pitch: float = atan2(forward, down) + acos(clampf(cosine, -1.0, 1.0))
-	var shin_pitch: float = atan2(forward - length * sin(pitch), down - length * cos(pitch))
-	var toe_pitch: float = -0.43 * lift * weight * (1.0 - t)
-	thigh.rotation.x = pitch
+	var along: float = (length * length + reach * reach - SHIN_LENGTH * SHIN_LENGTH) / (2.0 * reach)
+	var pole: Vector3 = Vector3(signf(rest.x) * 0.16, 0.0, -1.0).slide(direction).normalized()
+	var knee: Vector3 = direction * along + pole * sqrt(maxf(0.0, length * length - along * along))
+	var shin: Basis = Basis(Quaternion(Vector3.DOWN, (target - knee).normalized()))
+	thigh.basis = Basis(Quaternion(Vector3.DOWN, knee.normalized()))
 	thigh.position = rest + HIP + Vector3.UP * drop - thigh.basis * HIP
-	_knee.rotation.x = shin_pitch - pitch
+	_knee.basis = thigh.basis.inverse() * shin
 	_knee.position = HIP + Vector3.DOWN * length - _knee.basis * KNEE
-	_boot.rotation.x = toe_pitch - shin_pitch
+	var toe: float = -0.43 * lift * weight * (1.0 - t)
+	var sole_basis := Basis(Quaternion(Vector3.UP, _normal.normalized())) * Basis(Vector3.RIGHT, toe)
+	_boot.basis = shin.inverse() * sole_basis
 	_boot.position = ANKLE - _boot.basis * ANKLE

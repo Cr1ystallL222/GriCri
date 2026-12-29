@@ -26,6 +26,9 @@ var health_multiplier: float = 1.0
 var souls_multiplier: float = 1.0
 var state: State = State.IDLE
 
+var _evade_time: float = 0.0
+var _evade_delay: float = 0.0
+var _evade_side: float = 1.0
 var _elapsed: float = 0.0
 var _stun_duration: float = 0.0
 var _attack_committed: bool = false
@@ -82,6 +85,8 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
+	_evade_delay = maxf(0.0, _evade_delay - delta)
+	_evade_time = maxf(0.0, _evade_time - delta)
 	if state == State.EMERGING:
 		_advance_emergence()
 		return
@@ -122,6 +127,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	var travel: Vector3 = get_position_delta()
 	var planar_distance: float = Vector2(travel.x, travel.z).length() if state == State.CHASE else 0.0
+	_limbs.steer(delta, travel, target)
 	_limbs.advance_motion(delta, planar_distance)
 	_update_attack_pose()
 
@@ -208,6 +214,12 @@ func _chase_target() -> void:
 
 	var offset: Vector3 = target.global_position - global_position
 	var planar_distance: float = Vector2(offset.x, offset.z).length()
+	if projectile_scene != null and planar_distance < 3.2 and _evade_delay <= 0.0:
+		_evade_time = 0.44
+		_evade_delay = 3.5
+		_evade_side *= -1.0
+	if _evade_time > 0.0 and _retreat(offset):
+		return
 	if planar_distance <= data.attack_range and absf(offset.y) <= 1.5 and _has_attack_line():
 		_face(offset)
 		_change_state(State.WINDUP)
@@ -228,6 +240,21 @@ func _chase_target() -> void:
 	velocity.z = motion.z
 
 
+func _retreat(offset: Vector3) -> bool:
+	var away := Vector3(-offset.x, 0.0, -offset.z).normalized()
+	var direction: Vector3 = (away + away.cross(Vector3.UP) * _evade_side * 0.6).normalized()
+	if direction.is_zero_approx() or test_move(global_transform, direction * 0.52):
+		return false
+	var floor_test: Vector3 = global_position + direction * 0.48
+	var ray := PhysicsRayQueryParameters3D.create(floor_test + Vector3.UP * 0.22, floor_test + Vector3.DOWN * 0.32, WORLD_MASK)
+	if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+		return false
+	_face(offset)
+	velocity.x = direction.x * data.move_speed * move_speed_multiplier
+	velocity.z = direction.z * data.move_speed * move_speed_multiplier
+	return true
+
+
 func _has_attack_line() -> bool:
 	var start: Vector3 = global_position + Vector3.UP
 	var end: Vector3 = target.global_position + Vector3.UP
@@ -237,7 +264,8 @@ func _has_attack_line() -> bool:
 
 func _face(direction: Vector3) -> void:
 	if Vector2(direction.x, direction.z).length_squared() > 0.0001:
-		rotation.y = atan2(-direction.x, -direction.z)
+		var desired: float = atan2(-direction.x, -direction.z)
+		rotation.y = desired if state == State.EMERGING else rotate_toward(rotation.y, desired, get_physics_process_delta_time() * 5.2)
 
 
 func _change_state(next_state: State) -> void:

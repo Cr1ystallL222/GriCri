@@ -29,6 +29,18 @@ var _hit_elapsed: float = 1.0
 var _hit_duration: float = 0.20
 var _head_recoil_scale: float = 1.0
 
+var _idle_clock: float = randf() * 9.0
+var _attention: float = 0.0
+var _travel_axis: Vector3 = Vector3.FORWARD
+var _turn_step: float = 0.0
+var _stride_length: float = 0.86
+var _burden: float = 1.0
+var _limp: float = 0.0
+var _glance: float = 0.0
+var _last_heading: float = 0.0
+var _idle_strength: float = 0.0
+var _floor_tick: int = 0
+
 @onready var _right: Node3D = $ArmRight/Pose
 @onready var _left: Node3D = $ArmLeft/Pose
 @onready var _torso: Node3D = $Torso/Pose
@@ -43,6 +55,40 @@ var _head_recoil_scale: float = 1.0
 
 func _ready() -> void:
 	preload("res://scenes/enemies/skeleton_armor.gd").equip(self, bow != null)
+	_configure_gait()
+
+
+func _configure_gait() -> void:
+	var harness: int = get_meta("harness")
+	const Armor := preload("res://scenes/enemies/skeleton_armor.gd")
+	if harness == Armor.Harness.PLATE or harness == Armor.Harness.GUARD:
+		_burden = 1.22
+	elif harness == Armor.Harness.PRISONER or harness == Armor.Harness.RELIC:
+		_limp = 0.65 if get_meta("damage_pattern") % 2 == 0 else -0.65
+	elif bow != null:
+		_burden = 0.77
+	_stride_length = WALK_CYCLE_DISTANCE * 0.5 * (0.93 if bow != null else 1.0)
+	_last_heading = get_parent().rotation.y
+
+
+func steer(delta: float, movement: Vector3, focus: Node3D) -> void:
+	var actor: Node3D = get_parent()
+	var turn: float = angle_difference(_last_heading, actor.rotation.y)
+	_last_heading = actor.rotation.y
+	_turn_step = minf(0.055, absf(turn) * 0.23)
+	var direction: Vector3 = actor.global_basis.inverse() * movement
+	direction.y = 0.0
+	if direction.length_squared() > 0.000001:
+		_travel_axis = _travel_axis.lerp(direction.normalized(), 1.0 - exp(-16.0 * delta))
+	var goal: float = 0.0
+	if is_instance_valid(focus):
+		var gaze: Vector3 = actor.to_local(focus.global_position)
+		goal = clampf(atan2(-gaze.x, -gaze.z), -0.72, 0.72)
+	_attention = lerp_angle(_attention, goal, 1.0 - exp(-9.0 * delta))
+	_floor_tick += 1
+	if _floor_tick % 3 == 0:
+		_left_step.sample_ground()
+		_right_step.sample_ground()
 
 
 func emerge(progress: float) -> void:
@@ -71,10 +117,13 @@ func emerge(progress: float) -> void:
 
 
 func advance_motion(delta: float, planar_distance: float) -> void:
+	_idle_clock += delta
+	planar_distance += maxf(0.0, _turn_step - planar_distance)
+	_turn_step = 0.0
 	var speed: float = planar_distance / maxf(delta, 0.001)
 	var gait: float = clampf(speed / 1.8, 0.0, 1.0)
 	_walk_weight = move_toward(_walk_weight, gait, delta / WALK_BLEND_TIME)
-	var next_phase: float = _walk_phase + planar_distance * TAU / WALK_CYCLE_DISTANCE
+	var next_phase: float = _walk_phase + planar_distance * TAU / (_stride_length * 2.0)
 	# The advancing foot plants at each extremum of the same leg swing.
 	var previous_plant: int = floori((_walk_phase + PI * 0.5) / PI)
 	var next_plant: int = floori((next_phase + PI * 0.5) / PI)
@@ -82,12 +131,14 @@ func advance_motion(delta: float, planar_distance: float) -> void:
 	var plant_phase: float = fposmod(_walk_phase - PI * 0.5, TAU)
 	_stride = sin(_walk_phase) * _walk_weight
 	_sway = -sin(plant_phase) * 0.033 * _walk_weight
-	_roll = -sin(plant_phase - 0.38) * 0.076 * _walk_weight
+	_roll = -sin(plant_phase - 0.38) * 0.076 * _walk_weight * _burden
 	# Weight settles just after contact. The unloaded shoulder trails the hip.
 	var impact: float = pow(absf(cos(plant_phase - 0.29)), 4.0)
-	_bob = -(0.022 + 0.064 * impact) * _walk_weight
-	_left_step.step(plant_phase, _walk_weight, WALK_CYCLE_DISTANCE * 0.5, _bob)
-	_right_step.step(fposmod(plant_phase + PI, TAU), _walk_weight, WALK_CYCLE_DISTANCE * 0.5, _bob)
+	_bob = -(0.022 + 0.064 * impact * _burden + 0.024 * _limp * _stride) * _walk_weight
+	_idle_strength = 1.0 - _walk_weight
+	_glance = sin(_idle_clock * 0.93) * pow(maxf(0.0, sin(_idle_clock * 0.79)), 4.0) * _idle_strength
+	_left_step.step(plant_phase, _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 + _limp * 0.48)
+	_right_step.step(fposmod(plant_phase + PI, TAU), _walk_weight, _stride_length, _bob, _travel_axis, delta, 1.0 - _limp * 0.48)
 	if next_plant != previous_plant and speed > 0.18:
 		var foot: Leg = _left_step if next_plant % 2 == 1 else _right_step
 		foot_planted.emit(foot.contact_point())
@@ -114,6 +165,12 @@ func locomotion() -> void:
 	_rotate_arm(_right, _walk_arm(true))
 	_rotate_arm(_left, _walk_arm(false))
 	_pose_body(0.0)
+	var settle: float = sin(_idle_clock * 1.03) * _idle_strength
+	_torso.rotation.z += settle * 0.028
+	_torso.position.x += settle * 0.014
+	_head.rotation.y += _attention + _glance * 0.26
+	_head.rotation.x -= _idle_strength * 0.12 + _glance * 0.065
+	_head.position.x += settle * 0.018
 	if bow != null:
 		_align_bow(0.0)
 		bow.set_draw(0.0, false)
@@ -185,7 +242,7 @@ func _walk_arm(right: bool) -> Vector3:
 	var side: float = 1.0 if right else -1.0
 	var amplitude: float = 0.15 if bow != null else 0.24
 	var carry: float = 0.035 if right or bow != null else -0.07
-	return Vector3(carry + _stride * amplitude * side, 0.0, side * 0.068 + _roll * 0.45)
+	return Vector3(carry + _stride * amplitude * side + _idle_strength * sin(_idle_clock * 1.3 + side) * 0.04, 0.0, side * 0.068 + _roll * 0.45)
 
 
 func _pose_body(yaw: float) -> void:
