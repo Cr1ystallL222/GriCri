@@ -8,6 +8,8 @@ var appearance := Appearance.new()
 
 func _equip() -> void:
 	appearance.dress(self)
+	_left_step.rest = _left_step.thigh.position
+	_right_step.rest = _right_step.thigh.position
 
 
 func _ready() -> void:
@@ -158,7 +160,7 @@ func rise(progress: float) -> void:
 	# elbow from the shoulder and from the wrist locked to the mace handle.
 	var weapon_frame: Basis = Blade.frame(Vector3(0.07, -1.0, -0.13), Vector3.RIGHT)
 	var planted: Basis = weapon_frame * Blade.frame(Blade.TIP - Blade.PIVOT, Blade.hilt_frame().z).inverse()
-	var planted_tip := Vector3(0.44, 0.052, -0.49)
+	var planted_tip := Vector3(0.52, 0.026, -0.49)
 	var planted_wrist: Vector3 = planted_tip + planted * (Blade.heel() - Blade.TIP)
 	var shoulder: Vector3 = _right.transform * SHOULDER_PIVOT
 	var wrist: Vector3 = planted_wrist - _right.get_parent().position

@@ -12,6 +12,9 @@ enum CombatState {
 	BLOCKING,
 }
 
+const FALLEN_BLADE: WeaponData = preload("res://data/weapons/skeleton_blade.tres")
+const BLADE_PICKUP_RANGE: float = 3.4
+const BLADE_PICKUP_WORLD_MASK: int = 1
 const TWO_HANDED_IDS: Array[StringName] = [&"greataxe", &"warhammer"]
 
 @export var weapons: Array[WeaponData] = []
@@ -172,48 +175,46 @@ func recover_thrown_weapon(data: WeaponData) -> void:
 		equip_weapon(weapons.size() - 1, false)
 
 
+func _physics_process(_delta: float) -> void:
+	if Input.is_action_just_pressed("interact") and state == CombatState.IDLE:
+		_try_pickup_fallen_enemy_weapon()
+
+
 func _try_pickup_fallen_enemy_weapon() -> void:
-	var root: Node = get_tree().current_scene
-	if root == null or player == null:
+	var arena: Node = get_tree().current_scene
+	if arena == null or not is_instance_valid(player) or player.health_component.is_dead:
 		return
 
-	var player_pos: Vector3 = player.global_position + Vector3(0.0, 0.9, 0.0)
-	var best_body: RigidBody3D = null
-	var best_dist: float = 3.4
-
-	for child: Node in root.get_children():
-		if not (child is RigidBody3D):
+	var player_pos: Vector3 = player.global_position + Vector3.UP * 0.9
+	var space: PhysicsDirectSpaceState3D = player.get_world_3d().direct_space_state
+	var best_body: RigidBody3D
+	var best_dist: float = BLADE_PICKUP_RANGE * BLADE_PICKUP_RANGE
+	for drop: Node in get_tree().get_nodes_in_group(&"fallen_skeleton_blade"):
+		var body: RigidBody3D = drop as RigidBody3D
+		if body == null or body.is_queued_for_deletion() or not arena.is_ancestor_of(body):
 			continue
-		var rb: RigidBody3D = child as RigidBody3D
-		if rb.get_node_or_null("Sword") == null and rb.find_child("swordsman_blade", true, false) == null:
+		var distance: float = player_pos.distance_squared_to(body.global_position)
+		if distance >= best_dist:
 			continue
-		var d: float = rb.global_position.distance_to(player_pos)
-		if d < best_dist:
-			best_dist = d
-			best_body = rb
-
+		var sight := PhysicsRayQueryParameters3D.create(player_pos, body.global_position, BLADE_PICKUP_WORLD_MASK)
+		if not space.intersect_ray(sight).is_empty():
+			continue
+		best_body = body
+		best_dist = distance
 	if best_body == null:
 		return
 
-	best_body.queue_free()
-	var trophy_path: String = "res://data/weapons/skeleton_blade.tres"
-	if not ResourceLoader.exists(trophy_path):
-		return
-	var trophy: WeaponData = load(trophy_path) as WeaponData
-	if trophy == null:
-		return
-
-	var existing_idx: int = -1
-	for i: int in range(weapons.size()):
-		if weapons[i] != null and weapons[i].id == trophy.id:
-			existing_idx = i
+	var trophy_index: int = -1
+	for i: int in weapons.size():
+		if weapons[i] != null and weapons[i].id == FALLEN_BLADE.id:
+			trophy_index = i
 			break
+	if trophy_index < 0:
+		weapons.append(FALLEN_BLADE)
+		trophy_index = weapons.size() - 1
 
-	if existing_idx >= 0:
-		equip_weapon(existing_idx, true)
-	else:
-		weapons.append(trophy)
-		equip_weapon(weapons.size() - 1, true)
+	best_body.queue_free()
+	equip_weapon(trophy_index, true)
 	player.trigger_screen_flash(Color(0.95, 0.85, 0.55), 0.16)
 
 
@@ -272,9 +273,6 @@ func _process(delta: float) -> void:
 	var throw_down: bool = Input.is_physical_key_pressed(KEY_Q)
 	var throw_just_pressed: bool = throw_down and not _throw_key_was_down
 	_throw_key_was_down = throw_down
-
-	if Input.is_action_just_pressed("interact") and state == CombatState.IDLE:
-		_try_pickup_fallen_enemy_weapon()
 
 	if current_weapon != null:
 		if throw_just_pressed and state == CombatState.IDLE:

@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/arenas/arena_crypt.tscn" id="1"]
+[ext_resource type="Script" path="res://scenes/arenas/bastion_open_air.gd" id="2"]
+
+[node name="ArenaBastion" instance=ExtResource("1")]
+
+[node name="BastionOpenAir" type="Node3D" parent="."]
+script = ExtResource("2")

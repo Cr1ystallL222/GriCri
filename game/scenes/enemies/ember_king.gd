@@ -14,8 +14,7 @@ const Pose := preload("res://scenes/enemies/ember_king_pose.gd")
 const Meter := preload("res://scenes/ui/ember_king_meter.tscn")
 const WaveScript := preload("res://scenes/enemies/ember_wave.gd")
 
-const RISE_TIME: float = 3.6
-const BOSS_SCALE: float = 1.45
+const RISE_TIME: float = 4.15
 const BURST_RADIUS: float = 4.7
 const BURST_WINDUP: float = 1.28
 
@@ -58,11 +57,27 @@ var _meter: CanvasLayer
 
 func _ready() -> void:
 	super._ready()
-	scale = Vector3.ONE * BOSS_SCALE
-	_burst_shape.radius = BURST_RADIUS / BOSS_SCALE
-	_burst_shape.height = 1.25
+	var stature: float = scale.y
+	var body: CapsuleShape3D = _body_shape.shape as CapsuleShape3D
+	body.radius = 0.43
+	_body_shape.position.y = body.height * 0.5
+	_agent.radius = body.radius * stature
+	_agent.height = body.height * stature
+	_burst_shape.radius = BURST_RADIUS / stature
+	_burst_shape.height = 1.1 / stature
 	for part: Node in _limbs.get_children():
 		(part as HurtboxComponent).dismemberable = false
+		var collider: CollisionShape3D = part.get_node("CollisionShape3D")
+		var shape: BoxShape3D = collider.shape.duplicate() as BoxShape3D
+		collider.shape = shape
+		match (part as HurtboxComponent).limb_zone:
+			&"torso":
+				shape.size.x = 0.57
+				shape.size.z = 0.44
+			&"arm_l", &"arm_r":
+				shape.size.x = 0.24
+			&"leg_l", &"leg_r":
+				shape.size.x = 0.23
 	_build_ring()
 	_meter = Meter.instantiate() as CanvasLayer
 	add_child(_meter)
@@ -373,6 +388,11 @@ func _deal_aoe_slam_damage(center: Vector3, radius: float, amount: float) -> voi
 	var flat_dist: float = Vector2(diff.x, diff.z).length()
 	if flat_dist > radius or absf(diff.y) > 2.1:
 		return
+	# The same arena walls that stop the projectile also provide cover from a slam.
+	var cover := PhysicsRayQueryParameters3D.create(center + Vector3.UP * 0.65,
+			target.global_position + Vector3.UP * 0.65, WORLD_MASK)
+	if not get_world_3d().direct_space_state.intersect_ray(cover).is_empty():
+		return
 	var hurtbox: HurtboxComponent = target.get_node_or_null("PlayerHurtbox") as HurtboxComponent
 	if hurtbox == null:
 		return
@@ -432,7 +452,12 @@ func _change_state(next_state: State) -> void:
 		var shape: Shape3D = (_burst_shape as Shape3D) if _burst else (_attack_shape as Shape3D)
 		_hit_shape.set_deferred(&"shape", shape)
 		if _burst:
-			_hitbox.position = Vector3.UP * 0.44
+			_hitbox.position = Vector3.UP * (0.57 / scale.y)
+		else:
+			# EnemyData expresses reach in world metres. The strike transform
+			# lives under the uniformly scaled boss alongside the mace.
+			_attack_shape.size = Vector3(1.95, 1.9, data.attack_range) / scale.y
+			_hitbox.position = Vector3(0, 1.09, -data.attack_range * 0.5) / scale.y
 
 
 func _in_second_phase() -> bool:
@@ -487,10 +512,9 @@ func _refresh_meter(current: float, maximum: float) -> void:
 
 
 func _build_ring() -> void:
-	var local_radius: float = BURST_RADIUS / BOSS_SCALE
 	var geometry := TorusMesh.new()
-	geometry.inner_radius = local_radius - 0.07
-	geometry.outer_radius = local_radius
+	geometry.inner_radius = (BURST_RADIUS - 0.07) / scale.y
+	geometry.outer_radius = BURST_RADIUS / scale.y
 	geometry.rings = 64
 	geometry.ring_segments = 8
 	_ring_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -507,8 +531,8 @@ func _build_ring() -> void:
 	_ring.hide()
 
 	var pulse := TorusMesh.new()
-	pulse.inner_radius = local_radius - 0.28
-	pulse.outer_radius = local_radius
+	pulse.inner_radius = (BURST_RADIUS - 0.27) / scale.y
+	pulse.outer_radius = BURST_RADIUS / scale.y
 	pulse.rings = 64
 	pulse.ring_segments = 8
 	_wave_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
