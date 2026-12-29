@@ -11,6 +11,7 @@ const CLAW_REACH: float = 1.24
 const BITE_REACH: float = 1.03
 const CRAWL_LUNGE_RANGE: float = 1.44
 const CRAWL_CONTACT_TIME: float = 0.21
+const CRAWL_WINDUP_CUE: float = 0.49
 const CRAWL_ATTACK_DURATION: float = 0.64
 const DEATH_FALL_TIME: float = 0.46
 const DEATH_SCATTER_TIME: float = 0.32
@@ -80,6 +81,7 @@ func _ready() -> void:
 	_body_shape.shape = _body_shape.shape.duplicate() as CapsuleShape3D
 	_sounds.configure(projectile_scene != null)
 	_limbs.foot_planted.connect(_sounds.play_footstep)
+	_limbs.crawl_pull_started.connect(_sounds.play_crawl_pull)
 	_health.reset_health(data.max_hp * health_multiplier)
 	_health.damaged.connect(_on_damaged)
 	_health.died.connect(_on_died)
@@ -365,9 +367,13 @@ func _update_attack_pose() -> void:
 				_limbs.wind_up(progress)
 			var is_archer: bool = _uses_bow()
 			var cue_progress: float = SkeletonAttackPose.BOW_DRAW_START if is_archer else 0.0
+			if _crawling:
+				cue_progress = CRAWL_WINDUP_CUE
 			if not _windup_cued and progress >= cue_progress:
 				_windup_cued = true
-				if _uses_close_attack():
+				if _crawling:
+					_sounds.play_crawl_windup()
+				elif _uses_close_attack():
 					_sounds.play_unarmed_windup()
 				else:
 					_sounds.play_windup(is_archer)

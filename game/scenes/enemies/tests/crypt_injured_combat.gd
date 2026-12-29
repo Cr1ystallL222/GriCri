@@ -79,6 +79,12 @@ func _fight(role: String, cuts: Array[String], crawling: bool, interrupt: bool =
 		_check(not enemy.call("is_parryable"), label + " failed to interrupt the original attack")
 	var enemy_health: HealthComponent = enemy.get_node("Health")
 	_check(not enemy_health.is_dead, label + " died before it could fight back")
+	var audio_root: Node = enemy.get_node("CombatAudio")
+	var attack_audio: AudioStreamPlayer3D = audio_root.get_node("Attack")
+	var bone_audio: AudioStreamPlayer3D = audio_root.get("_crawl_bone")
+	var armor_audio: AudioStreamPlayer3D = audio_root.get("_crawl_armor")
+	var scrape_seen: bool = false
+	var windup_sound_seen: bool = false
 	var parried: bool = false
 	var lunge: float = 0.0
 	var min_sole: float = INF
@@ -86,12 +92,19 @@ func _fight(role: String, cuts: Array[String], crawling: bool, interrupt: bool =
 	var windup: bool = false
 	for tick: int in 660:
 		await physics_frame
-		if enemy.call("is_parryable") and not parried:
+		if crawling:
+			if bone_audio.playing and armor_audio.playing:
+				scrape_seen = true
+			if attack_audio.playing and attack_audio.stream.resource_path.ends_with("/crawl_windup.wav"):
+				_check(int(enemy.get("state")) in [2, 3], label + " played its lunge cue outside windup or attack")
+				windup_sound_seen = true
+		if enemy.call("is_parryable") and not parried and (not crawling or windup_sound_seen):
 			windup = true
 			enemy.call("on_parried", 0.36)
 			if not enemy.call("is_parry_stunned"):
 				_check(false, label + " could not be parried")
 			parried = true
+			_check(not attack_audio.playing, label + " kept playing its windup after a parry")
 		if crawling:
 			var travel: Vector3 = enemy.get_position_delta()
 			if int(enemy.get("state")) == 3:
@@ -111,6 +124,8 @@ func _fight(role: String, cuts: Array[String], crawling: bool, interrupt: bool =
 	if crawling:
 		if start_distance > 1.0:
 			_check(enemy.global_position.distance_to(_player.global_position) < initial_distance - 0.8, label + " did not crawl toward the player")
+			_check(scrape_seen, label + " did not play its scrape while pulling forward")
+		_check(windup_sound_seen, label + " did not play its lunge warning")
 		_check(lunge > 0.04, label + " did not drive forward before contact")
 		_check(hitbox.position.y < 0.5, label + " attacked at standing height")
 	if cuts == ["LegLeft"]:
@@ -120,7 +135,7 @@ func _fight(role: String, cuts: Array[String], crawling: bool, interrupt: bool =
 	for node: Node in actors.get_children():
 		var script: Script = node.get_script()
 		_check(script == null or not script.resource_path.ends_with("/enemy_projectile.gd"), label + " fired a projectile")
-	print(label, " parried=", parried, " hp_lost=", hp_lost, " hit_height=", hitbox.position.y, " lunge=", lunge)
+	print(label, " parried=", parried, " hp_lost=", hp_lost, " hit_height=", hitbox.position.y, " lunge=", lunge, " scrape=", scrape_seen, " cue=", windup_sound_seen)
 	enemy.queue_free()
 	for debris: Node in get_nodes_in_group("skeleton_bone_debris"):
 		debris.queue_free()

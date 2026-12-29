@@ -2,6 +2,7 @@ class_name SkeletonAttackPose
 extends Node3D
 
 signal foot_planted(at: Vector3)
+signal crawl_pull_started
 
 const Leg := preload("res://scenes/enemies/skeleton_leg.gd")
 const Blade := preload("res://scenes/enemies/sword_motion.gd")
@@ -11,6 +12,7 @@ const BOW_WRIST: Vector3 = Vector3(0.0, -0.335, -0.06)
 const BOW_GRIP: Vector3 = Vector3(-0.014, -0.234, -0.276)
 const WALK_CYCLE_DISTANCE: float = 1.72
 const CRAWL_STRIDE: float = 0.46
+const CRAWL_HAND_PLANT: float = 0.34
 const WALK_BLEND_TIME: float = 0.23
 const HIT_RISE_TIME: float = 0.045
 const BOW_DRAW_START: float = 0.36
@@ -173,7 +175,15 @@ func buckle(amount: float) -> void:
 
 func advance_motion(delta: float, planar_distance: float) -> void:
 	_idle_clock += delta
-	_crawl_distance = fposmod(_crawl_distance + planar_distance, CRAWL_STRIDE)
+	if _crawl > 0.0:
+		# Use travel after collision, so turning or pushing against a wall
+		# cannot trigger a new scrape.
+		var old_distance: float = _crawl_distance
+		var distance: float = old_distance + planar_distance
+		var plant: float = CRAWL_STRIDE * CRAWL_HAND_PLANT
+		_crawl_distance = fposmod(distance, CRAWL_STRIDE)
+		if _crawl >= 0.75 and floori((distance - plant) / CRAWL_STRIDE) > floori((old_distance - plant) / CRAWL_STRIDE):
+			crawl_pull_started.emit()
 	planar_distance += maxf(0.0, _turn_step - planar_distance)
 	_turn_step = 0.0
 	var speed: float = planar_distance / maxf(delta, 0.001)
@@ -333,8 +343,8 @@ func _pull_hand(arm: Node3D, cycle: float) -> void:
 	var elbow: Node3D = _elbow if arm == _right else _bow_elbow
 	if not arm.get_parent().visible or not is_instance_valid(elbow):
 		return
-	var recovery: float = smoothstep(0.0, 0.34, cycle)
-	var pull: float = clampf((cycle - 0.34) / 0.66, 0.0, 1.0)
+	var recovery: float = smoothstep(0.0, CRAWL_HAND_PLANT, cycle)
+	var pull: float = clampf((cycle - CRAWL_HAND_PLANT) / (1.0 - CRAWL_HAND_PLANT), 0.0, 1.0)
 	var reach: float = recovery * (1.0 - pull)
 	var lift: float = sin(PI * recovery) * 0.15
 	var side: float = 1.0 if arm == _right else -1.0

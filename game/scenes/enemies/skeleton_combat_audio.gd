@@ -17,11 +17,17 @@ const CHAIN := preload("res://assets/audio/enemies/skeleton/gear_links.wav")
 const SCRAPE := preload("res://assets/audio/enemies/skeleton/gear_drag.wav")
 const LAND := preload("res://assets/audio/enemies/skeleton/gear_sword.wav")
 const JOINT := preload("res://assets/audio/enemies/skeleton/gear_joint.wav")
+const CRAWL_BONE := preload("res://assets/audio/enemies/skeleton/crawl_bone.wav")
+const CRAWL_ARMOR := preload("res://assets/audio/enemies/skeleton/crawl_armor.wav")
+const CRAWL_WINDUP := preload("res://assets/audio/enemies/skeleton/crawl_windup.wav")
 const GEAR: Array[AudioStream] = [PLATE, LEATHER, JOINT, CHAIN, PLATE, LEATHER, CHAIN]
 
 var _count: int = 0
 var _harness: int
 var _armor_sound := AudioStreamPlayer3D.new()
+var _crawl_bone := AudioStreamPlayer3D.new()
+var _crawl_armor := AudioStreamPlayer3D.new()
+var _crawl_armor_level: float
 
 
 var _step_pitch: float = 1.0
@@ -36,6 +42,14 @@ func _ready() -> void:
 	_armor_sound.max_distance = 15.0
 	_armor_sound.position.y = 1.0
 	add_child(_armor_sound)
+	_crawl_bone.stream = CRAWL_BONE
+	_crawl_bone.position = Vector3(0, 0.10, 0.19)
+	_crawl_armor.stream = CRAWL_ARMOR
+	_crawl_armor.position = Vector3(0, 0.18, 0.48)
+	for layer: AudioStreamPlayer3D in [_crawl_bone, _crawl_armor]:
+		layer.unit_size = 2.7
+		layer.max_distance = 13.0
+		add_child(layer)
 
 
 func play_gear(clip: AudioStream, volume: float) -> void:
@@ -63,6 +77,8 @@ static func watch_landing(body: RigidBody3D, metal: bool) -> void:
 
 func configure(is_archer: bool) -> void:
 	_harness = get_node("../Limbs").get_meta("harness")
+	var heavy: bool = _harness in [Armor.Harness.PLATE, Armor.Harness.GUARD, Armor.Harness.CRUSADER]
+	_crawl_armor_level = -15.0 if heavy else (-25.0 if _harness == Armor.Harness.PRISONER else -20.0)
 	_step_pitch = 1.09 if is_archer else 0.95
 	_emergence.stream = ARCHER_EMERGE if is_archer else SWORDSMAN_EMERGE
 
@@ -81,6 +97,22 @@ func play_footstep(at: Vector3) -> void:
 		play_gear(GEAR[_harness], -12.0)
 	elif _count % 5 == 0 and _harness == Armor.Harness.GUARD:
 		play_gear(CHAIN, -17.0)
+
+
+func play_crawl_pull() -> void:
+	_crawl_bone.volume_db = -13.0
+	_crawl_bone.pitch_scale = randf_range(0.92, 1.08)
+	_crawl_bone.play()
+	_crawl_armor.volume_db = _crawl_armor_level
+	_crawl_armor.pitch_scale = randf_range(0.93, 1.07)
+	_crawl_armor.play()
+
+
+func play_crawl_windup() -> void:
+	_attack.position.y = 0.46
+	_attack.stream = CRAWL_WINDUP
+	_attack.volume_db = -8.0
+	_attack.play()
 
 
 func play_windup(is_archer: bool) -> void:
