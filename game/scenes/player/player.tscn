@@ -95,6 +95,7 @@ visible = false
 [node name="PlayerBootMesh" parent="KickController/BootPivot" instance=ExtResource("13_boot")]
 
 [node name="PlayerBodyFP" parent="." instance=ExtResource("14_body")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.06)
 
 [node name="GibSpawner" type="Node" parent="."]
 script = ExtResource("6_gibs")

@@ -72,6 +72,7 @@ var _camera_trauma: float = 0.0
 var _flash_intensity: float = 0.0
 var _hitstop_active: bool = false
 var _was_on_floor: bool = true
+var cinematic_locked: bool = false
 
 
 func _ready() -> void:
@@ -105,6 +106,8 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if cinematic_locked:
+		return
 	if event.is_action_pressed("pause"):
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -141,6 +144,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if health_component.is_dead:
+		return
+	if cinematic_locked:
+		velocity = Vector3.ZERO
 		return
 
 	_update_stamina(delta)
@@ -328,6 +334,52 @@ func set_execution_fov_zoom(offset_deg: float) -> void:
 	_execution_fov_offset = offset_deg
 
 
+func set_cinematic_lock(locked: bool) -> void:
+	cinematic_locked = locked
+	if locked:
+		velocity = Vector3.ZERO
+		if combat != null and combat.is_rapier_slowmo():
+			combat.cancel_rapier_slowmo(false)
+		if combat != null:
+			combat.visible = false
+			combat.set_process(false)
+			combat.set_physics_process(false)
+		if kick_controller != null:
+			kick_controller.set_process(false)
+		if ability_hud != null:
+			ability_hud.visible = false
+		if hurtbox != null:
+			hurtbox.set_deferred(&"monitorable", false)
+	else:
+		if combat != null:
+			combat.visible = true
+			combat.set_process(true)
+			combat.set_physics_process(true)
+		if kick_controller != null:
+			kick_controller.set_process(true)
+		if ability_hud != null:
+			ability_hud.visible = true
+		if hurtbox != null:
+			hurtbox.set_deferred(&"monitorable", true)
+		if camera != null:
+			camera.make_current()
+
+
+func start_boss_music(fade_time: float = 0.65) -> void:
+	if combat_audio != null:
+		combat_audio.start_boss_music(fade_time)
+
+
+func stop_boss_music(fade_time: float = 1.6) -> void:
+	if combat_audio != null:
+		combat_audio.stop_boss_music(fade_time)
+
+
+func play_boss_emerge_sfx() -> void:
+	if combat_audio != null:
+		combat_audio.play(&"boss_emerge", -1.5, 0.0)
+
+
 func apply_player_settings(settings: Dictionary) -> void:
 	if settings.has("mouse_sensitivity"):
 		mouse_sensitivity = clampf(float(settings["mouse_sensitivity"]), 0.0005, 0.008)
@@ -427,7 +479,7 @@ func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
 
 
 func _on_hurtbox_hit_received(damage_data: DamageData, _limb_zone: StringName) -> void:
-	if health_component.is_dead:
+	if health_component.is_dead or cinematic_locked:
 		return
 
 	# 1. Проверка идеального парирования

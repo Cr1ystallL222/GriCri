@@ -161,3 +161,8 @@ EnemyDetail подменяет 53 меша из общей библиотеки 
   - `skeleton_blade` — «Кровавая жатва» (КД 3.5 с, ритм-окно после удара).
 - Успешное идеальное парирование (ПКМ) сокращает текущие КД всех способностей на `1.5 с`.
 - **Контракт для UI Dev 2:** `CombatController` предоставляет публичный метод `get_ability_hud_snapshot() -> Dictionary` и сигналы `ability_triggered(ability_id, perfect)` / `timing_feedback(label, quality)`. Временный примитивный индикатор зарядки, золотой зоны и КД вынесен в `scenes/player/ability_timing_hud.tscn` (`layer = 22`, нижний центр + полоса под прицелом) и позже может быть заменён оформленным HUD от Dev 2 без изменения боевой логики.
+
+### Динамическая музыка и синематик появления босса (Dev 1)
+
+- `CombatAudio` (`scenes/player/combat_audio.gd`) автоматически кроссфейдит оркестровую боевую тему (`assets/audio/music_combat.ogg`) на `EventBus.wave_started` / `wave_cleared` и переключает на эпическую тему босса (`assets/audio/music_boss_ember_king.ogg`) через `start_boss_music()` / `stop_boss_music()`.
+- `BossIntroCinematic` (`scenes/player/boss_intro_cinematic.gd`) запускается при появлении `EmberKing`: затухание в чёрный + старт темы босса → переключение на кинематографическую камеру у места спавна (с raycast-защитой от стен и полосами 2.35:1) → вырывание босса из-под земли сквозь осколки и пламя + вставание с колена + титр → затухание → возврат камеры игроку (`PlayerController.set_cinematic_lock(false)`). Пропускается по `Пробел`/`Esc` после 1.2 с.
