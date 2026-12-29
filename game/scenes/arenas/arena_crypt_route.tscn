@@ -1,0 +1,87 @@
+[gd_scene load_steps=26 format=3]
+
+[ext_resource type="Script" path="res://scenes/arenas/arena_crypt_route.gd" id="Arena"]
+[ext_resource type="Script" path="res://scenes/arenas/crypt_route_layout.gd" id="Layout"]
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="Player"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="HUD"]
+[ext_resource type="PackedScene" path="res://scenes/ui/wave_rewards.tscn" id="Rewards"]
+[ext_resource type="Script" path="res://scripts/resources/wave_data.gd" id="WaveType"]
+[ext_resource type="Script" path="res://scripts/resources/upgrade_data.gd" id="UpgradeType"]
+[ext_resource type="Script" path="res://scripts/resources/curse_data.gd" id="CurseType"]
+[ext_resource type="Resource" path="res://data/upgrades/shattered_bone.tres" id="Upgrade1"]
+[ext_resource type="Resource" path="res://data/upgrades/dull_blades.tres" id="Upgrade2"]
+[ext_resource type="Resource" path="res://data/upgrades/heavy_dust.tres" id="Upgrade3"]
+[ext_resource type="Resource" path="res://data/upgrades/soul_echo.tres" id="Upgrade4"]
+[ext_resource type="Resource" path="res://data/curses/blood_tithe.tres" id="Curse1"]
+[ext_resource type="Resource" path="res://data/curses/brittle_horde.tres" id="Curse2"]
+[ext_resource type="Resource" path="res://data/curses/silent_guard.tres" id="Curse3"]
+[ext_resource type="Resource" path="res://data/waves/route_room_1.tres" id="Room1"]
+[ext_resource type="Resource" path="res://data/waves/route_room_2.tres" id="Room2"]
+[ext_resource type="Resource" path="res://data/waves/route_room_3.tres" id="Room3"]
+[ext_resource type="Resource" path="res://data/waves/route_room_4.tres" id="Room4"]
+[ext_resource type="Resource" path="res://data/waves/route_room_5.tres" id="Room5"]
+[ext_resource type="Resource" path="res://data/waves/route_room_6.tres" id="Room6"]
+[ext_resource type="Resource" path="res://data/waves/route_room_7.tres" id="Room7"]
+
+[sub_resource type="ProceduralSkyMaterial" id="Overcast"]
+sky_top_color = Color(0.13, 0.18, 0.28, 1)
+sky_horizon_color = Color(0.38, 0.45, 0.55, 1)
+ground_bottom_color = Color(0.08, 0.10, 0.15, 1)
+ground_horizon_color = Color(0.30, 0.36, 0.45, 1)
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("Overcast")
+
+[sub_resource type="Environment" id="Environment"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 3
+ambient_light_color = Color(0.62, 0.65, 0.77, 1)
+ambient_light_energy = 0.5
+fog_enabled = true
+fog_light_color = Color(0.34, 0.40, 0.52, 1)
+fog_density = 0.008
+
+[node name="CryptRoute" type="Node3D"]
+script = ExtResource("Arena")
+player_scene = ExtResource("Player")
+waves = Array[ExtResource("WaveType")]([ExtResource("Room1"), ExtResource("Room2"), ExtResource("Room3"), ExtResource("Room4"), ExtResource("Room5"), ExtResource("Room6"), ExtResource("Room7")])
+upgrades = Array[ExtResource("UpgradeType")]([ExtResource("Upgrade1"), ExtResource("Upgrade2"), ExtResource("Upgrade3"), ExtResource("Upgrade4")])
+curses = Array[ExtResource("CurseType")]([ExtResource("Curse1"), ExtResource("Curse2"), ExtResource("Curse3")])
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment")
+
+[node name="Moon" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.92, -0.61, 0.0)
+light_color = Color(0.71, 0.79, 0.97, 1)
+light_energy = 0.72
+shadow_enabled = true
+
+[node name="NavigationRegion3D" type="NavigationRegion3D" parent="."]
+
+[node name="Layout" type="Node3D" parent="."]
+script = ExtResource("Layout")
+
+[node name="SpawnPoints" type="Node3D" parent="."]
+
+[node name="PlayerSpawn" type="Marker3D" parent="."]
+position = Vector3(0, 0.04, 6.4)
+
+[node name="Actors" type="Node3D" parent="."]
+
+[node name="HUD" parent="." instance=ExtResource("HUD")]
+
+[node name="WaveRewards" parent="." instance=ExtResource("Rewards")]
+
+[node name="RoomCaption" type="CanvasLayer" parent="."]
+layer = 21
+
+[node name="Name" type="Label" parent="RoomCaption"]
+offset_left = 22.0
+offset_top = 18.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.91, 0.80, 0.66, 1)
+theme_override_colors/font_outline_color = Color(0.06, 0.04, 0.04, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 18
