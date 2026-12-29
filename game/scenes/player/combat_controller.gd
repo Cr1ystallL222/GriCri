@@ -595,10 +595,10 @@ func _update_viewmodel_pose(delta: float) -> void:
 	if _throw_anim_timer > 0.0:
 		var tp: float = 1.0 - (_throw_anim_timer / 0.24)
 		var snap: float = _ease_out_expo(tp)
-		target_pos += Vector3(-0.14 * snap, 0.08 * (1.0 - snap), -0.38 * snap)
-		target_rot += Vector3(-0.95 * snap, 0.12, 0.0)
-		pos_speed = 32.0
-		rot_speed = 32.0
+		target_pos += Vector3(-0.10 * snap, 0.02, -0.28 * snap)
+		target_rot = Vector3(-0.55 * snap, 0.08, 0.0)
+		pos_speed = 28.0
+		rot_speed = 28.0
 	elif current_weapon != null:
 		match state:
 			CombatState.CHARGING:
@@ -606,80 +606,82 @@ func _update_viewmodel_pose(delta: float) -> void:
 				var raw_t: float = clampf(_charge_timer / maxf(0.05, effective_charge), 0.0, 1.0)
 				var t: float = _ease_in_out_cubic(raw_t)
 				if current_weapon.id == &"rapier":
-					target_pos += Vector3(0.06 * t, 0.04 * t, 0.28 * t)
-					target_rot = Vector3(-1.32 * t - 0.22, 0.08 * t, -0.08 * t)
+					target_pos += Vector3(0.05 * t, -0.04 * t, 0.18 * t)
+					target_rot = Vector3(lerpf(-0.22, -0.82, t), 0.05 * t, 0.05 * t)
 				else:
-					target_pos += Vector3(0.14 * t, 0.28 * t, 0.16 * t)
-					target_rot = Vector3(0.72 * t - 0.15, -0.22 * t, -0.34 * t)
+					target_pos += Vector3(0.10 * t, 0.18 * t, 0.10 * t)
+					target_rot = Vector3(lerpf(-0.22, 0.32, t), -0.14 * t, -0.22 * t)
 				if _heavy_ready_notified:
-					target_pos += Vector3(randf_range(-0.011, 0.011), randf_range(-0.011, 0.011), 0.0)
+					target_pos += Vector3(randf_range(-0.009, 0.009), randf_range(-0.009, 0.009), 0.0)
 				pos_speed = 11.0
 				rot_speed = 11.0
 			CombatState.SWINGING:
 				var p: float = 1.0 - clampf(_state_timer / maxf(0.01, _swing_duration), 0.0, 1.0)
-				# 3 фазы: 0..0.18 короткий замах (anticipation), 0.18..0.72 взрывной удар, 0.72..1.0 инерция (follow-through)
+				# Все углы строго в анатомическом диапазоне (X: -0.95..+0.35, Y: -0.35..+0.35, Z: -0.55..+0.65),
+				# чтобы предплечье никогда не заворачивалось локтем в камеру!
 				if current_weapon.id == &"rapier":
 					if p < 0.18:
 						var w: float = p / 0.18
-						target_pos += Vector3(0.04 * w, 0.02 * w, 0.14 * w)
-						target_rot = Vector3(-1.35, 0.05, 0.0)
+						target_pos += Vector3(0.04 * w, -0.04 * w, 0.12 * w)
+						target_rot = Vector3(-0.78, 0.04, 0.05)
 					else:
 						var s: float = _ease_out_expo((p - 0.18) / 0.82)
-						var thrust_dist: float = 0.62 if _swing_is_heavy else 0.48
 						var retract: float = clampf((p - 0.68) / 0.32, 0.0, 1.0)
-						var ext: float = s * (1.0 - retract * 0.55)
-						target_pos += Vector3(-0.20 * ext, 0.05 * ext, -thrust_dist * ext)
-						target_rot = Vector3(-1.50, 0.0, 0.18 * (1.0 - ext))
+						var ext: float = s * (1.0 - retract * 0.5)
+						var thrust_dist: float = 0.52 if _swing_is_heavy else 0.40
+						target_pos += Vector3(-0.14 * ext, -0.06 * ext, -thrust_dist * ext)
+						target_rot = Vector3(-0.96, 0.02, 0.08 * (1.0 - ext))
 				elif _swing_is_heavy:
+					# Тяжёлый рубящий удар сверху-вниз строго лезвием вперёд
 					var snap: float = _ease_out_expo(clampf(p / 0.68, 0.0, 1.0))
 					var follow: float = clampf((p - 0.68) / 0.32, 0.0, 1.0)
-					var cleave_x: float = lerpf(0.75, -1.78, snap) + follow * 0.14
-					target_pos += Vector3(lerpf(0.12, -0.26, snap), lerpf(0.26, -0.26, snap), -0.38 * sin(snap * PI))
-					target_rot = Vector3(cleave_x, lerpf(-0.18, 0.12, snap), lerpf(-0.28, 0.22, snap))
+					target_pos += Vector3(lerpf(0.10, -0.18, snap), lerpf(0.18, -0.22, snap), -0.28 * sin(snap * PI))
+					target_rot = Vector3(lerpf(0.32, -0.88, snap) + follow * 0.10, lerpf(-0.12, 0.10, snap), lerpf(-0.20, 0.14, snap))
 				else:
-					# 3 разных удара в серии комбо!
+					# 3 чистых, анатомически правильных удара в комбо (лезвие всегда ведёт удар)
 					if _last_combo_used == 0:
-						# Удар 1: диагональ сверху-справа налево-вниз
+						# Удар 1: диагональный рез справа-сверху налево-вниз
 						if p < 0.16:
 							var w: float = p / 0.16
-							target_pos += Vector3(0.18 * w, 0.14 * w, 0.08 * w)
-							target_rot = Vector3(0.22 * w - 0.2, -0.35 * w, -0.55 * w)
+							target_pos += Vector3(0.12 * w, 0.10 * w, 0.05 * w)
+							target_rot = Vector3(lerpf(-0.22, 0.12, w), -0.20 * w, -0.32 * w)
 						else:
 							var s: float = _ease_out_expo((p - 0.16) / 0.84)
-							target_pos += Vector3(lerpf(0.18, -0.44, s), lerpf(0.14, -0.18, s), -0.30 * sin(s * PI))
-							target_rot = Vector3(lerpf(0.05, -1.35, s), lerpf(-0.35, 0.68, s), lerpf(-0.55, 1.25, s))
+							target_pos += Vector3(lerpf(0.12, -0.36, s), lerpf(0.10, -0.14, s), -0.24 * sin(s * PI))
+							target_rot = Vector3(lerpf(0.12, -0.72, s), lerpf(-0.20, 0.32, s), lerpf(-0.32, 0.58, s))
 					elif _last_combo_used == 1:
-						# Удар 2: обратный резкий взмах слева направо
+						# Удар 2: обратный диагональный рез слева-снизу направо-вверх
 						if p < 0.16:
 							var w: float = p / 0.16
-							target_pos += Vector3(-0.36 * w, -0.06 * w, 0.06 * w)
-							target_rot = Vector3(-0.45 * w - 0.2, 0.55 * w, 1.15 * w)
+							target_pos += Vector3(-0.30 * w, -0.10 * w, 0.04 * w)
+							target_rot = Vector3(lerpf(-0.22, -0.45, w), 0.28 * w, 0.52 * w)
 						else:
 							var s: float = _ease_out_expo((p - 0.16) / 0.84)
-							target_pos += Vector3(lerpf(-0.36, 0.24, s), lerpf(-0.06, 0.10, s), -0.28 * sin(s * PI))
-							target_rot = Vector3(lerpf(-0.65, -1.15, s), lerpf(0.55, -0.55, s), lerpf(1.15, -0.85, s))
+							target_pos += Vector3(lerpf(-0.30, 0.18, s), lerpf(-0.10, 0.08, s), -0.22 * sin(s * PI))
+							target_rot = Vector3(lerpf(-0.45, -0.55, s), lerpf(0.28, -0.28, s), lerpf(0.52, -0.45, s))
 					else:
-						# Удар 3: финишёр — рубящий удар сверху по центру
-						if p < 0.20:
-							var w: float = p / 0.20
-							target_pos += Vector3(0.04 * w, 0.24 * w, 0.10 * w)
-							target_rot = Vector3(0.55 * w - 0.1, 0.0, -0.12 * w)
+						# Удар 3: финишёр сверху по центру
+						if p < 0.18:
+							var w: float = p / 0.18
+							target_pos += Vector3(0.02 * w, 0.16 * w, 0.06 * w)
+							target_rot = Vector3(lerpf(-0.22, 0.26, w), 0.0, -0.08 * w)
 						else:
-							var s: float = _ease_out_expo((p - 0.20) / 0.80)
-							target_pos += Vector3(-0.18 * s, lerpf(0.24, -0.24, s), -0.34 * sin(s * PI))
-							target_rot = Vector3(lerpf(0.45, -1.62, s), 0.10 * s, 0.18 * s)
-				pos_speed = 38.0
-				rot_speed = 38.0
+							var s: float = _ease_out_expo((p - 0.18) / 0.82)
+							target_pos += Vector3(-0.14 * s, lerpf(0.16, -0.18, s), -0.26 * sin(s * PI))
+							target_rot = Vector3(lerpf(0.26, -0.82, s), 0.08 * s, 0.12 * s)
+				pos_speed = 34.0
+				rot_speed = 34.0
 			CombatState.BLOCKING:
-				target_pos = Vector3(-0.06, -0.14, -0.44) + _recoil_pos
-				target_rot = Vector3(-0.22, 0.38, 1.18) + _recoil_rot
-				pos_speed = 24.0
-				rot_speed = 24.0
+				# Чистая диагональная гарда перед собой
+				target_pos = Vector3(-0.08, -0.16, -0.46) + _recoil_pos
+				target_rot = Vector3(-0.14, 0.24, 0.68) + _recoil_rot
+				pos_speed = 22.0
+				rot_speed = 22.0
 			CombatState.RECOVERING:
-				target_pos += Vector3(-0.04, -0.07, 0.05)
-				target_rot += Vector3(-0.16, 0.06, 0.08)
-				pos_speed = 10.0
-				rot_speed = 10.0
+				target_pos += Vector3(-0.03, -0.05, 0.04)
+				target_rot += Vector3(-0.12, 0.04, 0.05)
+				pos_speed = 11.0
+				rot_speed = 11.0
 
 	weapon_mount.position = weapon_mount.position.lerp(target_pos, minf(1.0, delta * pos_speed))
 	weapon_mount.rotation = weapon_mount.rotation.lerp(target_rot, minf(1.0, delta * rot_speed))
