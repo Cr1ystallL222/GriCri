@@ -3,6 +3,7 @@ extends CharacterBody3D
 
 enum State { IDLE, CHASE, WINDUP, ATTACK, STUNNED, DEAD, EMERGING }
 
+const Blade := preload("res://scenes/enemies/sword_motion.gd")
 const WORLD_MASK: int = 1
 const OVERHEAD_CONTACT: float = 0.22
 const OVERHEAD_RECOVERY: float = 1.25
@@ -63,6 +64,7 @@ var _death_basis: Basis
 var _death_direction: Vector3
 var _death_axis: Vector3
 var _scattered: bool = false
+var _timing: Blade.Timing
 var _attack_shape: BoxShape3D
 var _standing_marker_height: float
 var _body_layer: int = 0
@@ -142,13 +144,16 @@ func _physics_process(delta: float) -> void:
 			if not is_instance_valid(target):
 				_change_state(State.IDLE)
 			else:
-				if not _overhead_cut() or _elapsed < data.parryable_window_start:
+				if _tracks_target():
 					_face(target.global_position - global_position)
 				_windup_marker.visible = is_parryable()
-				if _elapsed >= data.windup_time:
+				if _elapsed >= _windup_time():
 					_change_state(State.ATTACK)
 		State.ATTACK:
 			var contact: float = _contact_time()
+			if _timing != null and not _blade_released and _elapsed >= _timing.release_cue:
+				_blade_released = true
+				_sounds.play_sword_release(_timing == Blade.THRUST)
 			if _overhead_cut() and not _blade_released and _elapsed >= contact * 0.17:
 				_blade_released = true
 				_sounds.play_release(false)
@@ -159,9 +164,12 @@ func _physics_process(delta: float) -> void:
 				velocity.x = _lunge_direction.x * surge
 				velocity.z = _lunge_direction.z * surge
 			if not _uses_bow():
+				if _timing == Blade.SWEEP:
+					_place_sword_hitbox(Blade.sweep_angle(_elapsed))
 				if not _attack_committed and _elapsed >= contact:
 					_commit_attack()
-				if _elapsed >= contact + SWORD_ACTIVE_TIME and _hitbox.monitoring:
+				var active: float = _timing.active if _timing != null else SWORD_ACTIVE_TIME
+				if _elapsed >= contact + active and _hitbox.monitoring:
 					_hitbox.set_active(false)
 			if _elapsed >= _attack_duration():
 				_change_state(State.CHASE)
@@ -184,7 +192,19 @@ func _physics_process(delta: float) -> void:
 		_sounds.set_blade_drag(grounded and (planar_distance > 0.001 or returning), tip)
 
 
+func _tracks_target() -> bool:
+	if _timing != null:
+		return _elapsed < _timing.windup
+	return not _overhead_cut() or _elapsed < data.parryable_window_start
+
+
+func _windup_time() -> float:
+	return _timing.windup + _timing.hold if _timing != null else data.windup_time
+
+
 func is_parryable() -> bool:
+	if _timing != null:
+		return state == State.WINDUP and _elapsed >= _timing.windup * 0.72 and _elapsed <= _windup_time()
 	return state == State.WINDUP and _elapsed >= data.parryable_window_start \
 		and _elapsed <= data.parryable_window_end
 
@@ -339,12 +359,16 @@ func _overhead_cut() -> bool:
 
 
 func _contact_time() -> float:
+	if _timing != null:
+		return _timing.contact
 	if _overhead_cut():
 		return OVERHEAD_CONTACT
 	return CRAWL_CONTACT_TIME if _crawling else SWORD_CONTACT_TIME
 
 
 func _attack_duration() -> float:
+	if _timing != null:
+		return _timing.contact + _timing.recovery
 	if _overhead_cut():
 		return OVERHEAD_CONTACT + OVERHEAD_RECOVERY
 	return CRAWL_ATTACK_DURATION if _crawling else ATTACK_DURATION
@@ -364,12 +388,28 @@ func _attack_reach() -> float:
 	return BITE_REACH if _missing_right_arm and _missing_left_arm else CLAW_REACH
 
 
+func _place_sword_hitbox(yaw: float) -> void:
+	_hitbox.rotation.y = yaw
+	_hitbox.position = Vector3.UP * 1.24 - _hitbox.basis.z * (_attack_shape.size.z * 0.5)
+
+
 func _change_state(next_state: State) -> void:
 	state = next_state
 	if drags_sword and state != State.CHASE:
 		_sounds.set_blade_drag(false, Vector3.ZERO)
+	if state != State.ATTACK:
+		_timing = null
 	if state == State.WINDUP and not _uses_close_attack() and is_instance_valid(target):
-		_limbs.begin_attack(global_position.distance_to(target.global_position))
+		var offset: Vector3 = to_local(target.global_position)
+		offset.y = 0.0
+		_timing = _limbs.begin_attack(offset.length(), offset.normalized().x)
+		if _timing != null:
+			_attack_shape.size = Vector3(_timing.width, 0.76, _timing.reach)
+			_place_sword_hitbox(0.0)
+		elif not _uses_bow():
+			_attack_shape.size = Vector3(1.05, 1.35, data.attack_range)
+			_hitbox.rotation.y = 0.0
+			_hitbox.position = Vector3(0, 0.95, -data.attack_range * 0.5)
 	_elapsed = 0.0
 	_attack_committed = false
 	_blade_released = false
@@ -388,7 +428,7 @@ func _change_state(next_state: State) -> void:
 			_lunge_direction = -global_basis.z
 		if _uses_bow():
 			_commit_attack()
-		elif not _uses_close_attack() and not _overhead_cut():
+		elif _timing == null and not _uses_close_attack() and not _overhead_cut():
 			_sounds.play_release(false)
 
 
@@ -397,8 +437,10 @@ func _update_attack_pose() -> void:
 		State.STUNNED:
 			_limbs.stagger(_elapsed / maxf(0.01, _stun_duration))
 		State.WINDUP:
-			var progress: float = clampf(_elapsed / maxf(data.windup_time, 0.001), 0.0, 1.0)
-			if _overhead_cut():
+			var progress: float = clampf(_elapsed / maxf(_windup_time(), 0.001), 0.0, 1.0)
+			if _timing != null:
+				_limbs.sword_pose(_timing, _elapsed - _windup_time())
+			elif _overhead_cut():
 				_limbs.brace_sword(clampf(_elapsed / data.parryable_window_start, 0.0, 1.0))
 			elif _uses_close_attack():
 				_limbs.close_attack_pose(smoothstep(0.0, 0.82, progress), 0.0, _missing_left_arm, _missing_right_arm)
@@ -406,13 +448,17 @@ func _update_attack_pose() -> void:
 				_limbs.wind_up(progress)
 			var is_archer: bool = _uses_bow()
 			var cue_progress: float = SkeletonAttackPose.BOW_DRAW_START if is_archer else 0.0
-			if _overhead_cut():
+			if _timing != null:
+				cue_progress = 0.21 if _timing == Blade.THRUST else 0.31
+			elif _overhead_cut():
 				cue_progress = 0.19
 			elif _crawling:
 				cue_progress = CRAWL_WINDUP_CUE
 			if not _windup_cued and progress >= cue_progress:
 				_windup_cued = true
-				if _crawling:
+				if _timing != null:
+					_sounds.play_sword_prep(_timing == Blade.THRUST)
+				elif _crawling:
 					_sounds.play_crawl_windup()
 				elif _uses_close_attack():
 					_sounds.play_unarmed_windup()
@@ -422,7 +468,9 @@ func _update_attack_pose() -> void:
 			var duration: float = _attack_duration()
 			var progress: float = clampf(_elapsed / duration, 0.0, 1.0)
 			var contact: float = _contact_time() / duration
-			if _overhead_cut():
+			if _timing != null:
+				_limbs.sword_pose(_timing, _elapsed)
+			elif _overhead_cut():
 				_limbs.overhead_cut(progress, contact)
 			elif _uses_close_attack():
 				var thrust: float = smoothstep(0.0, contact, progress)
@@ -438,7 +486,7 @@ func _commit_attack() -> void:
 	_attack_committed = true
 	_windup_marker.hide()
 	if not _uses_bow():
-		if is_instance_valid(target) and (not (_uses_close_attack() or _overhead_cut()) or _has_attack_line()):
+		if is_instance_valid(target) and _has_attack_line():
 			_hitbox.set_active(true)
 	else:
 		_shoot()
@@ -498,6 +546,7 @@ func _injure(zone: StringName, damage: DamageData) -> void:
 
 
 func _configure_close_attack() -> void:
+	_hitbox.rotation.y = 0.0
 	var reach: float = _attack_reach()
 	_attack_shape.size = Vector3(0.88, 0.80, reach)
 	_hitbox.position = Vector3(0, lerpf(0.99, 0.44, _crawl), -reach * 0.5)

@@ -412,11 +412,69 @@ func close_attack_pose(wind: float, thrust: float, missing_left: bool, missing_r
 	_right.position.z -= lean
 
 
-func begin_attack(distance: float) -> void:
+func begin_attack(distance: float, lateral: float = 0.0) -> Blade.Timing:
 	_brace_planted = false
 	_recovery_planted = false
-	if not drag_stance:
-		_blade.select_next(distance)
+	if not drag_stance and bow == null:
+		return _blade.select_next(distance, lateral)
+	return null
+
+
+func sword_pose(timing: Blade.Timing, elapsed: float) -> void:
+	# Negative time covers the windup and the hold before the release.
+	var coil: float = smoothstep(-timing.windup - timing.hold, -timing.hold, elapsed)
+	var recovery: float = smoothstep(timing.contact + timing.active, timing.contact + timing.recovery, elapsed)
+	var weight: float = coil * (1.0 - recovery)
+	var jab: bool = timing == Blade.THRUST
+	var strike: float = smoothstep(0.0, timing.contact, elapsed)
+	var extension: float = strike * (1.0 - smoothstep(timing.contact + timing.active, timing.contact + 0.42, elapsed))
+	var angle: float = Blade.sweep_angle(elapsed)
+	_sword_footwork(timing, elapsed, weight, extension)
+	var twist: float = lerpf(-0.31, 0.32, extension) if jab else angle * 0.46
+	_pose_body(twist * weight)
+	var reach: float = (0.21 * extension - 0.125) if jab else 0.055 * strike
+	var shift := Vector3(0.04 * twist, -0.07 - 0.065 * extension, -reach) * weight
+	_torso.position += shift
+	_torso.rotation.x -= weight * (0.05 + 0.14 * extension)
+	_head.position += shift
+	_head.rotation.y -= twist * weight * 0.32
+	_rotate_arm(_left, _walk_arm(false).lerp(Vector3(0.48 - 0.64 * extension, 0, -0.25), weight))
+	_left.position += shift
+	var shoulder := Vector3(1.34, angle + 0.29, 0.04)
+	if jab:
+		shoulder = Vector3(-0.74 + 1.50 * extension, 0.29, 0.07)
+	_rotate_arm(_right, _walk_arm(true).lerp(shoulder, weight))
+	_right.position += shift
+	if jab and is_instance_valid(_elbow):
+		# Fold the elbow to chamber the point by the ribs. Keep the hilt
+		# attached to the forearm while the arm straightens for the thrust.
+		_elbow.rotation.x = lerpf(_elbow.rotation.x, 2.29 - 1.36 * extension, weight)
+		_sword.basis = _elbow.basis
+		_sword.position = Vector3.ZERO
+	var pitch: float = lerpf(0.26, 0.07, extension) if jab else -0.07
+	_blade.direct_blade(_sword, _right, 0.10 if jab else angle, weight, pitch)
+
+
+func _sword_footwork(timing: Blade.Timing, elapsed: float, weight: float, extension: float) -> void:
+	_bracing = true
+	var jab: bool = timing == Blade.THRUST
+	# Plant before the sweep, but step into the point on the faster thrust.
+	var plant_time: float = timing.contact if jab else -timing.hold
+	var plant: float = smoothstep(plant_time - 0.23, plant_time, elapsed)
+	var settle: float = smoothstep(timing.contact + 0.24, timing.contact + timing.recovery, elapsed)
+	var lift: float = 0.085 * sin(PI * plant) + 0.055 * sin(PI * settle)
+	var drop: float = -0.07 * weight - 0.065 * extension
+	var stepping_in: bool = elapsed + timing.windup + timing.hold < 0.16
+	var lead: Leg = _right_step if jab else _left_step
+	var rear: Leg = _left_step if jab else _right_step
+	var stride: float = 0.58 if jab else 0.42
+	if stepping_in:
+		return
+	lead.step(0.0, plant * (1.0 - settle), stride, drop, Vector3.FORWARD, 0.0, 1.0, lift)
+	rear.step(0.0, weight, 0.25, drop, Vector3.BACK, 0.0, 1.0)
+	if elapsed >= plant_time and not _brace_planted:
+		_brace_planted = true
+		foot_planted.emit(lead.contact_point())
 
 
 func blade_tip() -> Vector3:

@@ -140,6 +140,20 @@ func play_crawl_windup() -> void:
 	_attack.play()
 
 
+func play_sword_prep(thrust: bool) -> void:
+	_attack.stream = LEATHER if thrust else CHAIN
+	_attack.pitch_scale = 1.23 if thrust else 0.92
+	_attack.volume_db = -12.0
+	_attack.play()
+
+
+func play_sword_release(thrust: bool) -> void:
+	_attack.stream = SWORD_SWING
+	_attack.pitch_scale = 1.52 if thrust else 0.87
+	_attack.volume_db = -8.0 if thrust else -6.0
+	_attack.play()
+
+
 func play_windup(is_archer: bool) -> void:
 	_attack.stream = BOW_DRAW if is_archer else SWORD_LIFT
 	_attack.pitch_scale = 0.78 if _heavy else 1.0

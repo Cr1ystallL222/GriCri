@@ -2,7 +2,11 @@ extends RefCounted
 
 enum Cut { OVERHEAD, SWEEP, DIAGONAL, THRUST, CLEAVE, BACKHAND, POMMEL }
 
-# Upper arm poses in radians. All variants pass through the same contact time.
+const Timing := preload("res://scenes/enemies/sword_timing.gd")
+const SWEEP: Timing = preload("res://data/enemies/sweep_timing.tres")
+const THRUST: Timing = preload("res://data/enemies/thrust_timing.tres")
+
+# Upper arm poses in radians.
 const WIND: Array[Vector3] = [
 	Vector3(2.85, 0.12, -0.10), Vector3(1.40, -1.32, 0.20),
 	Vector3(2.20, -0.87, -0.22), Vector3(0.52, -0.06, 0.30),
@@ -21,12 +25,43 @@ const FINISH: Array[Vector3] = [
 const BLADE_AXIS := Vector3(0.795, 0.405, -0.46)
 const PIVOT := Vector3(0.0, -0.335, -0.073)
 var cut: int = Cut.DIAGONAL
+var _alternate: int = 0
+const ALTERNATES := [Cut.DIAGONAL, Cut.OVERHEAD, Cut.BACKHAND, Cut.CLEAVE]
 
 
-func select_next(distance: float) -> void:
-	cut = (cut + 1) % WIND.size()
-	if cut == Cut.POMMEL and distance > 0.96:
-		cut = Cut.OVERHEAD
+func select_next(distance: float, lateral: float = 0.0) -> Timing:
+	if absf(lateral) >= 0.46:
+		cut = Cut.SWEEP
+	elif distance <= THRUST.reach and cut != Cut.THRUST:
+		cut = Cut.THRUST
+	elif cut != Cut.SWEEP:
+		cut = Cut.SWEEP
+	elif distance < 0.96:
+		cut = Cut.POMMEL
+	else:
+		cut = ALTERNATES[_alternate]
+		_alternate = (_alternate + 1) % ALTERNATES.size()
+	if cut == Cut.SWEEP:
+		return SWEEP
+	if cut == Cut.THRUST:
+		return THRUST
+	return null
+
+
+static func sweep_angle(elapsed: float) -> float:
+	var across: float = smoothstep(0.04, SWEEP.contact + SWEEP.active, elapsed)
+	return lerpf(-1.30, 1.48, across)
+
+
+func direct_blade(sword: Node3D, arm: Node3D, yaw: float, amount: float, pitch: float) -> void:
+	if not is_instance_valid(sword):
+		return
+	var direction: Vector3 = Basis(Vector3.UP, yaw) * Vector3(0, pitch, -1.0)
+	var desired := Basis(Quaternion(BLADE_AXIS.normalized(), direction.normalized()))
+	var grip: Vector3 = sword.transform * PIVOT
+	var local: Basis = arm.basis.orthonormalized().inverse() * desired
+	sword.basis = sword.basis.orthonormalized().slerp(local, amount).orthonormalized()
+	sword.position = grip - sword.basis * PIVOT
 
 
 func wind_weight(t: float) -> float:
