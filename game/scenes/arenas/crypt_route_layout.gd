@@ -18,6 +18,9 @@ const TITLES: Array[String] = [
 	"Въездной двор", "Клуатр под открытым небом", "Архив погребений",
 	"Двор цистерн", "Королевская кузня", "Виадук", "Двор Пламенного престола"
 ]
+const MAP_NAMES: Array[String] = [
+	"Двор", "Клуатр", "Архив", "Цистерны", "Кузня", "Виадук", "Тронный зал"
+]
 const TONES: Array[Color] = [
 	Color("#66616b"), Color("#646956"), Color("#655b63"), Color("#516570"),
 	Color("#69554d"), Color("#5d6370"), Color("#716061")
@@ -28,6 +31,8 @@ const LIGHT_TONES: Array[Color] = [Color("#ffb06e"), Color("#ebc48b"), Color("#c
 const DAMP: Array[float] = [0.28, 0.52, 0.46, 0.76, 0.08, 0.36, 0.16]
 
 var gates: Array[StaticBody3D] = []
+var _gate_tweens: Dictionary[int, Tween] = {}
+var _route_seed: int
 var rooms: Array[Rect2i] = []
 var _floors: Array[Rect2i] = []
 var _blocked: Array[Rect2] = []
@@ -44,8 +49,9 @@ var _bastion_meshes: Dictionary[StringName, Mesh] = {}
 var _rng := RandomNumberGenerator.new()
 
 
-func build(navigation: NavigationRegion3D, spawns: Node3D) -> void:
-	_rng.seed = 786214
+func build(navigation: NavigationRegion3D, spawns: Node3D, run_seed: int) -> void:
+	_route_seed = run_seed
+	_rng.seed = run_seed
 	_water.shader = WATER
 	var props: Node3D = BASTION.instantiate()
 	for child: MeshInstance3D in props.find_children("*", "MeshInstance3D", true, false):
@@ -65,12 +71,15 @@ func build(navigation: NavigationRegion3D, spawns: Node3D) -> void:
 	navigation.navigation_mesh = _make_navigation()
 
 
-func open_exit(index: int) -> void:
-	if index >= gates.size():
-		return
+func set_exit_open(index: int, opened: bool) -> void:
 	var gate: StaticBody3D = gates[index]
-	gate.set_deferred(&"collision_layer", 0)
-	create_tween().tween_property(gate, "position:y", gate.position.y + 4.25, 0.85).set_trans(Tween.TRANS_CUBIC)
+	var tween: Tween = _gate_tweens.get(index)
+	if tween != null and tween.is_valid():
+		tween.kill()
+	gate.set_deferred(&"collision_layer", 0 if opened else 1)
+	var motion: Tween = create_tween()
+	motion.tween_property(gate, "position:y", 4.25 if opened else 0.0, 0.75).set_trans(Tween.TRANS_CUBIC)
+	_gate_tweens[index] = motion
 
 
 func _build_room(index: int, rect: Rect2i) -> void:
@@ -115,7 +124,8 @@ func _build_room(index: int, rect: Rect2i) -> void:
 			fixture.position = light_position
 			fixture.rotation.y = -s * PI * 0.5
 	_decorate(room, index, width, depth)
-	_art.dress(room, index)
+	_art.dress(room, index, _route_seed)
+	_shuffle_furnishings(room, index)
 	_set_dressing_colliders(room, index)
 	for i: int in 25:
 		var side: float = -1.0 if i % 2 == 0 else 1.0
@@ -222,6 +232,34 @@ func _decorate(room: Node3D, index: int, width: float, depth: float) -> void:
 				_box(room, Vector3(side * 5.1, 4.78, -11.52), Vector3(1.82, 0.11, 0.13), _trim)
 
 
+func _shuffle_furnishings(room: Node3D, theme: int) -> void:
+	# Leave the axial routes and the spawn markers clear. Place each large prop
+	# before navigation is built so its footprint matches the collision body.
+	var placed: int = 0
+	for attempt: int in 18:
+		if placed >= 2:
+			break
+		var side: float = -1.0 if (placed + theme) % 2 == 0 else 1.0
+		var at := Vector3(side * _rng.randf_range(4.7, 6.35), 0.0, _rng.randf_range(-4.1, 4.1))
+		var p := Vector2(room.position.x + at.x, room.position.z + at.z)
+		var footprint := Rect2(p - Vector2.ONE * 1.02, Vector2.ONE * 2.04)
+		var clear: bool = true
+		for obstruction: Rect2 in _blocked:
+			if footprint.intersects(obstruction):
+				clear = false
+				break
+		if not clear:
+			continue
+		if theme in [0, 4, 5] and _rng.randf() < 0.62:
+			_crate(room, at, _rng.randf_range(0.68, 0.96))
+		else:
+			var width: float = _rng.randf_range(0.73, 1.0)
+			_box(room, at + Vector3.UP * 0.32, Vector3(width, 0.64, 0.76), _stone, true)
+			_box(room, at + Vector3.UP * 0.68, Vector3(width + 0.12, 0.13, 0.9), _trim)
+			_box(room, at + Vector3(0, 0.76, -0.12), Vector3(width * 0.48, 0.04, 0.44), _iron)
+		placed += 1
+
+
 func _set_dressing_colliders(room: Node3D, index: int) -> void:
 	if index == 0:
 		for side: int in [-1, 1]:
@@ -242,6 +280,19 @@ func _link_rooms(previous: Rect2i, next: Rect2i) -> void:
 	for side: int in [-1, 1]:
 		_wall(self, Vector3(side * HALL_WIDTH * 0.5, 0, mid), Vector3(0.63, 2.5, length + 0.08))
 		_light(self, Vector3(side * 2.34, 2.1, mid), Color("#f1a86a"), 1.7, 7.5)
+	# High masonry and one covered gallery break up the view above the gates.
+	for side: int in [-1, 1]:
+		var tower := Vector3(side * 4.1, 0.0, mid)
+		_wall(self, tower, Vector3(2.0, 7.6, minf(length * 0.64, 4.1)))
+		_box(self, tower + Vector3.UP * 7.75, Vector3(2.48, 0.53, 4.45), _trim)
+		for crenel: int in [-1, 1]:
+			_box(self, tower + Vector3(0, 8.18, crenel * 1.35), Vector3(2.20, 0.72, 0.92), _stone)
+		_box(self, tower + Vector3(-side * 1.04, 5.2, 0), Vector3(0.08, 1.32, 0.28), _iron)
+	_box(self, Vector3(0, 6.17, mid), Vector3(6.45, 0.64, 2.9), _stone, true, false)
+	for z: float in [-1.47, 1.47]:
+		_box(self, Vector3(0, 6.78, mid + z), Vector3(6.51, 0.79, 0.36), _stone)
+		_box(self, Vector3(0, 7.24, mid + z), Vector3(6.60, 0.14, 0.51), _trim)
+	_light(self, Vector3(0, 4.14, mid + 0.9), Color("#e8a56b"), 2.35, 7.8)
 	var gate := StaticBody3D.new()
 	gate.name = "Portcullis%d" % (gates.size() + 1)
 	add_child(gate)

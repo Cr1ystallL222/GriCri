@@ -87,6 +87,21 @@ func _ready() -> void:
 	_refresh_meter(_health.current_hp, _health.max_hp)
 
 
+func wait_on_throne() -> void:
+	set_physics_process(false)
+	_start_emergence()
+
+
+func awaken_from_throne(challenger: Node3D, health_scale: float, damage_scale: float) -> void:
+	target = challenger
+	health_multiplier = health_scale
+	damage_multiplier = damage_scale
+	_health.reset_health(data.max_hp * health_multiplier)
+	_hitbox.damage_data.amount = data.attack_damage * damage_multiplier
+	# The body is already in its braced pose, so only resume the intro clock.
+	set_physics_process(true)
+
+
 func _start_emergence() -> void:
 	state = State.EMERGING
 	_elapsed = 0.0

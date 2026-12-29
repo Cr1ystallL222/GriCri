@@ -17,8 +17,8 @@ var _enamel := _material(Color("#326c71"), Vector2(8, 9), 0.18, 0.63)
 var _rng := RandomNumberGenerator.new()
 
 
-func dress(room: Node3D, index: int) -> void:
-	_rng.seed = 43951 + index * 821
+func dress(room: Node3D, index: int, run_seed: int) -> void:
+	_rng.seed = run_seed ^ (43951 + index * 821)
 	match index:
 		0: _entry(room)
 		1: _garden(room)
