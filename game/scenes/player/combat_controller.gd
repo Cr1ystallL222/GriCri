@@ -4,6 +4,9 @@ extends Node3D
 ## Управляет 4 видами оружия, перчатками, шлейфом ударов, зарядом тяжёлой атаки,
 ## шкалой ярости (Rage/Momentum), парированием (в т.ч. стрел лучников), казнями и метанием оружия (Q).
 
+signal ability_triggered(ability_id: StringName, perfect: bool)
+signal timing_feedback(label: String, quality: StringName)
+
 enum CombatState {
 	IDLE,
 	CHARGING,
@@ -18,6 +21,8 @@ enum AttackStyle {
 	NORMAL,
 	DASH_STRIKE,
 	JUMP_SLAM,
+	SIGNATURE_FINISHER,
+	SWEET_SPOT_HEAVY,
 }
 
 const FALLEN_BLADE: WeaponData = preload("res://data/weapons/skeleton_blade.tres")
@@ -27,7 +32,68 @@ const TWO_HANDED_IDS: Array[StringName] = [&"greataxe", &"warhammer"]
 const TROPHY_MAX_DURABILITY: int = 7
 const ENEMY_HURTBOX_MASK: int = 64
 const RAPIER_SLOWMO_SCALE: float = 0.22
-const RAPIER_HOLD_THRESHOLD: float = 0.16
+const RAPIER_HOLD_THRESHOLD: float = 0.18
+const RAPIER_MAX_SLOWMO_DURATION: float = 3.5
+
+const ABILITY_DASH_STRIKE: StringName = &"dash_strike"
+const ABILITY_JUMP_SLAM: StringName = &"jump_slam"
+const CD_DASH_STRIKE: float = 4.0
+const CD_JUMP_SLAM: float = 5.0
+const CHARGE_OVERHOLD_MAX: float = 1.38
+
+const WEAPON_SIGNATURES: Dictionary = {
+	&"short_sword": {
+		"id": &"sig_short_sword",
+		"name": "Вихрь клинка",
+		"hint": "2 удара → ритм / Зажим → зол. зона",
+		"cooldown": 4.5,
+		"mode": &"rhythm_or_sweet",
+		"rhythm_step": 2,
+		"rhythm_min": 0.12,
+		"rhythm_max": 0.44,
+		"sweet_min": 0.72,
+		"sweet_max": 0.98,
+	},
+	&"greataxe": {
+		"id": &"sig_greataxe",
+		"name": "Волна палача",
+		"hint": "Зажим ЛКМ → отпуск в зол. зоне",
+		"cooldown": 6.5,
+		"mode": &"sweet_spot",
+		"sweet_min": 0.74,
+		"sweet_max": 1.00,
+	},
+	&"rapier": {
+		"id": &"sig_rapier",
+		"name": "Фокус дуэлянта",
+		"hint": "Зажим ЛКМ (3.5с) · 3-й ритм -1.5с КД",
+		"cooldown": 8.0,
+		"mode": &"rapier_focus",
+		"rhythm_step": 2,
+		"rhythm_min": 0.10,
+		"rhythm_max": 0.40,
+	},
+	&"warhammer": {
+		"id": &"sig_warhammer",
+		"name": "Сейсмический удар",
+		"hint": "Зажим ЛКМ → отпуск в зол. зоне",
+		"cooldown": 7.0,
+		"mode": &"sweet_spot",
+		"sweet_min": 0.76,
+		"sweet_max": 1.02,
+	},
+	&"skeleton_blade": {
+		"id": &"sig_skeleton_blade",
+		"name": "Кровавая жатва",
+		"hint": "Удар → ритм-окно → ЛКМ",
+		"cooldown": 3.5,
+		"mode": &"rhythm_any",
+		"rhythm_min": 0.11,
+		"rhythm_max": 0.40,
+		"sweet_min": 0.70,
+		"sweet_max": 0.96,
+	},
+}
 
 @export var weapons: Array[WeaponData] = []
 @export var execution_heal_hp: float = 25.0
@@ -94,6 +160,17 @@ var _rapier_slash_sfx_cd: float = 0.0
 var _rapier_hit_cooldowns: Dictionary = {}
 var _rapier_reticle: MeshInstance3D = null
 var _rapier_reticle_mat: StandardMaterial3D = null
+var _rapier_slowmo_elapsed: float = 0.0
+var _ability_cooldowns: Dictionary = {}
+var _rhythm_active: bool = false
+var _rhythm_locked: bool = false
+var _rhythm_elapsed: float = 0.0
+var _rhythm_min: float = 0.12
+var _rhythm_max: float = 0.42
+var _sweet_spot_notified: bool = false
+var _feedback_text: String = ""
+var _feedback_quality: StringName = &"none"
+var _feedback_timer: float = 0.0
 var _sway_offset: Vector2 = Vector2.ZERO
 var _draw_timer: float = 0.0
 var _recoil_pos: Vector3 = Vector3.ZERO
@@ -182,6 +259,8 @@ func equip_weapon(index: int, play_sfx: bool = true) -> void:
 			_apply_weapon_blood_visual()
 
 	_update_hitbox_reach()
+	_rhythm_active = false
+	_rhythm_locked = false
 	_draw_timer = 0.28
 	if play_sfx and combat_audio != null:
 		combat_audio.play(&"weapon_draw", -6.0, 0.06)
@@ -284,7 +363,7 @@ func _update_hitbox_reach(extra_reach: float = 0.0) -> void:
 		trail_tip.position = Vector3(0.0, tip_y, 0.0)
 
 
-func _perform_heavy_aoe_splash() -> void:
+func _perform_heavy_aoe_splash(radius: float = 2.65, stun_enemies: bool = false) -> void:
 	if player == null or current_weapon == null:
 		return
 	var fwd: Vector3 = -player.global_basis.z
@@ -293,12 +372,12 @@ func _perform_heavy_aoe_splash() -> void:
 	var center: Vector3 = player.global_position + fwd * 1.9 + Vector3(0.0, 0.75, 0.0)
 
 	if gib_spawner != null:
-		var ring_tint: Color = Color(0.86, 0.76, 0.56, 0.90) if current_weapon.id == &"warhammer" else Color(0.76, 0.66, 0.60, 0.88)
-		gib_spawner.spawn_shockwave_ring(Vector3(center.x, player.global_position.y, center.z), 2.65, ring_tint)
-	player.add_camera_shake(0.32)
+		var ring_tint: Color = Color(0.95, 0.80, 0.42, 0.94) if current_weapon.id == &"warhammer" else Color(0.84, 0.70, 0.56, 0.90)
+		gib_spawner.spawn_shockwave_ring(Vector3(center.x, player.global_position.y, center.z), radius, ring_tint)
+	player.add_camera_shake(0.36)
 
 	var shape: SphereShape3D = SphereShape3D.new()
-	shape.radius = 2.65
+	shape.radius = radius
 	var query: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
 	query.shape = shape
 	query.transform = Transform3D(Basis.IDENTITY, center)
@@ -317,8 +396,8 @@ func _perform_heavy_aoe_splash() -> void:
 			continue
 		splashed[aid] = true
 		var splash_dmg: DamageData = DamageData.new()
-		splash_dmg.amount = current_weapon.heavy_damage * 0.58 * _get_effective_damage_mult()
-		splash_dmg.knockback_force = current_weapon.knockback_force * 1.9
+		splash_dmg.amount = current_weapon.heavy_damage * 0.62 * _get_effective_damage_mult()
+		splash_dmg.knockback_force = current_weapon.knockback_force * 2.0
 		splash_dmg.is_heavy = true
 		splash_dmg.can_dismember = true
 		splash_dmg.hit_point = hb.global_position
@@ -326,10 +405,10 @@ func _perform_heavy_aoe_splash() -> void:
 		splash_dmg.limb_zone = hb.limb_zone
 		splash_dmg.source = player
 		hb.receive_hit(splash_dmg)
-		if hb.owner_actor.has_method("on_parried") and current_weapon.id == &"warhammer":
-			hb.owner_actor.call("on_parried", 0.95)
+		if hb.owner_actor.has_method("on_parried") and (stun_enemies or current_weapon.id == &"warhammer"):
+			hb.owner_actor.call("on_parried", 1.15 if stun_enemies else 0.95)
 		if gib_spawner != null:
-			gib_spawner.spawn_hit_sparks(hb.global_position, -fwd, Color(0.75, 0.08, 0.06), 10)
+			gib_spawner.spawn_hit_sparks(hb.global_position, -fwd, Color(0.85, 0.14, 0.08), 10)
 
 
 func _process(delta: float) -> void:
@@ -338,6 +417,7 @@ func _process(delta: float) -> void:
 
 	_update_rage(delta)
 	_update_weapon_blood_decay(delta)
+	_update_ability_timers(delta)
 	_handle_weapon_switch_input()
 
 	if _throw_anim_timer > 0.0:
@@ -347,6 +427,8 @@ func _process(delta: float) -> void:
 		_combo_reset_timer -= delta
 		if _combo_reset_timer <= 0.0:
 			_combo_step = 0
+			_rhythm_active = false
+			_rhythm_locked = false
 
 	if _parry_window_timer > 0.0:
 		_parry_window_timer = maxf(0.0, _parry_window_timer - delta)
@@ -367,9 +449,7 @@ func _process(delta: float) -> void:
 				CombatState.SWINGING:
 					_process_swinging(delta)
 				CombatState.RECOVERING:
-					_state_timer -= delta
-					if _state_timer <= 0.0:
-						state = CombatState.IDLE
+					_process_recovering(delta)
 				CombatState.BLOCKING:
 					if not Input.is_action_pressed("block_parry"):
 						state = CombatState.IDLE
@@ -408,24 +488,82 @@ func _handle_weapon_switch_input() -> void:
 		equip_weapon(3)
 
 
+func _process_recovering(delta: float) -> void:
+	if Input.is_action_just_pressed("block_parry"):
+		state = CombatState.BLOCKING
+		_parry_window_timer = current_weapon.parry_window * parry_window_multiplier
+		_rhythm_active = false
+		return
+
+	if Input.is_action_just_pressed("attack_primary") and _rhythm_active and not _rhythm_locked:
+		if _is_rhythm_window_open():
+			if _try_trigger_rhythm_finisher():
+				return
+		elif _rhythm_elapsed < _rhythm_min:
+			# Спам ЛКМ до открытия ритм-окна срывает тайминг!
+			_rhythm_locked = true
+			_rhythm_active = false
+			_push_feedback("РАНО — МИМО РИТМА", &"miss")
+
+	_state_timer -= delta
+	if _state_timer <= 0.0:
+		state = CombatState.IDLE
+
+
 func _process_idle_input() -> void:
 	if Input.is_action_just_pressed("block_parry"):
 		state = CombatState.BLOCKING
 		_parry_window_timer = current_weapon.parry_window * parry_window_multiplier
+		_rhythm_active = false
 		return
 
 	if Input.is_action_just_pressed("attack_primary"):
-		# Атака сразу после дэша (Shift + ЛКМ) или в прыжке срабатывает мгновенно особым приёмом!
-		if player.recently_dashed():
-			player.consume_recent_dash()
-			_start_swing(false, AttackStyle.DASH_STRIKE)
+		# 1. Проверка ритм-окна комбо (для меча, фальшиона и 3-го укола рапиры)
+		if _rhythm_active and not _rhythm_locked:
+			if _is_rhythm_window_open():
+				if _try_trigger_rhythm_finisher():
+					return
+			elif _rhythm_elapsed < _rhythm_min:
+				_rhythm_locked = true
+				_rhythm_active = false
+				_push_feedback("РАНО — МИМО РИТМА", &"miss")
+
+		# 2. Рывок-выпад: строго в тайминг на выходе из дэша (нельзя просто нажать Shift+ЛКМ одновременно!)
+		if player.is_dash_strike_window_open():
+			player.consume_dash_timing()
+			if _is_ability_ready(ABILITY_DASH_STRIKE):
+				_start_ability_cooldown(ABILITY_DASH_STRIKE, CD_DASH_STRIKE)
+				_push_feedback("ИДЕАЛЬНЫЙ РЫВОК-ВЫПАД!", &"perfect")
+				ability_triggered.emit(ABILITY_DASH_STRIKE, true)
+				_start_swing(false, AttackStyle.DASH_STRIKE)
+				return
+			else:
+				_push_feedback("РЫВОК-ВЫПАД НА КД (%.1fс)" % _get_ability_cd(ABILITY_DASH_STRIKE), &"cooldown")
+		elif player.is_dash_timing_too_early():
+			player.consume_dash_timing()
+			_push_feedback("РАНО — ЖДИ ВЫХОД ИЗ РЫВКА", &"miss")
+
+		# 3. Удар в падении: строго на пике прыжка / при падении (нельзя просто спамить Space+ЛКМ!)
+		if player.is_jump_slam_window_open():
+			player.consume_jump_timing()
+			if _is_ability_ready(ABILITY_JUMP_SLAM):
+				_start_ability_cooldown(ABILITY_JUMP_SLAM, CD_JUMP_SLAM)
+				_push_feedback("ИДЕАЛЬНЫЙ УДАР В ПАДЕНИИ!", &"perfect")
+				ability_triggered.emit(ABILITY_JUMP_SLAM, true)
+				_start_swing(true, AttackStyle.JUMP_SLAM)
+				return
+			else:
+				_push_feedback("УДАР В ПАДЕНИИ НА КД (%.1fс)" % _get_ability_cd(ABILITY_JUMP_SLAM), &"cooldown")
+		elif player.is_jump_timing_too_early():
+			player.consume_jump_timing()
+			_push_feedback("РАНО — ЖДИ ПИК ПРЫЖКА", &"miss")
+			_start_swing(false, AttackStyle.NORMAL)
 			return
-		if not player.is_on_floor():
-			_start_swing(true, AttackStyle.JUMP_SLAM)
-			return
+
 		state = CombatState.CHARGING
 		_charge_timer = 0.0
 		_heavy_ready_notified = false
+		_sweet_spot_notified = false
 
 
 func _process_charging(delta: float) -> void:
@@ -435,19 +573,54 @@ func _process_charging(delta: float) -> void:
 		return
 
 	_charge_timer += delta
-	# Удерживаешь ЛКМ на рапире — входишь в слоу-мо фехтование мышкой!
+	var sig: Dictionary = _get_current_signature()
+	var sig_id: StringName = sig.get("id", &"") as StringName
+
+	# Удерживаешь ЛКМ на рапире — входишь в слоу-мо фехтование, ТОЛЬКО если способность не на КД!
 	if current_weapon != null and current_weapon.id == &"rapier" and _charge_timer >= RAPIER_HOLD_THRESHOLD:
-		_enter_rapier_slowmo()
-		return
+		if _is_ability_ready(sig_id):
+			_enter_rapier_slowmo()
+			return
+		elif not _heavy_ready_notified:
+			_heavy_ready_notified = true
+			_push_feedback("ФОКУС НА КД (%.1fс)" % _get_ability_cd(sig_id), &"cooldown")
 
 	var effective_charge: float = current_weapon.heavy_charge_time / maxf(0.4, _get_effective_speed_mult())
-	if not _heavy_ready_notified and _charge_timer >= effective_charge:
+	var charge_ratio: float = _charge_timer / maxf(0.05, effective_charge)
+	var has_sweet: bool = sig.has("sweet_min")
+	var sweet_min: float = float(sig.get("sweet_min", 0.75))
+	var sweet_max: float = float(sig.get("sweet_max", 1.00))
+
+	if has_sweet and _is_ability_ready(sig_id) and not _sweet_spot_notified and charge_ratio >= sweet_min:
+		_sweet_spot_notified = true
+		player.add_camera_shake(0.05)
+	elif not _heavy_ready_notified and charge_ratio >= 1.0:
 		_heavy_ready_notified = true
-		player.add_camera_shake(0.06)
+		player.add_camera_shake(0.04)
+
+	# Авто-срыв при сильной передержке (чтобы нельзя было бесконечно бегать с зажатым топором)
+	if charge_ratio >= CHARGE_OVERHOLD_MAX and current_weapon.id != &"rapier":
+		if has_sweet and _is_ability_ready(sig_id):
+			_push_feedback("ПЕРЕДЕРЖАЛ — БЕЗ ВОЛНЫ", &"miss")
+		_start_swing(true, AttackStyle.NORMAL)
+		return
 
 	if not Input.is_action_pressed("attack_primary"):
-		var is_heavy: bool = _charge_timer >= effective_charge
-		_start_swing(is_heavy)
+		if has_sweet and charge_ratio >= sweet_min and charge_ratio <= sweet_max:
+			if _is_ability_ready(sig_id):
+				_start_ability_cooldown(sig_id, float(sig.get("cooldown", 5.0)))
+				_push_feedback("ИДЕАЛЬНЫЙ ТАЙМИНГ: %s!" % str(sig.get("name", "")).to_upper(), &"perfect")
+				ability_triggered.emit(sig_id, true)
+				var style: AttackStyle = AttackStyle.SWEET_SPOT_HEAVY if current_weapon.id in TWO_HANDED_IDS else AttackStyle.SIGNATURE_FINISHER
+				_start_swing(true, style)
+				return
+			else:
+				_push_feedback("%s НА КД (%.1fс)" % [str(sig.get("name", "")).to_upper(), _get_ability_cd(sig_id)], &"cooldown")
+		elif has_sweet and charge_ratio > sweet_max and _is_ability_ready(sig_id):
+			_push_feedback("ПЕРЕДЕРЖАЛ — МИМО ЗОЛОТОЙ ЗОНЫ", &"miss")
+
+		var is_heavy: bool = charge_ratio >= 0.92
+		_start_swing(is_heavy, AttackStyle.NORMAL)
 
 
 func _start_swing(is_heavy: bool, style: AttackStyle = AttackStyle.NORMAL) -> void:
@@ -456,10 +629,16 @@ func _start_swing(is_heavy: bool, style: AttackStyle = AttackStyle.NORMAL) -> vo
 		stamina_cost = current_weapon.light_stamina_cost * 1.15
 	elif style == AttackStyle.JUMP_SLAM:
 		stamina_cost = current_weapon.heavy_stamina_cost * 0.9
+	elif style == AttackStyle.SIGNATURE_FINISHER:
+		stamina_cost = current_weapon.light_stamina_cost * 1.25
+	elif style == AttackStyle.SWEET_SPOT_HEAVY:
+		stamina_cost = current_weapon.heavy_stamina_cost * 0.95
 	if not player.consume_stamina(stamina_cost):
 		state = CombatState.IDLE
 		return
 
+	_rhythm_active = false
+	_rhythm_locked = false
 	_swing_is_heavy = is_heavy
 	_swing_style = style
 	_heavy_splash_done = false
@@ -472,31 +651,50 @@ func _start_swing(is_heavy: bool, style: AttackStyle = AttackStyle.NORMAL) -> vo
 		base_dur = 0.24
 	elif style == AttackStyle.JUMP_SLAM:
 		base_dur = 0.32
+	elif style == AttackStyle.SIGNATURE_FINISHER:
+		base_dur = 0.24
+	elif style == AttackStyle.SWEET_SPOT_HEAVY:
+		base_dur = 0.35
 	_swing_duration = base_dur / speed
 	_state_timer = _swing_duration
 	state = CombatState.SWINGING
 
 	var dmg_mult: float = 1.0
 	if style == AttackStyle.DASH_STRIKE:
-		dmg_mult = 1.45
+		dmg_mult = 1.48
 		player.apply_lunge_impulse(-player.global_basis.z, 11.5, 0.16)
 	elif style == AttackStyle.JUMP_SLAM:
-		dmg_mult = 1.55
-		player.velocity.y = minf(player.velocity.y, -7.5)
+		dmg_mult = 1.58
+		player.velocity.y = minf(player.velocity.y, -7.8)
+	elif style == AttackStyle.SIGNATURE_FINISHER:
+		dmg_mult = 1.65 if current_weapon.id == &"short_sword" else (1.55 if current_weapon.id == &"skeleton_blade" else 1.45)
+		player.apply_lunge_impulse(-player.global_basis.z, 10.5, 0.14)
+	elif style == AttackStyle.SWEET_SPOT_HEAVY:
+		dmg_mult = 1.32
+		player.apply_lunge_impulse(-player.global_basis.z, 6.2, 0.10)
 	elif current_weapon.id == &"rapier" and (_last_combo_used == 2 or is_heavy):
 		player.apply_lunge_impulse(-player.global_basis.z, 9.2, 0.12)
 
 	var base_dmg: float = current_weapon.heavy_damage if is_heavy else current_weapon.light_damage
 	var dmg: DamageData = DamageData.new()
 	dmg.amount = base_dmg * dmg_mult * _get_effective_damage_mult()
-	dmg.knockback_force = current_weapon.knockback_force * (1.75 if (is_heavy or style == AttackStyle.JUMP_SLAM) else 1.15)
-	dmg.is_heavy = is_heavy or style == AttackStyle.JUMP_SLAM or style == AttackStyle.DASH_STRIKE
+	dmg.knockback_force = current_weapon.knockback_force * (1.85 if (is_heavy or style in [AttackStyle.JUMP_SLAM, AttackStyle.SWEET_SPOT_HEAVY]) else 1.2)
+	dmg.is_heavy = is_heavy or style in [AttackStyle.JUMP_SLAM, AttackStyle.DASH_STRIKE, AttackStyle.SIGNATURE_FINISHER, AttackStyle.SWEET_SPOT_HEAVY]
 	dmg.is_execution = false
 	dmg.can_dismember = true
 	dmg.source = player
 	melee_hitbox.damage_data = dmg
-	# Расширяем дальность при выпаде из дэша или рапирном уколе
-	_update_hitbox_reach(0.65 if style == AttackStyle.DASH_STRIKE else (0.35 if current_weapon.id == &"rapier" else 0.0))
+	# Расширяем дальность при выпаде из дэша, фирменном приёме или рапирном уколе
+	var extra_reach: float = 0.0
+	if style == AttackStyle.DASH_STRIKE:
+		extra_reach = 0.65
+	elif style == AttackStyle.SIGNATURE_FINISHER:
+		extra_reach = 0.58
+	elif style == AttackStyle.SWEET_SPOT_HEAVY:
+		extra_reach = 0.35
+	elif current_weapon.id == &"rapier":
+		extra_reach = 0.35
+	_update_hitbox_reach(extra_reach)
 	melee_hitbox.set_active(true)
 
 	if weapon_trail != null:
@@ -505,25 +703,32 @@ func _start_swing(is_heavy: bool, style: AttackStyle = AttackStyle.NORMAL) -> vo
 			trail_col = Color(1.0, 0.72, 0.22, 0.92)
 		elif style == AttackStyle.JUMP_SLAM:
 			trail_col = Color(1.0, 0.28, 0.08, 0.92)
+		elif style == AttackStyle.SIGNATURE_FINISHER:
+			trail_col = Color(1.0, 0.84, 0.26, 0.96)
+		elif style == AttackStyle.SWEET_SPOT_HEAVY:
+			trail_col = Color(1.0, 0.54, 0.12, 0.96)
 		elif rage >= 0.6:
 			trail_col = Color(1.0, 0.24, 0.14, 0.88)
 		weapon_trail.start_trail(trail_col)
 
 	if combat_audio != null:
-		combat_audio.play(&"swing_heavy" if (is_heavy or style == AttackStyle.JUMP_SLAM) else &"swing_light", -4.5, 0.1)
+		combat_audio.play(&"swing_heavy" if (is_heavy or style in [AttackStyle.JUMP_SLAM, AttackStyle.SWEET_SPOT_HEAVY, AttackStyle.SIGNATURE_FINISHER]) else &"swing_light", -4.5, 0.1)
 
-	player.add_camera_shake(0.18 if (is_heavy or style == AttackStyle.JUMP_SLAM) else 0.06)
+	player.add_camera_shake(0.22 if style in [AttackStyle.JUMP_SLAM, AttackStyle.SWEET_SPOT_HEAVY] else (0.14 if (is_heavy or style == AttackStyle.SIGNATURE_FINISHER) else 0.06))
 
 
 func _process_swinging(delta: float) -> void:
 	_state_timer -= delta
 	var progress: float = 1.0 - clampf(_state_timer / maxf(0.01, _swing_duration), 0.0, 1.0)
-	# Тяжёлый удар двуручным молотом/секирой или удар в прыжке создаёт ударную волну-сплэш по области!
+	# Пылевая ударная волна-сплэш срабатывает ТОЛЬКО при идеальном Sweet Spot ударе топора/молота или при тайминговом ударе в падении!
 	if not _heavy_splash_done and progress >= 0.42:
-		var is_heavy_2h: bool = _swing_is_heavy and current_weapon != null and current_weapon.id in TWO_HANDED_IDS
-		if is_heavy_2h or _swing_style == AttackStyle.JUMP_SLAM:
+		if _swing_style == AttackStyle.SWEET_SPOT_HEAVY:
 			_heavy_splash_done = true
-			_perform_heavy_aoe_splash()
+			var is_hammer: bool = current_weapon != null and current_weapon.id == &"warhammer"
+			_perform_heavy_aoe_splash(3.15 if is_hammer else 2.85, is_hammer)
+		elif _swing_style == AttackStyle.JUMP_SLAM:
+			_heavy_splash_done = true
+			_perform_heavy_aoe_splash(2.55, false)
 	if _state_timer <= 0.0:
 		melee_hitbox.set_active(false)
 		_update_hitbox_reach(0.0)
@@ -532,8 +737,12 @@ func _process_swinging(delta: float) -> void:
 		var speed: float = maxf(0.25, current_weapon.attack_speed * _get_effective_speed_mult())
 		_state_timer = (0.26 if _swing_is_heavy else 0.13) / speed
 		state = CombatState.RECOVERING
-		_combo_step = (_combo_step + 1) % 3
-		_combo_reset_timer = 1.05
+		if _swing_style == AttackStyle.SIGNATURE_FINISHER:
+			_combo_step = 0
+		else:
+			_combo_step = (_combo_step + 1) % 3
+		_combo_reset_timer = 1.15
+		_arm_rhythm_window_if_applicable()
 
 
 func _try_throw_current_weapon() -> void:
@@ -624,6 +833,7 @@ func _enter_rapier_slowmo() -> void:
 	_rapier_motion_accum = 0.08
 	_rapier_thrust_anim = 0.0
 	_rapier_slash_sfx_cd = 0.0
+	_rapier_slowmo_elapsed = 0.0
 	_rapier_hit_cooldowns.clear()
 	Engine.time_scale = RAPIER_SLOWMO_SCALE
 	_ensure_rapier_reticle()
@@ -636,6 +846,8 @@ func _enter_rapier_slowmo() -> void:
 		weapon_trail.start_trail(Color(0.76, 0.94, 1.0, 0.92), 0.28)
 	if combat_audio != null:
 		combat_audio.play(&"weapon_draw", -5.0, 0.06)
+	_push_feedback("ФОКУС ДУЭЛЯНТА!", &"perfect")
+	ability_triggered.emit(&"sig_rapier", true)
 
 
 func cancel_rapier_slowmo(from_kill: bool = false) -> void:
@@ -646,6 +858,10 @@ func cancel_rapier_slowmo(from_kill: bool = false) -> void:
 	_state_timer = 0.14
 	_rapier_hit_cooldowns.clear()
 	_rapier_thrust_anim = 0.0
+	var used_ratio: float = clampf(_rapier_slowmo_elapsed / RAPIER_MAX_SLOWMO_DURATION, 0.0, 1.0)
+	var cd_time: float = 8.0 if from_kill else lerpf(4.2, 8.0, used_ratio)
+	_start_ability_cooldown(&"sig_rapier", cd_time)
+	_rapier_slowmo_elapsed = 0.0
 	if is_instance_valid(_rapier_reticle):
 		_rapier_reticle.visible = false
 	if weapon_trail != null:
@@ -668,6 +884,10 @@ func _process_rapier_slowmo(delta: float) -> void:
 		return
 
 	var real_dt: float = delta / maxf(Engine.time_scale, 0.04)
+	_rapier_slowmo_elapsed += real_dt
+	if _rapier_slowmo_elapsed >= RAPIER_MAX_SLOWMO_DURATION:
+		cancel_rapier_slowmo(false)
+		return
 	# Рапира мягко возвращается в центр прицела, когда мышь останавливается
 	_rapier_aim = _rapier_aim.lerp(Vector2.ZERO, minf(1.0, real_dt * 8.5))
 	_rapier_vel = _rapier_vel.lerp(Vector2.ZERO, minf(1.0, real_dt * 12.0))
@@ -822,6 +1042,8 @@ func try_parry_incoming(damage_data: DamageData) -> bool:
 	player.trigger_screen_flash(Color(1.0, 0.86, 0.42), 0.35)
 	add_movement_impulse(Vector3(0.05, 0.06, 0.14), Vector3(0.35, -0.25, 0.25))
 	_add_rage(0.32)
+	_reduce_all_cooldowns(1.5)
+	_push_feedback("ПАРИРОВАНИЕ! КД -1.5с", &"perfect")
 
 	var attacker: Node = damage_data.source
 	var is_ranged_arrow: bool = false
@@ -924,7 +1146,8 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 		gib_spawner.spawn_blood_decal(damage_data.hit_point, 1.05 if damage_data.is_heavy else 0.65)
 
 	if hurtbox.dismemberable and damage_data.can_dismember:
-		var chance: float = (current_weapon.dismember_chance + dismember_chance_bonus) * (1.6 if damage_data.is_heavy else 1.0)
+		var sig_bonus: float = 0.35 if _swing_style in [AttackStyle.SIGNATURE_FINISHER, AttackStyle.SWEET_SPOT_HEAVY] else 0.0
+		var chance: float = (current_weapon.dismember_chance + dismember_chance_bonus + sig_bonus) * (1.6 if damage_data.is_heavy else 1.0)
 		if randf() <= clampf(chance, 0.0, 1.0):
 			EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, damage_data.hit_point)
 
@@ -1155,7 +1378,7 @@ func _update_viewmodel_pose(delta: float) -> void:
 				else:
 					target_pos += Vector3(0.10 * t, 0.18 * t, 0.10 * t)
 					target_rot = Vector3(lerpf(-0.22, 0.32, t), -0.14 * t, -0.22 * t)
-				if _heavy_ready_notified:
+				if _heavy_ready_notified or _sweet_spot_notified:
 					target_pos += Vector3(randf_range(-0.009, 0.009), randf_range(-0.009, 0.009), 0.0)
 				pos_speed = 11.0
 				rot_speed = 11.0
@@ -1170,8 +1393,14 @@ func _update_viewmodel_pose(delta: float) -> void:
 					var ext: float = s * (1.0 - ret * 0.45)
 					target_pos += Vector3(-0.16 * ext, -0.05 * ext, -0.52 * ext)
 					target_rot = Vector3(lerpf(-0.25, -0.92, ext), 0.12 * ext, 0.22 * ext)
-				elif _swing_style == AttackStyle.JUMP_SLAM:
-					# Сокрушительный вертикальный удар в прыжке сверху-вниз!
+				elif _swing_style == AttackStyle.SIGNATURE_FINISHER:
+					# Фирменный тайминговый финишёр — резкий рассекающий выпад с доворотом клинка!
+					var s: float = _ease_out_expo(clampf(p / 0.56, 0.0, 1.0))
+					var follow: float = clampf((p - 0.56) / 0.44, 0.0, 1.0)
+					target_pos += Vector3(lerpf(0.18, -0.34, s) + follow * 0.12, lerpf(0.12, -0.14, s), -0.46 * sin(s * PI))
+					target_rot = Vector3(lerpf(0.24, -0.90, s), lerpf(-0.26, 0.32, s), lerpf(-0.38, 0.54, s))
+				elif _swing_style == AttackStyle.JUMP_SLAM or _swing_style == AttackStyle.SWEET_SPOT_HEAVY:
+					# Сокрушительный вертикальный удар в падении или идеальный Sweet Spot сверху-вниз!
 					var s: float = _ease_out_expo(clampf(p / 0.58, 0.0, 1.0))
 					target_pos += Vector3(lerpf(0.06, -0.14, s), lerpf(0.28, -0.32, s), -0.34 * sin(s * PI))
 					target_rot = Vector3(lerpf(0.38, -0.96, s), 0.04, 0.08 * s)
@@ -1306,3 +1535,274 @@ func _update_left_gauntlet_pose(delta: float) -> void:
 	else:
 		# Для одноручного меча / рапиры в обычной стойке левая рука убрана, чтобы не болталась в кадре
 		left_gauntlet.visible = false
+
+
+# --- Система таймингов, ритм-окон и КД способностей оружия ---
+
+func _get_current_signature() -> Dictionary:
+	if current_weapon == null:
+		return {}
+	if WEAPON_SIGNATURES.has(current_weapon.id):
+		return WEAPON_SIGNATURES[current_weapon.id] as Dictionary
+	return WEAPON_SIGNATURES[&"short_sword"] as Dictionary
+
+
+func _is_ability_ready(ability_id: StringName) -> bool:
+	return float(_ability_cooldowns.get(ability_id, 0.0)) <= 0.001
+
+
+func _get_ability_cd(ability_id: StringName) -> float:
+	return maxf(0.0, float(_ability_cooldowns.get(ability_id, 0.0)))
+
+
+func _start_ability_cooldown(ability_id: StringName, duration: float) -> void:
+	if ability_id == &"" or duration <= 0.0:
+		return
+	_ability_cooldowns[ability_id] = duration
+
+
+func _reduce_all_cooldowns(amount: float) -> void:
+	if amount <= 0.0:
+		return
+	var keys: Array = _ability_cooldowns.keys()
+	for k: Variant in keys:
+		var rem: float = float(_ability_cooldowns[k]) - amount
+		if rem <= 0.0:
+			_ability_cooldowns.erase(k)
+		else:
+			_ability_cooldowns[k] = rem
+
+
+func _push_feedback(text: String, quality: StringName) -> void:
+	_feedback_text = text
+	_feedback_quality = quality
+	_feedback_timer = 0.95
+	timing_feedback.emit(text, quality)
+
+
+func _update_ability_timers(delta: float) -> void:
+	var real_dt: float = delta / maxf(Engine.time_scale, 0.04)
+	if _feedback_timer > 0.0:
+		_feedback_timer = maxf(0.0, _feedback_timer - real_dt)
+		if _feedback_timer <= 0.0:
+			_feedback_text = ""
+			_feedback_quality = &"none"
+
+	# КД способностей тикают в игровом времени (не откатываются бесплатно во время слоу-мо рапиры)
+	var keys: Array = _ability_cooldowns.keys()
+	for k: Variant in keys:
+		var rem: float = float(_ability_cooldowns[k]) - delta
+		if rem <= 0.0:
+			_ability_cooldowns.erase(k)
+		else:
+			_ability_cooldowns[k] = rem
+
+	if _rhythm_active:
+		_rhythm_elapsed += delta
+		if _rhythm_elapsed > _rhythm_max:
+			_rhythm_active = false
+			_rhythm_locked = false
+
+
+func _arm_rhythm_window_if_applicable() -> void:
+	_rhythm_active = false
+	_rhythm_locked = false
+	if current_weapon == null or _swing_style == AttackStyle.SIGNATURE_FINISHER:
+		return
+	var sig: Dictionary = _get_current_signature()
+	var mode: StringName = sig.get("mode", &"") as StringName
+	var should_arm: bool = false
+	if mode == &"rhythm_any":
+		should_arm = true
+	elif mode in [&"rhythm_or_sweet", &"rapier_focus"]:
+		var target_step: int = int(sig.get("rhythm_step", 2))
+		should_arm = (_combo_step == target_step)
+	if not should_arm:
+		return
+
+	# Для рапиры ритм-укол активен всегда (он сокращает КД слоу-мо!), для остальных — когда способность готова
+	var sig_id: StringName = sig.get("id", &"") as StringName
+	if mode != &"rapier_focus" and not _is_ability_ready(sig_id):
+		return
+
+	_rhythm_active = true
+	_rhythm_elapsed = 0.0
+	_rhythm_min = float(sig.get("rhythm_min", 0.12))
+	_rhythm_max = float(sig.get("rhythm_max", 0.42))
+
+
+func _is_rhythm_window_open() -> bool:
+	return _rhythm_active and not _rhythm_locked and _rhythm_elapsed >= _rhythm_min and _rhythm_elapsed <= _rhythm_max
+
+
+func _try_trigger_rhythm_finisher() -> bool:
+	if current_weapon == null:
+		return false
+	var sig: Dictionary = _get_current_signature()
+	var sig_id: StringName = sig.get("id", &"") as StringName
+	var mode: StringName = sig.get("mode", &"") as StringName
+
+	if mode == &"rapier_focus":
+		_rhythm_active = false
+		_rhythm_locked = false
+		# Идеальный 3-й укол рапиры откатывает КД слоу-мо на 1.5с!
+		var prev_cd: float = _get_ability_cd(sig_id)
+		if prev_cd > 0.0:
+			_ability_cooldowns[sig_id] = maxf(0.0, prev_cd - 1.5)
+			if float(_ability_cooldowns[sig_id]) <= 0.001:
+				_ability_cooldowns.erase(sig_id)
+			_push_feedback("ИДЕАЛЬНЫЙ ПРОКОЛ! КД -1.5с", &"perfect")
+		else:
+			_push_feedback("ИДЕАЛЬНЫЙ ПРОКОЛ!", &"perfect")
+		ability_triggered.emit(&"rapier_rhythm_thrust", true)
+		_start_swing(false, AttackStyle.SIGNATURE_FINISHER)
+		return true
+
+	if not _is_ability_ready(sig_id):
+		_rhythm_active = false
+		_push_feedback("%s НА КД (%.1fс)" % [str(sig.get("name", "")).to_upper(), _get_ability_cd(sig_id)], &"cooldown")
+		return false
+
+	_rhythm_active = false
+	_rhythm_locked = false
+	_start_ability_cooldown(sig_id, float(sig.get("cooldown", 4.5)))
+	_push_feedback("ИДЕАЛЬНЫЙ РИТМ: %s!" % str(sig.get("name", "")).to_upper(), &"perfect")
+	ability_triggered.emit(sig_id, true)
+	_start_swing(false, AttackStyle.SIGNATURE_FINISHER)
+	return true
+
+
+func get_ability_hud_snapshot() -> Dictionary:
+	var sig: Dictionary = _get_current_signature()
+	var sig_id: StringName = sig.get("id", &"") as StringName
+	var sig_cd_total: float = float(sig.get("cooldown", 5.0))
+	var sig_cd_rem: float = _get_ability_cd(sig_id)
+	var dash_cd_rem: float = _get_ability_cd(ABILITY_DASH_STRIKE)
+	var jump_cd_rem: float = _get_ability_cd(ABILITY_JUMP_SLAM)
+
+	var dash_window_open: bool = player != null and player.is_dash_strike_window_open() and dash_cd_rem <= 0.001
+	var jump_window_open: bool = player != null and player.is_jump_slam_window_open() and jump_cd_rem <= 0.001
+	var rhythm_open: bool = _is_rhythm_window_open()
+	var is_slowmo: bool = (state == CombatState.RAPIER_SLOWMO)
+	var slowmo_ratio: float = clampf(1.0 - (_rapier_slowmo_elapsed / RAPIER_MAX_SLOWMO_DURATION), 0.0, 1.0) if is_slowmo else 0.0
+
+	# Определяем активную полоску тайминга под прицелом (приоритет: слоу-мо -> зарядка -> ритм -> рывок -> прыжок)
+	var bar_visible: bool = false
+	var bar_mode: StringName = &"none"
+	var bar_label: String = ""
+	var bar_progress: float = 0.0
+	var bar_sweet_min: float = 0.0
+	var bar_sweet_max: float = 0.0
+	var bar_in_sweet: bool = false
+	var bar_overcharged: bool = false
+	var bar_on_cd: bool = false
+
+	if is_slowmo:
+		bar_visible = true
+		bar_mode = &"rapier_focus"
+		bar_label = "ФОКУС ДУЭЛЯНТА (ВЕДИ ПРИЦЕЛОМ)"
+		bar_progress = slowmo_ratio
+		bar_in_sweet = true
+	elif state == CombatState.CHARGING and current_weapon != null:
+		var effective_charge: float = current_weapon.heavy_charge_time / maxf(0.4, _get_effective_speed_mult())
+		var ratio: float = _charge_timer / maxf(0.05, effective_charge)
+		bar_visible = true
+		bar_mode = &"charge_sweet_spot"
+		bar_progress = clampf(ratio / 1.20, 0.0, 1.0)
+		if sig.has("sweet_min"):
+			var s_min: float = float(sig.get("sweet_min", 0.74))
+			var s_max: float = float(sig.get("sweet_max", 1.00))
+			bar_sweet_min = clampf(s_min / 1.20, 0.0, 1.0)
+			bar_sweet_max = clampf(s_max / 1.20, 0.0, 1.0)
+			bar_on_cd = sig_cd_rem > 0.001
+			bar_in_sweet = (not bar_on_cd) and ratio >= s_min and ratio <= s_max
+			bar_overcharged = ratio > s_max
+			if bar_on_cd:
+				bar_label = "ЗАРЯД (%s НА КД)" % str(sig.get("name", "")).to_upper()
+			elif bar_in_sweet:
+				bar_label = "ОТПУСТИ ЛКМ СЕЙЧАС!"
+			elif bar_overcharged:
+				bar_label = "ПЕРЕДЕРЖКА!"
+			else:
+				bar_label = "ЗАРЯД — ЛОВИ ЗОЛОТУЮ ЗОНУ"
+		else:
+			bar_label = "ФОКУС НА КД (%.1fс)" % sig_cd_rem if (current_weapon.id == &"rapier" and sig_cd_rem > 0.001) else "ЗАРЯД УДАРА"
+			bar_on_cd = current_weapon.id == &"rapier" and sig_cd_rem > 0.001
+	elif _rhythm_active and not _rhythm_locked:
+		bar_visible = true
+		bar_mode = &"rhythm_window"
+		bar_progress = clampf(_rhythm_elapsed / maxf(0.05, _rhythm_max), 0.0, 1.0)
+		bar_sweet_min = clampf(_rhythm_min / maxf(0.05, _rhythm_max), 0.0, 1.0)
+		bar_sweet_max = 1.0
+		bar_in_sweet = rhythm_open
+		bar_label = "РИТМ-ОКНО! ЖМИ ЛКМ" if rhythm_open else "ЖДИ РИТМ..."
+	elif player != null and (player.is_dash_strike_window_open() or player.is_dash_timing_too_early()) and dash_cd_rem <= 0.001:
+		bar_visible = true
+		bar_mode = &"dash_window"
+		bar_progress = player.get_dash_window_progress()
+		bar_sweet_min = 0.45
+		bar_sweet_max = 1.0
+		bar_in_sweet = dash_window_open
+		bar_label = "ВЫХОД ИЗ РЫВКА! ЖМИ ЛКМ" if dash_window_open else "РЫВОК — ЖДИ ОКНО..."
+	elif player != null and not player.is_on_floor() and (player.is_jump_slam_window_open() or player.is_jump_timing_too_early()) and jump_cd_rem <= 0.001:
+		bar_visible = true
+		bar_mode = &"jump_window"
+		bar_progress = player.get_jump_window_progress()
+		bar_sweet_min = 0.56
+		bar_sweet_max = 1.0
+		bar_in_sweet = jump_window_open
+		bar_label = "ПИК ПРЫЖКА! ЖМИ ЛКМ" if jump_window_open else "ВЗЛЁТ — ЖДИ ПИК..."
+
+	return {
+		"weapon_id": current_weapon.id if current_weapon != null else &"",
+		"weapon_name": current_weapon.display_name if current_weapon != null else "",
+		"signature": {
+			"id": sig_id,
+			"name": str(sig.get("name", "Приём")),
+			"hint": str(sig.get("hint", "")),
+			"cooldown_remaining": sig_cd_rem,
+			"cooldown_total": sig_cd_total,
+			"ready": sig_cd_rem <= 0.001,
+			"window_active": rhythm_open or bar_in_sweet and bar_mode == &"charge_sweet_spot",
+			"active": is_slowmo,
+			"active_ratio": slowmo_ratio,
+		},
+		"dash_strike": {
+			"id": ABILITY_DASH_STRIKE,
+			"name": "Рывок-выпад",
+			"hint": "Shift → выход → ЛКМ",
+			"cooldown_remaining": dash_cd_rem,
+			"cooldown_total": CD_DASH_STRIKE,
+			"ready": dash_cd_rem <= 0.001,
+			"window_active": dash_window_open,
+			"active": false,
+			"active_ratio": 0.0,
+		},
+		"jump_slam": {
+			"id": ABILITY_JUMP_SLAM,
+			"name": "Удар в падении",
+			"hint": "Пробел → пик → ЛКМ",
+			"cooldown_remaining": jump_cd_rem,
+			"cooldown_total": CD_JUMP_SLAM,
+			"ready": jump_cd_rem <= 0.001,
+			"window_active": jump_window_open,
+			"active": false,
+			"active_ratio": 0.0,
+		},
+		"timing_bar": {
+			"visible": bar_visible,
+			"mode": bar_mode,
+			"label": bar_label,
+			"progress": bar_progress,
+			"sweet_min": bar_sweet_min,
+			"sweet_max": bar_sweet_max,
+			"in_sweet_spot": bar_in_sweet,
+			"overcharged": bar_overcharged,
+			"on_cooldown": bar_on_cd,
+		},
+		"feedback": {
+			"text": _feedback_text,
+			"quality": _feedback_quality,
+			"alpha": clampf(_feedback_timer / 0.35, 0.0, 1.0),
+		},
+	}

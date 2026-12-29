@@ -4,6 +4,8 @@ extends CharacterBody3D
 ## Контроллер игрока от первого лица (движение, прыжок, dash, стамина,
 ## покачивание/тряска камеры, хитстоп, приём урона с проверкой парирования и блока).
 
+const AbilityTimingHUDScript := preload("res://scenes/player/ability_timing_hud.gd")
+
 @export_group("Movement")
 @export var walk_speed: float = 6.2
 @export var acceleration: float = 14.0
@@ -40,6 +42,7 @@ extends CharacterBody3D
 @onready var combat_audio: CombatAudio = $CombatAudio
 @onready var psx_overlay: CanvasLayer = $PSXOverlay
 @onready var psx_rect: ColorRect = $PSXOverlay/ColorRect
+@onready var ability_hud: AbilityTimingHUDScript = get_node_or_null("AbilityTimingHUD") as AbilityTimingHUDScript
 @onready var player_body_fp: Node3D = get_node_or_null("PlayerBodyFP") as Node3D
 
 var current_stamina: float = 100.0
@@ -51,6 +54,10 @@ var _dash_timer: float = 0.0
 var _dash_cooldown_timer: float = 0.0
 var _dash_direction: Vector3 = Vector3.ZERO
 var _recent_dash_timer: float = 0.0
+var _dash_elapsed: float = 99.0
+var _dash_strike_consumed: bool = true
+var _air_time: float = 0.0
+var _jump_slam_consumed: bool = false
 var _lunge_timer: float = 0.0
 var _lunge_velocity: Vector3 = Vector3.ZERO
 var _execution_fov_offset: float = 0.0
@@ -74,6 +81,8 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 	combat.setup(self, gib_spawner, combat_audio)
+	if ability_hud != null:
+		ability_hud.setup(combat)
 	if kick_controller != null:
 		kick_controller.setup(self, gib_spawner, combat_audio)
 	hurtbox.owner_actor = self
@@ -146,6 +155,8 @@ func _physics_process(delta: float) -> void:
 			_dash_timer = dash_duration
 			_dash_cooldown_timer = dash_cooldown
 			_recent_dash_timer = dash_duration + 0.28
+			_dash_elapsed = 0.0
+			_dash_strike_consumed = false
 			add_camera_shake(0.12)
 			combat_audio.play(&"dash_whoosh", -5.0, 0.08)
 
@@ -172,11 +183,16 @@ func _physics_process(delta: float) -> void:
 		velocity.z = lerpf(velocity.z, target_vel.z, minf(1.0, accel * delta))
 
 	move_and_slide()
-	if is_on_floor() and not _was_on_floor:
-		combat.add_movement_impulse(Vector3(0.0, -0.11, 0.03), Vector3(-0.14, 0.0, 0.0))
-		combat_audio.play(&"land_heavy", -5.5, 0.08)
-	elif not is_on_floor() and _was_on_floor and velocity.y > 1.0:
-		combat.add_movement_impulse(Vector3(0.0, -0.05, 0.02), Vector3(0.08, 0.0, 0.0))
+	if is_on_floor():
+		if not _was_on_floor:
+			combat.add_movement_impulse(Vector3(0.0, -0.11, 0.03), Vector3(-0.14, 0.0, 0.0))
+			combat_audio.play(&"land_heavy", -5.5, 0.08)
+		_air_time = 0.0
+		_jump_slam_consumed = false
+	else:
+		_air_time += delta
+		if _was_on_floor and velocity.y > 1.0:
+			combat.add_movement_impulse(Vector3(0.0, -0.05, 0.02), Vector3(0.08, 0.0, 0.0))
 	_was_on_floor = is_on_floor()
 	combat.set_locomotion_state(Vector2(velocity.x, velocity.z).length(), is_on_floor(), input_vec)
 	_update_camera_juice(delta, input_vec)
@@ -253,6 +269,51 @@ func recently_dashed() -> bool:
 
 func consume_recent_dash() -> void:
 	_recent_dash_timer = 0.0
+	_dash_strike_consumed = true
+
+
+func is_dash_strike_window_open() -> bool:
+	# Окно рывок-выпада открывается на выходе из дэша (0.11..0.38 с), а не при одновременном Shift+ЛКМ!
+	return not _dash_strike_consumed and _dash_elapsed >= 0.11 and _dash_elapsed <= 0.38
+
+
+func is_dash_timing_too_early() -> bool:
+	return not _dash_strike_consumed and _dash_elapsed < 0.11
+
+
+func get_dash_window_progress() -> float:
+	if _dash_strike_consumed or _dash_elapsed > 0.38:
+		return 0.0
+	if _dash_elapsed < 0.11:
+		return clampf(_dash_elapsed / 0.11, 0.0, 1.0) * 0.45
+	return 1.0 - clampf((_dash_elapsed - 0.11) / 0.27, 0.0, 1.0)
+
+
+func consume_dash_timing() -> void:
+	_dash_strike_consumed = true
+	_recent_dash_timer = 0.0
+
+
+func is_jump_slam_window_open() -> bool:
+	# Удар в падении требует дождаться пика прыжка / начала снижения (нельзя просто нажать Space+ЛКМ сразу!)
+	return not is_on_floor() and not _jump_slam_consumed and _air_time >= 0.18 and velocity.y <= 1.65
+
+
+func is_jump_timing_too_early() -> bool:
+	return not is_on_floor() and not _jump_slam_consumed and (_air_time < 0.18 or velocity.y > 1.65)
+
+
+func get_jump_window_progress() -> float:
+	if is_on_floor() or _jump_slam_consumed:
+		return 0.0
+	# 0.0 -> взлёт, 0.55..1.0 -> идеальное окно на пике и падении
+	if _air_time < 0.18 or velocity.y > 1.65:
+		return clampf(_air_time / 0.22, 0.0, 0.52)
+	return clampf(0.58 + clampf((1.65 - velocity.y) / 7.5, 0.0, 0.42), 0.58, 1.0)
+
+
+func consume_jump_timing() -> void:
+	_jump_slam_consumed = true
 
 
 func apply_lunge_impulse(dir: Vector3, speed: float, duration: float) -> void:
@@ -291,6 +352,8 @@ func _update_dash_timers(delta: float) -> void:
 		_dash_cooldown_timer = maxf(0.0, _dash_cooldown_timer - delta)
 	if _recent_dash_timer > 0.0:
 		_recent_dash_timer = maxf(0.0, _recent_dash_timer - delta)
+	if _dash_elapsed < 10.0:
+		_dash_elapsed += delta
 
 
 func _update_first_person_body(delta: float) -> void:
