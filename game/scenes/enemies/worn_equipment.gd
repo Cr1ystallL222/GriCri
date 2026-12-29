@@ -51,7 +51,8 @@ func impact(zone: StringName, heavy: bool) -> void:
 func _release(piece: Node3D, size: Vector3, pivot: Vector3) -> void:
 	if not is_instance_valid(piece) or not _limbs.is_ancestor_of(piece):
 		return
-	SkeletonBoneEffects.scatter_part(_actor.get_parent_node_3d(), piece, _actor.global_position, size, Vector3.UP, pivot)
+	var body: RigidBody3D = SkeletonBoneEffects.scatter_part(_actor.get_parent_node_3d(), piece, _actor.global_position, size, Vector3.UP, pivot)
+	SkeletonCombatAudio.watch_landing(body, true)
 
 
 func _physics_process(delta: float) -> void:

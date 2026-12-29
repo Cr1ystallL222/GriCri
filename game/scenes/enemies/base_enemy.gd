@@ -160,6 +160,7 @@ func is_parry_stunned() -> bool:
 func on_parried(stun_duration: float) -> void:
 	if state == State.DEAD or state == State.EMERGING or stun_duration <= 0.0:
 		return
+	_sounds.parried()
 	_stun_duration = stun_duration
 	_change_state(State.STUNNED)
 
@@ -401,7 +402,8 @@ func _drop_weapon() -> void:
 	weapon.show()
 	var center := Vector3(-0.19, -0.234, -0.22) if weapon is ArcherBow else Vector3(0.29, -0.18, -0.24)
 	var size := Vector3(0.1, 1.30, 0.14) if weapon is ArcherBow else Vector3(0.74, 0.17, 0.20)
-	SkeletonBoneEffects.scatter_part(get_parent_node_3d(), weapon, global_position, size, -global_basis.z, center)
+	var body: RigidBody3D = SkeletonBoneEffects.scatter_part(get_parent_node_3d(), weapon, global_position, size, -global_basis.z, center)
+	SkeletonCombatAudio.watch_landing(body, not weapon is ArcherBow)
 
 
 func _advance_injuries(delta: float) -> void:

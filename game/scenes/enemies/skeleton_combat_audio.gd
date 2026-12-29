@@ -10,6 +10,20 @@ const BONE_SCATTER: AudioStream = preload("res://assets/audio/enemies/skeleton/b
 const SWORDSMAN_EMERGE: AudioStream = preload("res://assets/audio/enemies/skeleton/swordsman_emerge.wav")
 const ARCHER_EMERGE: AudioStream = preload("res://assets/audio/enemies/skeleton/archer_emerge.wav")
 
+const Armor := preload("res://scenes/enemies/skeleton_armor.gd")
+const PLATE := preload("res://assets/audio/enemies/skeleton/gear_plate.wav")
+const LEATHER := preload("res://assets/audio/enemies/skeleton/gear_leather.wav")
+const CHAIN := preload("res://assets/audio/enemies/skeleton/gear_links.wav")
+const SCRAPE := preload("res://assets/audio/enemies/skeleton/gear_drag.wav")
+const LAND := preload("res://assets/audio/enemies/skeleton/gear_sword.wav")
+const JOINT := preload("res://assets/audio/enemies/skeleton/gear_joint.wav")
+const GEAR: Array[AudioStream] = [PLATE, LEATHER, JOINT, CHAIN, PLATE, LEATHER, CHAIN]
+
+var _count: int = 0
+var _harness: int
+var _armor_sound := AudioStreamPlayer3D.new()
+
+
 var _step_pitch: float = 1.0
 
 @onready var _foot: AudioStreamPlayer3D = $Footstep
@@ -17,7 +31,38 @@ var _step_pitch: float = 1.0
 @onready var _emergence: AudioStreamPlayer3D = $Emergence
 
 
+func _ready() -> void:
+	_armor_sound.unit_size = 3.2
+	_armor_sound.max_distance = 15.0
+	_armor_sound.position.y = 1.0
+	add_child(_armor_sound)
+
+
+func play_gear(clip: AudioStream, volume: float) -> void:
+	_armor_sound.stream = clip
+	_armor_sound.volume_db = volume
+	_armor_sound.pitch_scale = randf_range(0.90, 1.10)
+	_armor_sound.play()
+
+
+static func watch_landing(body: RigidBody3D, metal: bool) -> void:
+	body.contact_monitor = true
+	body.max_contacts_reported = 1
+	var sound := AudioStreamPlayer3D.new()
+	body.add_child(sound)
+	sound.stream = LAND if metal else LEATHER
+	sound.unit_size = 3.5
+	sound.max_distance = 18.0
+	sound.volume_db = -12.0
+	sound.pitch_scale = randf_range(0.79, 1.02)
+	body.body_entered.connect(func(_other: Node) -> void:
+		body.set_deferred("contact_monitor", false)
+		sound.play()
+	, CONNECT_ONE_SHOT)
+
+
 func configure(is_archer: bool) -> void:
+	_harness = get_node("../Limbs").get_meta("harness")
 	_step_pitch = 1.09 if is_archer else 0.95
 	_emergence.stream = ARCHER_EMERGE if is_archer else SWORDSMAN_EMERGE
 
@@ -31,6 +76,11 @@ func play_footstep(at: Vector3) -> void:
 	_foot.pitch_scale = _step_pitch * randf_range(0.94, 1.06)
 	_foot.stream = STEP
 	_foot.play()
+	_count += 1
+	if _count % 2 == 0:
+		play_gear(GEAR[_harness], -12.0)
+	elif _count % 5 == 0 and _harness == Armor.Harness.GUARD:
+		play_gear(CHAIN, -17.0)
 
 
 func play_windup(is_archer: bool) -> void:
@@ -43,6 +93,10 @@ func play_release(is_archer: bool) -> void:
 	_attack.stream = BOW_RELEASE if is_archer else SWORD_SWING
 	_attack.volume_db = -7.0
 	_attack.play()
+
+
+func parried() -> void:
+	play_gear(SCRAPE, -10.0)
 
 
 func cancel_attack() -> void:
