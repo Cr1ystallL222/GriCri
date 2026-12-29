@@ -24,7 +24,8 @@ const TWO_HANDED_IDS: Array[StringName] = [&"greataxe", &"warhammer"]
 @export var throw_speed: float = 24.0
 
 @onready var weapon_mount: Node3D = $WeaponMount
-@onready var left_gauntlet: Node3D = $LeftGauntlet
+@onready var left_gauntlet: Node3D = $WeaponMount/LeftGauntlet
+@onready var right_gauntlet: Node3D = $WeaponMount/RightGauntlet
 @onready var trail_base: Marker3D = $WeaponMount/TrailBase
 @onready var trail_tip: Marker3D = $WeaponMount/TrailTip
 @onready var weapon_trail: WeaponTrail = $WeaponTrail
@@ -64,6 +65,15 @@ var _throw_key_was_down: bool = false
 var _swing_is_heavy: bool = false
 var _swing_duration: float = 0.25
 var _sway_offset: Vector2 = Vector2.ZERO
+var _draw_timer: float = 0.0
+var _recoil_pos: Vector3 = Vector3.ZERO
+var _recoil_rot: Vector3 = Vector3.ZERO
+var _idle_time: float = 0.0
+var _walk_bob_time: float = 0.0
+var _move_speed: float = 0.0
+var _is_grounded: bool = true
+var _strafe_input: float = 0.0
+var _last_combo_used: int = 0
 
 
 func _ready() -> void:
@@ -103,8 +113,19 @@ func setup(owner_player: PlayerController, spawner: GibSpawner, audio: CombatAud
 
 
 func add_look_sway(mouse_delta: Vector2) -> void:
-	_sway_offset.x = clampf(_sway_offset.x - mouse_delta.x * 0.0018, -0.055, 0.055)
-	_sway_offset.y = clampf(_sway_offset.y + mouse_delta.y * 0.0014, -0.04, 0.04)
+	_sway_offset.x = clampf(_sway_offset.x - mouse_delta.x * 0.0022, -0.065, 0.065)
+	_sway_offset.y = clampf(_sway_offset.y + mouse_delta.y * 0.0018, -0.05, 0.05)
+
+
+func set_locomotion_state(horiz_speed: float, grounded: bool, input_vec: Vector2) -> void:
+	_move_speed = horiz_speed
+	_is_grounded = grounded
+	_strafe_input = input_vec.x
+
+
+func add_movement_impulse(pos_kick: Vector3, rot_kick: Vector3) -> void:
+	_recoil_pos += pos_kick
+	_recoil_rot += rot_kick
 
 
 func equip_weapon(index: int, play_sfx: bool = true) -> void:
@@ -127,6 +148,7 @@ func equip_weapon(index: int, play_sfx: bool = true) -> void:
 			weapon_mount.add_child(_viewmodel_instance)
 
 	_update_hitbox_reach()
+	_draw_timer = 0.28
 	if play_sfx and combat_audio != null:
 		combat_audio.play(&"weapon_draw", -6.0, 0.06)
 	EventBus.weapon_changed.emit(current_weapon)
@@ -289,8 +311,9 @@ func _start_swing(is_heavy: bool) -> void:
 		return
 
 	_swing_is_heavy = is_heavy
+	_last_combo_used = _combo_step
 	var speed: float = maxf(0.25, current_weapon.attack_speed * _get_effective_speed_mult())
-	_swing_duration = (0.34 if is_heavy else 0.22) / speed
+	_swing_duration = (0.38 if is_heavy else 0.26) / speed
 	_state_timer = _swing_duration
 	state = CombatState.SWINGING
 
@@ -379,6 +402,7 @@ func try_parry_incoming(damage_data: DamageData) -> bool:
 	player.trigger_hitstop(0.085)
 	player.add_camera_shake(0.32)
 	player.trigger_screen_flash(Color(1.0, 0.86, 0.42), 0.35)
+	add_movement_impulse(Vector3(0.05, 0.06, 0.14), Vector3(0.35, -0.25, 0.25))
 	_add_rage(0.32)
 
 	var attacker: Node = damage_data.source
@@ -454,6 +478,7 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 
 	# Обычное или тяжёлое попадание
 	_add_rage(0.24 if damage_data.is_heavy else 0.14)
+	add_movement_impulse(Vector3(0.0, -0.03, 0.08), Vector3(0.18 if damage_data.is_heavy else 0.09, 0.0, 0.0))
 	var hitstop_time: float = 0.06 if damage_data.is_heavy else 0.03
 	player.trigger_hitstop(hitstop_time)
 	player.add_camera_shake(0.32 if damage_data.is_heavy else 0.16)
@@ -511,55 +536,153 @@ func _apply_modifier_dict(mods: Dictionary) -> void:
 		dismember_chance_bonus += float(mods["player_dismember_chance_bonus"])
 
 
-func _update_viewmodel_pose(delta: float) -> void:
-	_sway_offset = _sway_offset.lerp(Vector2.ZERO, minf(1.0, delta * 10.0))
+func _ease_out_expo(t: float) -> float:
+	if t >= 1.0:
+		return 1.0
+	return 1.0 - pow(2.0, -10.0 * t)
 
-	var target_pos: Vector3 = _mount_rest_pos + Vector3(_sway_offset.x, _sway_offset.y, 0.0)
-	var target_rot: Vector3 = _mount_rest_rot + Vector3(-0.22, 0.12, 0.08)
+
+func _ease_in_out_cubic(t: float) -> float:
+	if t < 0.5:
+		return 4.0 * t * t * t
+	return 1.0 - pow(-2.0 * t + 2.0, 3.0) * 0.5
+
+
+func _update_viewmodel_pose(delta: float) -> void:
+	_idle_time += delta
+	_sway_offset = _sway_offset.lerp(Vector2.ZERO, minf(1.0, delta * 9.0))
+	_recoil_pos = _recoil_pos.lerp(Vector3.ZERO, minf(1.0, delta * 11.0))
+	_recoil_rot = _recoil_rot.lerp(Vector3.ZERO, minf(1.0, delta * 11.0))
+	if _draw_timer > 0.0:
+		_draw_timer = maxf(0.0, _draw_timer - delta)
+
+	# Дыхание + фигура-восьмёрка при ходьбе
+	var breathe_y: float = sin(_idle_time * 2.1) * 0.008
+	var breathe_rot: float = cos(_idle_time * 2.1) * 0.015
+	var walk_offset: Vector3 = Vector3.ZERO
+	var walk_rot: Vector3 = Vector3.ZERO
+	if _is_grounded and _move_speed > 0.4:
+		var speed_factor: float = clampf(_move_speed / 6.2, 0.0, 1.3)
+		_walk_bob_time += delta * (7.5 + speed_factor * 2.5)
+		walk_offset = Vector3(
+			cos(_walk_bob_time * 0.5) * 0.022 * speed_factor,
+			absf(sin(_walk_bob_time * 0.5)) * -0.026 * speed_factor,
+			0.0
+		)
+		walk_rot = Vector3(
+			sin(_walk_bob_time) * 0.025 * speed_factor,
+			0.0,
+			cos(_walk_bob_time * 0.5) * 0.03 * speed_factor - _strafe_input * 0.055
+		)
+
+	var is_two_handed: bool = current_weapon != null and current_weapon.id in TWO_HANDED_IDS
+	var base_pos: Vector3 = _mount_rest_pos + (Vector3(-0.04, -0.04, -0.04) if is_two_handed else Vector3.ZERO)
+	var base_rot: Vector3 = _mount_rest_rot + (Vector3(-0.26, 0.16, 0.14) if is_two_handed else Vector3(-0.20, 0.10, 0.07))
+
+	var target_pos: Vector3 = base_pos + walk_offset + Vector3(_sway_offset.x, _sway_offset.y + breathe_y, 0.0) + _recoil_pos
+	var target_rot: Vector3 = base_rot + walk_rot + Vector3(breathe_rot, _sway_offset.x * 1.4, -_sway_offset.x * 1.8) + _recoil_rot
+
+	# Анимация доставания оружия снизу
+	if _draw_timer > 0.0:
+		var dt: float = _draw_timer / 0.28
+		var ease_d: float = dt * dt
+		target_pos += Vector3(0.06 * ease_d, -0.42 * ease_d, 0.12 * ease_d)
+		target_rot += Vector3(-0.75 * ease_d, 0.25 * ease_d, -0.3 * ease_d)
+
+	var pos_speed: float = 15.0
+	var rot_speed: float = 15.0
 
 	if _throw_anim_timer > 0.0:
-		target_pos += Vector3(-0.12, 0.06, -0.35)
-		target_rot += Vector3(-0.8, 0.0, 0.0)
+		var tp: float = 1.0 - (_throw_anim_timer / 0.24)
+		var snap: float = _ease_out_expo(tp)
+		target_pos += Vector3(-0.14 * snap, 0.08 * (1.0 - snap), -0.38 * snap)
+		target_rot += Vector3(-0.95 * snap, 0.12, 0.0)
+		pos_speed = 32.0
+		rot_speed = 32.0
 	elif current_weapon != null:
 		match state:
 			CombatState.CHARGING:
 				var effective_charge: float = current_weapon.heavy_charge_time / maxf(0.4, _get_effective_speed_mult())
-				var t: float = clampf(_charge_timer / maxf(0.05, effective_charge), 0.0, 1.0)
+				var raw_t: float = clampf(_charge_timer / maxf(0.05, effective_charge), 0.0, 1.0)
+				var t: float = _ease_in_out_cubic(raw_t)
 				if current_weapon.id == &"rapier":
-					target_pos += Vector3(0.04 * t, 0.02 * t, 0.24 * t)
-					target_rot = Vector3(-1.35 * t - 0.2, 0.05, 0.0)
+					target_pos += Vector3(0.06 * t, 0.04 * t, 0.28 * t)
+					target_rot = Vector3(-1.32 * t - 0.22, 0.08 * t, -0.08 * t)
 				else:
-					target_pos += Vector3(0.08 * t, 0.24 * t, 0.12 * t)
-					target_rot += Vector3(0.65 * t, -0.15 * t, -0.22 * t)
-				# Дрожь полностью заряженного тяжёлого удара
+					target_pos += Vector3(0.14 * t, 0.28 * t, 0.16 * t)
+					target_rot = Vector3(0.72 * t - 0.15, -0.22 * t, -0.34 * t)
 				if _heavy_ready_notified:
-					target_pos += Vector3(randf_range(-0.012, 0.012), randf_range(-0.012, 0.012), 0.0)
+					target_pos += Vector3(randf_range(-0.011, 0.011), randf_range(-0.011, 0.011), 0.0)
+				pos_speed = 11.0
+				rot_speed = 11.0
 			CombatState.SWINGING:
-				var progress: float = 1.0 - clampf(_state_timer / maxf(0.01, _swing_duration), 0.0, 1.0)
-				var arc: float = sin(progress * PI)
+				var p: float = 1.0 - clampf(_state_timer / maxf(0.01, _swing_duration), 0.0, 1.0)
+				# 3 фазы: 0..0.18 короткий замах (anticipation), 0.18..0.72 взрывной удар, 0.72..1.0 инерция (follow-through)
 				if current_weapon.id == &"rapier":
-					var thrust_dist: float = 0.58 if _swing_is_heavy else 0.42
-					target_pos += Vector3(-0.18 * arc, 0.04 * arc, -thrust_dist * arc)
-					target_rot = Vector3(-1.48, 0.0, 0.12 * (1.0 - arc))
+					if p < 0.18:
+						var w: float = p / 0.18
+						target_pos += Vector3(0.04 * w, 0.02 * w, 0.14 * w)
+						target_rot = Vector3(-1.35, 0.05, 0.0)
+					else:
+						var s: float = _ease_out_expo((p - 0.18) / 0.82)
+						var thrust_dist: float = 0.62 if _swing_is_heavy else 0.48
+						var retract: float = clampf((p - 0.68) / 0.32, 0.0, 1.0)
+						var ext: float = s * (1.0 - retract * 0.55)
+						target_pos += Vector3(-0.20 * ext, 0.05 * ext, -thrust_dist * ext)
+						target_rot = Vector3(-1.50, 0.0, 0.18 * (1.0 - ext))
 				elif _swing_is_heavy:
-					var cleave: float = lerpf(0.55, -1.65, clampf(progress * 1.25, 0.0, 1.0))
-					target_pos += Vector3(-0.24 * progress, lerpf(0.2, -0.22, progress), -0.34 * arc)
-					target_rot = Vector3(cleave, 0.0, 0.18 * (1.0 - progress))
+					var snap: float = _ease_out_expo(clampf(p / 0.68, 0.0, 1.0))
+					var follow: float = clampf((p - 0.68) / 0.32, 0.0, 1.0)
+					var cleave_x: float = lerpf(0.75, -1.78, snap) + follow * 0.14
+					target_pos += Vector3(lerpf(0.12, -0.26, snap), lerpf(0.26, -0.26, snap), -0.38 * sin(snap * PI))
+					target_rot = Vector3(cleave_x, lerpf(-0.18, 0.12, snap), lerpf(-0.28, 0.22, snap))
 				else:
-					var dir: float = 1.0 if (_combo_step % 2 == 0) else -1.0
-					var sweep: float = lerpf(-0.9, 1.0, clampf(progress * 1.2, 0.0, 1.0))
-					target_pos += Vector3(-0.38 * dir * sweep * 0.5, -0.06 * arc, -0.26 * arc)
-					target_rot = Vector3(-1.05 * arc - 0.35, 0.35 * dir * sweep, 1.05 * dir * sweep)
+					# 3 разных удара в серии комбо!
+					if _last_combo_used == 0:
+						# Удар 1: диагональ сверху-справа налево-вниз
+						if p < 0.16:
+							var w: float = p / 0.16
+							target_pos += Vector3(0.18 * w, 0.14 * w, 0.08 * w)
+							target_rot = Vector3(0.22 * w - 0.2, -0.35 * w, -0.55 * w)
+						else:
+							var s: float = _ease_out_expo((p - 0.16) / 0.84)
+							target_pos += Vector3(lerpf(0.18, -0.44, s), lerpf(0.14, -0.18, s), -0.30 * sin(s * PI))
+							target_rot = Vector3(lerpf(0.05, -1.35, s), lerpf(-0.35, 0.68, s), lerpf(-0.55, 1.25, s))
+					elif _last_combo_used == 1:
+						# Удар 2: обратный резкий взмах слева направо
+						if p < 0.16:
+							var w: float = p / 0.16
+							target_pos += Vector3(-0.36 * w, -0.06 * w, 0.06 * w)
+							target_rot = Vector3(-0.45 * w - 0.2, 0.55 * w, 1.15 * w)
+						else:
+							var s: float = _ease_out_expo((p - 0.16) / 0.84)
+							target_pos += Vector3(lerpf(-0.36, 0.24, s), lerpf(-0.06, 0.10, s), -0.28 * sin(s * PI))
+							target_rot = Vector3(lerpf(-0.65, -1.15, s), lerpf(0.55, -0.55, s), lerpf(1.15, -0.85, s))
+					else:
+						# Удар 3: финишёр — рубящий удар сверху по центру
+						if p < 0.20:
+							var w: float = p / 0.20
+							target_pos += Vector3(0.04 * w, 0.24 * w, 0.10 * w)
+							target_rot = Vector3(0.55 * w - 0.1, 0.0, -0.12 * w)
+						else:
+							var s: float = _ease_out_expo((p - 0.20) / 0.80)
+							target_pos += Vector3(-0.18 * s, lerpf(0.24, -0.24, s), -0.34 * sin(s * PI))
+							target_rot = Vector3(lerpf(0.45, -1.62, s), 0.10 * s, 0.18 * s)
+				pos_speed = 38.0
+				rot_speed = 38.0
 			CombatState.BLOCKING:
-				target_pos = Vector3(-0.08, -0.14, -0.44)
-				target_rot = Vector3(-0.2, 0.35, 1.15)
+				target_pos = Vector3(-0.06, -0.14, -0.44) + _recoil_pos
+				target_rot = Vector3(-0.22, 0.38, 1.18) + _recoil_rot
+				pos_speed = 24.0
+				rot_speed = 24.0
 			CombatState.RECOVERING:
-				target_pos += Vector3(0.0, -0.06, 0.05)
-				target_rot += Vector3(-0.18, 0.0, 0.0)
+				target_pos += Vector3(-0.04, -0.07, 0.05)
+				target_rot += Vector3(-0.16, 0.06, 0.08)
+				pos_speed = 10.0
+				rot_speed = 10.0
 
-	var lerp_speed: float = 28.0 if state == CombatState.SWINGING else 14.0
-	weapon_mount.position = weapon_mount.position.lerp(target_pos, minf(1.0, delta * lerp_speed))
-	weapon_mount.rotation = weapon_mount.rotation.lerp(target_rot, minf(1.0, delta * lerp_speed))
+	weapon_mount.position = weapon_mount.position.lerp(target_pos, minf(1.0, delta * pos_speed))
+	weapon_mount.rotation = weapon_mount.rotation.lerp(target_rot, minf(1.0, delta * rot_speed))
 
 
 func _update_left_gauntlet_pose(delta: float) -> void:
@@ -567,20 +690,20 @@ func _update_left_gauntlet_pose(delta: float) -> void:
 		return
 
 	var is_two_handed: bool = current_weapon != null and current_weapon.id in TWO_HANDED_IDS
-	# Для одноручного оружия левая рука опущена чуть ниже края экрана, чтобы не мешать обзору
-	var target_pos: Vector3 = Vector3(-0.34, -0.56, -0.44) + Vector3(_sway_offset.x * 0.7, _sway_offset.y * 0.7, 0.0)
-	var target_rot: Vector3 = Vector3(0.08, -0.15, -0.12)
-
-	if _throw_anim_timer > 0.0:
-		target_pos = Vector3(-0.22, -0.34, -0.58)
-		target_rot = Vector3(-0.15, -0.2, 0.05)
+	if is_two_handed:
+		# Жёстко сидит на нижней части древка внутри WeaponMount — идеально движется в унисон с оружием!
+		left_gauntlet.visible = true
+		var target_pos: Vector3 = Vector3(0.0, -0.24, 0.0)
+		var target_rot: Vector3 = Vector3(0.0, 0.0, 0.0)
+		left_gauntlet.position = left_gauntlet.position.lerp(target_pos, minf(1.0, delta * 24.0))
+		left_gauntlet.rotation = left_gauntlet.rotation.lerp(target_rot, minf(1.0, delta * 24.0))
 	elif state == CombatState.BLOCKING:
-		target_pos = Vector3(-0.20, -0.28, -0.48)
-		target_rot = Vector3(-0.12, -0.35, -0.28)
-	elif is_two_handed:
-		# Левая латная перчатка обхватывает нижнюю часть древка топора / молота
-		target_pos = weapon_mount.position + Vector3(-0.02, -0.26, 0.02)
-		target_rot = weapon_mount.rotation + Vector3(0.05, -0.18, 0.0)
-
-	left_gauntlet.position = left_gauntlet.position.lerp(target_pos, minf(1.0, delta * 16.0))
-	left_gauntlet.rotation = left_gauntlet.rotation.lerp(target_rot, minf(1.0, delta * 16.0))
+		# При блоке одноручным оружием левая латная перчатка подпирает гарду / прикрывает стойку
+		left_gauntlet.visible = true
+		var target_pos: Vector3 = Vector3(-0.08, -0.18, 0.06)
+		var target_rot: Vector3 = Vector3(0.18, -0.35, -0.12)
+		left_gauntlet.position = left_gauntlet.position.lerp(target_pos, minf(1.0, delta * 22.0))
+		left_gauntlet.rotation = left_gauntlet.rotation.lerp(target_rot, minf(1.0, delta * 22.0))
+	else:
+		# Для одноручного меча / рапиры в обычной стойке левая рука убрана, чтобы не болталась в кадре
+		left_gauntlet.visible = false

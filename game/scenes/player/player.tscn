@@ -56,16 +56,16 @@ script = ExtResource("4_combat")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.36, -0.34, -0.58)
 
 [node name="RightGauntlet" parent="Head/Camera3D/CombatController/WeaponMount" instance=ExtResource("9_gauntlet")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.07, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.06, 0)
+
+[node name="LeftGauntlet" parent="Head/Camera3D/CombatController/WeaponMount" instance=ExtResource("9_gauntlet")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.24, 0)
 
 [node name="TrailBase" type="Marker3D" parent="Head/Camera3D/CombatController/WeaponMount"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.14, 0)
 
 [node name="TrailTip" type="Marker3D" parent="Head/Camera3D/CombatController/WeaponMount"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.92, 0)
-
-[node name="LeftGauntlet" parent="Head/Camera3D/CombatController" instance=ExtResource("9_gauntlet")]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, 1, -0.38, -0.46, -0.48)
 
 [node name="WeaponTrail" type="MeshInstance3D" parent="Head/Camera3D/CombatController"]
 script = ExtResource("10_trail")

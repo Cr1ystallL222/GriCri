@@ -53,6 +53,7 @@ var _headbob_time: float = 0.0
 var _camera_trauma: float = 0.0
 var _flash_intensity: float = 0.0
 var _hitstop_active: bool = false
+var _was_on_floor: bool = true
 
 
 func _ready() -> void:
@@ -139,6 +140,12 @@ func _physics_process(delta: float) -> void:
 		velocity.z = lerpf(velocity.z, target_vel.z, minf(1.0, accel * delta))
 
 	move_and_slide()
+	if is_on_floor() and not _was_on_floor:
+		combat.add_movement_impulse(Vector3(0.0, -0.11, 0.03), Vector3(-0.14, 0.0, 0.0))
+	elif not is_on_floor() and _was_on_floor and velocity.y > 1.0:
+		combat.add_movement_impulse(Vector3(0.0, -0.05, 0.02), Vector3(0.08, 0.0, 0.0))
+	_was_on_floor = is_on_floor()
+	combat.set_locomotion_state(Vector2(velocity.x, velocity.z).length(), is_on_floor(), input_vec)
 	_update_camera_juice(delta, input_vec)
 
 
