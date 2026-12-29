@@ -246,6 +246,114 @@ func spawn_slam_dust(world_pos: Vector3, count: int = 24) -> void:
 	get_tree().create_timer(1.1).timeout.connect(dust.queue_free)
 
 
+func spawn_shockwave_ring(world_pos: Vector3, max_radius: float = 2.65, tint: Color = Color(0.78, 0.72, 0.62, 0.90)) -> void:
+	var root: Node3D = get_tree().current_scene as Node3D
+	if root == null or not is_inside_tree():
+		return
+
+	# Привязываем ударный круг строго к каменному полу
+	var floor_pos: Vector3 = world_pos
+	var ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		world_pos + Vector3.UP * 1.2,
+		world_pos + Vector3.DOWN * 3.5,
+		WORLD_MASK
+	)
+	var hit: Dictionary = root.get_world_3d().direct_space_state.intersect_ray(ray)
+	if not hit.is_empty():
+		floor_pos = hit["position"] as Vector3
+
+	var holder: Node3D = Node3D.new()
+	holder.name = "ShockwaveDustRing"
+	root.add_child(holder)
+	holder.global_position = floor_pos + Vector3(0.0, 0.05, 0.0)
+
+	# 1. Внешний толстый пылевой вал (ровно по радиусу AoE-сплэша!)
+	var outer_mesh: TorusMesh = TorusMesh.new()
+	outer_mesh.inner_radius = maxf(0.1, max_radius - 0.34)
+	outer_mesh.outer_radius = max_radius
+	outer_mesh.rings = 32
+	outer_mesh.ring_segments = 10
+	var outer_mat: StandardMaterial3D = StandardMaterial3D.new()
+	outer_mat.albedo_color = tint
+	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outer_mat.emission_enabled = true
+	outer_mat.emission = Color(tint.r, tint.g, tint.b) * 0.65
+	outer_mat.emission_energy_multiplier = 1.25
+	var outer_mi: MeshInstance3D = MeshInstance3D.new()
+	outer_mi.mesh = outer_mesh
+	outer_mi.material_override = outer_mat
+	outer_mi.scale = Vector3(0.12, 1.35, 0.12)
+	outer_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(outer_mi)
+
+	# 2. Внутреннее яркое ударное кольцо (показывает эпицентр и волну)
+	var inner_mesh: TorusMesh = TorusMesh.new()
+	inner_mesh.inner_radius = maxf(0.1, max_radius * 0.84 - 0.14)
+	inner_mesh.outer_radius = max_radius * 0.84
+	inner_mesh.rings = 28
+	inner_mesh.ring_segments = 8
+	var inner_mat: StandardMaterial3D = StandardMaterial3D.new()
+	inner_mat.albedo_color = Color(1.0, 0.84, 0.56, 0.92)
+	inner_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	inner_mat.emission_enabled = true
+	inner_mat.emission = Color(1.0, 0.72, 0.35)
+	inner_mat.emission_energy_multiplier = 2.4
+	var inner_mi: MeshInstance3D = MeshInstance3D.new()
+	inner_mi.mesh = inner_mesh
+	inner_mi.material_override = inner_mat
+	inner_mi.position.y = 0.03
+	inner_mi.scale = Vector3(0.10, 0.65, 0.10)
+	inner_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(inner_mi)
+
+	# 3. Кольцевой веер пыли и каменной крошки, летящий вдоль пола во все стороны!
+	var rim_dust: CPUParticles3D = CPUParticles3D.new()
+	var chip_mesh: BoxMesh = BoxMesh.new()
+	chip_mesh.size = Vector3(0.13, 0.09, 0.13)
+	var chip_mat: StandardMaterial3D = StandardMaterial3D.new()
+	chip_mat.albedo_color = Color(tint.r * 0.85, tint.g * 0.85, tint.b * 0.85, 0.88)
+	chip_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	chip_mesh.material = chip_mat
+	rim_dust.mesh = chip_mesh
+	rim_dust.amount = 28
+	rim_dust.one_shot = true
+	rim_dust.explosiveness = 0.96
+	rim_dust.lifetime = 0.52
+	rim_dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	rim_dust.emission_ring_axis = Vector3.UP
+	rim_dust.emission_ring_radius = max_radius * 0.32
+	rim_dust.emission_ring_inner_radius = max_radius * 0.18
+	rim_dust.emission_ring_height = 0.08
+	rim_dust.direction = Vector3.UP
+	rim_dust.spread = 88.0
+	rim_dust.initial_velocity_min = max_radius * 1.4
+	rim_dust.initial_velocity_max = max_radius * 2.4
+	rim_dust.gravity = Vector3(0.0, -9.0, 0.0)
+	rim_dust.emitting = true
+	holder.add_child(rim_dust)
+
+	# Короткая ударная вспышка света на полу
+	var flash: OmniLight3D = OmniLight3D.new()
+	flash.light_color = Color(1.0, 0.78, 0.45)
+	flash.light_energy = 4.2
+	flash.omni_range = max_radius * 2.2
+	flash.position.y = 0.35
+	holder.add_child(flash)
+
+	var tw: Tween = holder.create_tween().set_parallel(true)
+	tw.tween_property(outer_mi, "scale", Vector3(1.0, 0.28, 1.0), 0.32).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	tw.tween_property(outer_mat, "albedo_color:a", 0.0, 0.44).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(inner_mi, "scale", Vector3(1.06, 0.18, 1.06), 0.26).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	tw.tween_property(inner_mat, "albedo_color:a", 0.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(flash, "light_energy", 0.0, 0.24).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	get_tree().create_timer(0.68).timeout.connect(func() -> void:
+		if is_instance_valid(holder):
+			holder.queue_free()
+	)
+
+
 func spawn_limb_gib(position: Vector3, normal: Vector3, limb_zone: StringName) -> void:
 	var root: Node = get_tree().current_scene
 	if root == null:

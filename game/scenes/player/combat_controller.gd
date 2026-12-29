@@ -89,8 +89,11 @@ var _vm_blood_mats: Array[Dictionary] = []
 var _rapier_aim: Vector2 = Vector2.ZERO
 var _rapier_vel: Vector2 = Vector2.ZERO
 var _rapier_motion_accum: float = 0.0
+var _rapier_thrust_anim: float = 0.0
 var _rapier_slash_sfx_cd: float = 0.0
 var _rapier_hit_cooldowns: Dictionary = {}
+var _rapier_reticle: MeshInstance3D = null
+var _rapier_reticle_mat: StandardMaterial3D = null
 var _sway_offset: Vector2 = Vector2.ZERO
 var _draw_timer: float = 0.0
 var _recoil_pos: Vector3 = Vector3.ZERO
@@ -290,8 +293,9 @@ func _perform_heavy_aoe_splash() -> void:
 	var center: Vector3 = player.global_position + fwd * 1.9 + Vector3(0.0, 0.75, 0.0)
 
 	if gib_spawner != null:
-		gib_spawner.spawn_slam_dust(Vector3(center.x, player.global_position.y, center.z), 26)
-	player.add_camera_shake(0.28)
+		var ring_tint: Color = Color(0.86, 0.76, 0.56, 0.90) if current_weapon.id == &"warhammer" else Color(0.76, 0.66, 0.60, 0.88)
+		gib_spawner.spawn_shockwave_ring(Vector3(center.x, player.global_position.y, center.z), 2.65, ring_tint)
+	player.add_camera_shake(0.32)
 
 	var shape: SphereShape3D = SphereShape3D.new()
 	shape.radius = 2.65
@@ -579,23 +583,54 @@ func is_rapier_slowmo() -> bool:
 func steer_rapier_slowmo(mouse_delta: Vector2) -> void:
 	if state != CombatState.RAPIER_SLOWMO:
 		return
-	var step: Vector2 = Vector2(mouse_delta.x * 0.0044, -mouse_delta.y * 0.0044)
-	_rapier_aim.x = clampf(_rapier_aim.x + step.x, -1.0, 1.0)
-	_rapier_aim.y = clampf(_rapier_aim.y + step.y, -0.85, 0.85)
-	_rapier_vel = _rapier_vel.lerp(step * 42.0, 0.55)
-	_rapier_motion_accum = minf(1.0, _rapier_motion_accum + step.length() * 1.45)
+	# Плавное визуальное опережение клинка за поворотом камеры + накопление энергии взмаха
+	var step: Vector2 = Vector2(mouse_delta.x * 0.0032, -mouse_delta.y * 0.0032)
+	_rapier_vel = _rapier_vel.lerp(step * 34.0, 0.52)
+	_rapier_aim.x = clampf(_rapier_aim.x + step.x * 0.65, -0.45, 0.45)
+	_rapier_aim.y = clampf(_rapier_aim.y + step.y * 0.65, -0.35, 0.35)
+	_rapier_motion_accum = minf(1.0, _rapier_motion_accum + step.length() * 2.2)
+
+
+func _ensure_rapier_reticle() -> void:
+	if is_instance_valid(_rapier_reticle):
+		return
+	var root: Node = get_tree().current_scene
+	if root == null:
+		return
+	_rapier_reticle = MeshInstance3D.new()
+	_rapier_reticle.name = "RapierFocusReticle"
+	var sphere: SphereMesh = SphereMesh.new()
+	sphere.radius = 0.045
+	sphere.height = 0.09
+	sphere.radial_segments = 8
+	sphere.rings = 4
+	_rapier_reticle_mat = StandardMaterial3D.new()
+	_rapier_reticle_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_rapier_reticle_mat.no_depth_test = true
+	_rapier_reticle_mat.albedo_color = Color(0.75, 0.95, 1.0)
+	_rapier_reticle_mat.emission_enabled = true
+	_rapier_reticle_mat.emission = Color(0.75, 0.95, 1.0)
+	_rapier_reticle_mat.emission_energy_multiplier = 3.5
+	_rapier_reticle.mesh = sphere
+	_rapier_reticle.material_override = _rapier_reticle_mat
+	_rapier_reticle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(_rapier_reticle)
 
 
 func _enter_rapier_slowmo() -> void:
 	state = CombatState.RAPIER_SLOWMO
 	_rapier_aim = Vector2.ZERO
 	_rapier_vel = Vector2.ZERO
-	_rapier_motion_accum = 0.0
+	_rapier_motion_accum = 0.08
+	_rapier_thrust_anim = 0.0
 	_rapier_slash_sfx_cd = 0.0
 	_rapier_hit_cooldowns.clear()
 	Engine.time_scale = RAPIER_SLOWMO_SCALE
+	_ensure_rapier_reticle()
+	if is_instance_valid(_rapier_reticle):
+		_rapier_reticle.visible = true
 	if player != null:
-		player.set_execution_fov_zoom(-7.0)
+		player.set_execution_fov_zoom(-8.0)
 		player.trigger_screen_flash(Color(0.55, 0.82, 1.0), 0.14)
 	if weapon_trail != null:
 		weapon_trail.start_trail(Color(0.76, 0.94, 1.0, 0.92), 0.28)
@@ -608,8 +643,11 @@ func cancel_rapier_slowmo(from_kill: bool = false) -> void:
 		return
 	Engine.time_scale = 1.0
 	state = CombatState.RECOVERING
-	_state_timer = 0.16
+	_state_timer = 0.14
 	_rapier_hit_cooldowns.clear()
+	_rapier_thrust_anim = 0.0
+	if is_instance_valid(_rapier_reticle):
+		_rapier_reticle.visible = false
 	if weapon_trail != null:
 		weapon_trail.stop_trail()
 	if player != null:
@@ -625,17 +663,18 @@ func _on_enemy_killed_during_slowmo(_enemy: Node, _is_execution: bool, _souls: i
 
 
 func _process_rapier_slowmo(delta: float) -> void:
-	# Выход по отпусканию ЛКМ или смене оружия
 	if not Input.is_action_pressed("attack_primary") or current_weapon == null or current_weapon.id != &"rapier":
 		cancel_rapier_slowmo(false)
 		return
 
 	var real_dt: float = delta / maxf(Engine.time_scale, 0.04)
+	# Рапира мягко возвращается в центр прицела, когда мышь останавливается
+	_rapier_aim = _rapier_aim.lerp(Vector2.ZERO, minf(1.0, real_dt * 8.5))
 	_rapier_vel = _rapier_vel.lerp(Vector2.ZERO, minf(1.0, real_dt * 12.0))
-	_rapier_motion_accum = maxf(0.0, _rapier_motion_accum - real_dt * 0.55)
+	_rapier_thrust_anim = maxf(0.0, _rapier_thrust_anim - real_dt * 5.8)
+	_rapier_motion_accum = maxf(0.0, _rapier_motion_accum - real_dt * 0.45)
 	_rapier_slash_sfx_cd = maxf(0.0, _rapier_slash_sfx_cd - real_dt)
 
-	# Уменьшаем пер-конечность КД в реальном времени, чтобы можно было колоть врага сериями!
 	var keys: Array = _rapier_hit_cooldowns.keys()
 	for k: Variant in keys:
 		var rem: float = float(_rapier_hit_cooldowns[k]) - real_dt
@@ -644,14 +683,13 @@ func _process_rapier_slowmo(delta: float) -> void:
 		else:
 			_rapier_hit_cooldowns[k] = rem
 
-	if _rapier_vel.length() > 0.45 and _rapier_slash_sfx_cd <= 0.0:
-		_rapier_slash_sfx_cd = 0.20
+	if _rapier_vel.length() > 0.55 and _rapier_slash_sfx_cd <= 0.0:
+		_rapier_slash_sfx_cd = 0.22
 		if combat_audio != null:
 			combat_audio.play(&"swing_light", -7.5, 0.14)
 
-	# Если игрок активно ведёт рапирой — проверяем точные уколы и выбивание оружия!
-	if _rapier_motion_accum >= 0.05:
-		_check_rapier_precision_hits()
+	# Всегда обновляем 3D-метку прицела на конечности врага и наносим быстрый укол при наведении/проводке!
+	_check_rapier_precision_hits()
 
 
 func _check_rapier_precision_hits() -> void:
@@ -659,12 +697,9 @@ func _check_rapier_precision_hits() -> void:
 		return
 	var cam: Camera3D = player.camera
 	var origin: Vector3 = cam.global_position
-	var aim_dir: Vector3 = (
-		-cam.global_basis.z
-		+ cam.global_basis.x * (_rapier_aim.x * 0.56)
-		+ cam.global_basis.y * (_rapier_aim.y * 0.42)
-	).normalized()
-	var reach: float = current_weapon.reach + 0.65
+	# Строго в центр прицела камеры — идеально предсказуемо и удобно!
+	var aim_dir: Vector3 = -cam.global_basis.z
+	var reach: float = current_weapon.reach + 0.75
 	var space: PhysicsDirectSpaceState3D = player.get_world_3d().direct_space_state
 
 	var wall_ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, origin + aim_dir * reach, 1)
@@ -672,7 +707,7 @@ func _check_rapier_precision_hits() -> void:
 	var max_dist: float = origin.distance_to(wall_hit["position"] as Vector3) if not wall_hit.is_empty() else reach
 
 	var hurtbox: HurtboxComponent = null
-	var hit_pos: Vector3 = origin + aim_dir * minf(max_dist, 1.8)
+	var hit_pos: Vector3 = origin + aim_dir * minf(max_dist, 2.2)
 	var hit_normal: Vector3 = -aim_dir
 
 	var ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, origin + aim_dir * max_dist, ENEMY_HURTBOX_MASK)
@@ -684,23 +719,46 @@ func _check_rapier_precision_hits() -> void:
 		hit_pos = res["position"] as Vector3
 		hit_normal = res["normal"] as Vector3
 	else:
-		var probe_dist: float = minf(max_dist, 2.2)
+		# Мягкий доводчик по центру луча (2 шага по дистанции), чтобы легко ловить тонкие руки скелетов!
 		var sp: SphereShape3D = SphereShape3D.new()
-		sp.radius = 0.22
+		sp.radius = 0.20
 		var q: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
 		q.shape = sp
-		q.transform = Transform3D(Basis.IDENTITY, origin + aim_dir * probe_dist)
 		q.collision_mask = ENEMY_HURTBOX_MASK
 		q.collide_with_areas = true
 		q.collide_with_bodies = false
-		var hits: Array[Dictionary] = space.intersect_shape(q, 4)
-		for h: Dictionary in hits:
-			if h["collider"] is HurtboxComponent:
-				hurtbox = h["collider"] as HurtboxComponent
-				hit_pos = hurtbox.global_position
+		for d_frac: float in [0.45, 0.78]:
+			var probe: Vector3 = origin + aim_dir * (max_dist * d_frac)
+			q.transform = Transform3D(Basis.IDENTITY, probe)
+			var hits: Array[Dictionary] = space.intersect_shape(q, 4)
+			for h: Dictionary in hits:
+				if h["collider"] is HurtboxComponent:
+					hurtbox = h["collider"] as HurtboxComponent
+					hit_pos = hurtbox.global_position
+					break
+			if hurtbox != null:
 				break
 
+	# Обновляем 3D-метку прицела: ЗОЛОТО = выбить оружие (рука), КРАСНЫЙ = укол/голова, ГОЛУБОЙ = пусто
+	if is_instance_valid(_rapier_reticle) and _rapier_reticle_mat != null:
+		_rapier_reticle.global_position = hit_pos
+		var col: Color = Color(0.65, 0.90, 1.0)
+		var sc: float = 0.75
+		if hurtbox != null and hurtbox.owner_actor != player:
+			if hurtbox.limb_zone in [&"arm_r", &"arm_l"]:
+				col = Color(1.0, 0.85, 0.25)
+				sc = 1.45
+			else:
+				col = Color(1.0, 0.20, 0.22)
+				sc = 1.25
+		_rapier_reticle_mat.albedo_color = col
+		_rapier_reticle_mat.emission = col
+		_rapier_reticle.scale = Vector3.ONE * sc
+
 	if hurtbox == null or hurtbox.owner_actor == null or hurtbox.owner_actor == player:
+		return
+	# Укол срабатывает, когда ты ведёшь прицелом по врагу!
+	if _rapier_motion_accum < 0.035:
 		return
 
 	var hb_id: int = hurtbox.get_instance_id()
@@ -708,6 +766,7 @@ func _check_rapier_precision_hits() -> void:
 		return
 	_rapier_hit_cooldowns[hb_id] = 0.14
 	_rapier_motion_accum = 0.0
+	_rapier_thrust_anim = 1.0
 
 	var is_weapon_arm: bool = hurtbox.limb_zone in [&"arm_r", &"arm_l"]
 	var is_head: bool = hurtbox.limb_zone == &"head"
@@ -716,7 +775,6 @@ func _check_rapier_precision_hits() -> void:
 	var dmg: DamageData = DamageData.new()
 	dmg.amount = dmg_amt
 	dmg.knockback_force = 2.5
-	# Точный срез по руке с оружием (arm_r / arm_l) выбивает оружие и отсекает кисть!
 	dmg.is_heavy = is_weapon_arm or is_head
 	dmg.is_execution = false
 	dmg.can_dismember = is_weapon_arm or is_head
@@ -728,8 +786,8 @@ func _check_rapier_precision_hits() -> void:
 
 	_add_rage(0.14)
 	_add_weapon_blood(0.24)
-	add_movement_impulse(Vector3(0.0, 0.0, 0.08), Vector3(0.10, randf_range(-0.08, 0.08), 0.0))
-	player.add_camera_shake(0.16 if is_weapon_arm else 0.09)
+	add_movement_impulse(Vector3(0.0, 0.0, 0.07), Vector3(0.08, randf_range(-0.07, 0.07), 0.0))
+	player.add_camera_shake(0.16 if is_weapon_arm else 0.08)
 
 	if combat_audio != null:
 		if is_weapon_arm:
@@ -749,6 +807,8 @@ func _check_rapier_precision_hits() -> void:
 func _exit_tree() -> void:
 	if Engine.time_scale != 1.0:
 		Engine.time_scale = 1.0
+	if is_instance_valid(_rapier_reticle):
+		_rapier_reticle.queue_free()
 
 
 func try_parry_incoming(damage_data: DamageData) -> bool:
@@ -1178,21 +1238,21 @@ func _update_viewmodel_pose(delta: float) -> void:
 				pos_speed = 22.0
 				rot_speed = 22.0
 			CombatState.RAPIER_SLOWMO:
-				# Свободное наведение клинка рапиры мышкой в слоу-мо (как Blade Mode!)
+				# Рапира держится в боевой дуэльной стойке у центра прицела и стремительно выбрасывается в укол!
 				var real_dt_vm: float = delta / maxf(Engine.time_scale, 0.04)
-				var thrust_ext: float = clampf(_rapier_vel.length() * 0.18, 0.0, 0.34)
+				var dart: float = sin(_rapier_thrust_anim * PI) * 0.44 + clampf(_rapier_vel.length() * 0.14, 0.0, 0.18)
 				target_pos = Vector3(
-					0.06 + _rapier_aim.x * 0.42,
-					-0.14 + _rapier_aim.y * 0.30,
-					-0.64 - thrust_ext
+					0.12 + _rapier_aim.x * 0.24 - dart * 0.20,
+					-0.16 + _rapier_aim.y * 0.18 + dart * 0.06,
+					-0.58 - dart
 				) + _recoil_pos
 				target_rot = Vector3(
-					-0.88 + _rapier_aim.y * 0.48 - _rapier_vel.y * 0.10,
-					-_rapier_aim.x * 0.56 - _rapier_vel.x * 0.12,
-					-_rapier_aim.x * 0.45 - _rapier_vel.x * 0.18
+					-0.96 + _rapier_aim.y * 0.28 - _rapier_vel.y * 0.08,
+					-_rapier_aim.x * 0.34 - _rapier_vel.x * 0.10,
+					-_rapier_aim.x * 0.30 - _rapier_vel.x * 0.16
 				) + _recoil_rot
-				weapon_mount.position = weapon_mount.position.lerp(target_pos, minf(1.0, real_dt_vm * 26.0))
-				weapon_mount.rotation = weapon_mount.rotation.lerp(target_rot, minf(1.0, real_dt_vm * 26.0))
+				weapon_mount.position = weapon_mount.position.lerp(target_pos, minf(1.0, real_dt_vm * 28.0))
+				weapon_mount.rotation = weapon_mount.rotation.lerp(target_rot, minf(1.0, real_dt_vm * 28.0))
 				return
 			CombatState.EXECUTING:
 				# Брутальная финальная анимация казни: глубокий добивающий выпад и резкое выдёргивание клинка!

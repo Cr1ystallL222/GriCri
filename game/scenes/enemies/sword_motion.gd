@@ -52,8 +52,10 @@ func select_next(distance: float, lateral: float = 0.0) -> Timing:
 
 
 static func sweep_angle(elapsed: float) -> float:
-	var across: float = smoothstep(0.04, SWEEP.contact + SWEEP.active, elapsed)
-	return lerpf(-1.30, 1.48, across)
+	# Тяжёлая инерция клинка: медленный срыв с мёртвой точки -> взрывной пронос -> глубокий вылет по инерции!
+	var raw: float = clampf((elapsed - 0.03) / maxf(SWEEP.contact + SWEEP.active - 0.03, 0.05), 0.0, 1.0)
+	var whip: float = pow(raw, 1.90) if raw < 0.55 else 1.0 - pow(1.0 - raw, 2.6)
+	return lerpf(-1.46, 1.66, whip)
 
 
 static func frame(axis: Vector3, back: Vector3) -> Basis:
@@ -82,7 +84,7 @@ func wind_weight(t: float) -> float:
 
 
 func twist() -> float:
-	return 0.36 if cut == Cut.BACKHAND else -0.34
+	return 0.54 if cut == Cut.BACKHAND else -0.52
 
 
 # Plan the cut in actor space. Interpolating from a moving shoulder

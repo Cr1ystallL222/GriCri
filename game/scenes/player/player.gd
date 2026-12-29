@@ -118,11 +118,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion: InputEventMouseMotion = event as InputEventMouseMotion
 		if combat != null and combat.is_rapier_slowmo():
-			combat.steer_rapier_slowmo(motion.relative)
-			# Мягкое подруливание камеры (15%), чтобы основной ход мыши напрямую водил клинок рапиры!
-			rotate_y(-motion.relative.x * mouse_sensitivity * 0.15)
-			head.rotate_x(-motion.relative.y * mouse_sensitivity * 0.12)
+			# Естественное FPS-управление камерой (чуть точнее 0.65×), а рапира бьёт строго в прицел!
+			rotate_y(-motion.relative.x * mouse_sensitivity * 0.65)
+			head.rotate_x(-motion.relative.y * mouse_sensitivity * 0.65)
 			head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
+			combat.steer_rapier_slowmo(motion.relative)
 		else:
 			rotate_y(-motion.relative.x * mouse_sensitivity)
 			head.rotate_x(-motion.relative.y * mouse_sensitivity)
