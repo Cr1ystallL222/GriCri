@@ -172,6 +172,51 @@ func recover_thrown_weapon(data: WeaponData) -> void:
 		equip_weapon(weapons.size() - 1, false)
 
 
+func _try_pickup_fallen_enemy_weapon() -> void:
+	var root: Node = get_tree().current_scene
+	if root == null or player == null:
+		return
+
+	var player_pos: Vector3 = player.global_position + Vector3(0.0, 0.9, 0.0)
+	var best_body: RigidBody3D = null
+	var best_dist: float = 3.4
+
+	for child: Node in root.get_children():
+		if not (child is RigidBody3D):
+			continue
+		var rb: RigidBody3D = child as RigidBody3D
+		if rb.get_node_or_null("Sword") == null and rb.find_child("swordsman_blade", true, false) == null:
+			continue
+		var d: float = rb.global_position.distance_to(player_pos)
+		if d < best_dist:
+			best_dist = d
+			best_body = rb
+
+	if best_body == null:
+		return
+
+	best_body.queue_free()
+	var trophy_path: String = "res://data/weapons/skeleton_blade.tres"
+	if not ResourceLoader.exists(trophy_path):
+		return
+	var trophy: WeaponData = load(trophy_path) as WeaponData
+	if trophy == null:
+		return
+
+	var existing_idx: int = -1
+	for i: int in range(weapons.size()):
+		if weapons[i] != null and weapons[i].id == trophy.id:
+			existing_idx = i
+			break
+
+	if existing_idx >= 0:
+		equip_weapon(existing_idx, true)
+	else:
+		weapons.append(trophy)
+		equip_weapon(weapons.size() - 1, true)
+	player.trigger_screen_flash(Color(0.95, 0.85, 0.55), 0.16)
+
+
 func on_player_took_unblocked_hit() -> void:
 	rage = maxf(0.0, rage - 0.45)
 	if player != null:
@@ -227,6 +272,9 @@ func _process(delta: float) -> void:
 	var throw_down: bool = Input.is_physical_key_pressed(KEY_Q)
 	var throw_just_pressed: bool = throw_down and not _throw_key_was_down
 	_throw_key_was_down = throw_down
+
+	if Input.is_action_just_pressed("interact") and state == CombatState.IDLE:
+		_try_pickup_fallen_enemy_weapon()
 
 	if current_weapon != null:
 		if throw_just_pressed and state == CombatState.IDLE:

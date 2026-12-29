@@ -1,7 +1,8 @@
 class_name CombatAudio
 extends Node
 
-## Пул проигрывателей для боевых ретро-SFX с лёгкой вариацией питча.
+## Пул проигрывателей для боевых SFX, шагов/приземления, ударов по игроку,
+## сердцебиения при низком HP и бесшовного эмбиента крипты (44.1 kHz).
 
 const SOUND_PATHS: Dictionary = {
 	&"swing_light": "res://assets/audio/swing_light.wav",
@@ -15,13 +16,27 @@ const SOUND_PATHS: Dictionary = {
 	&"charge_ready": "res://assets/audio/charge_ready.wav",
 	&"weapon_throw": "res://assets/audio/weapon_throw.wav",
 	&"arrow_deflect": "res://assets/audio/arrow_deflect.wav",
+	&"footstep_1": "res://assets/audio/footstep_stone_1.wav",
+	&"footstep_2": "res://assets/audio/footstep_stone_2.wav",
+	&"land_heavy": "res://assets/audio/land_heavy.wav",
+	&"player_hurt": "res://assets/audio/player_hurt.wav",
+	&"kick_whoosh": "res://assets/audio/kick_whoosh.wav",
+	&"kick_impact": "res://assets/audio/kick_impact.wav",
+	&"heartbeat": "res://assets/audio/heartbeat_low_hp.wav",
 }
 
-@export var pool_size: int = 8
+const AMBIENT_PATH: String = "res://assets/audio/crypt_ambient.wav"
+
+@export var pool_size: int = 10
 
 var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _cursor: int = 0
+var _step_toggle: bool = false
+var _ambient_player: AudioStreamPlayer
+var _heartbeat_player: AudioStreamPlayer
+var _heartbeat_timer: float = 0.0
+var _low_hp_level: float = 0.0
 
 
 func _ready() -> void:
@@ -34,6 +49,42 @@ func _ready() -> void:
 		var asp: AudioStreamPlayer = AudioStreamPlayer.new()
 		add_child(asp)
 		_players.append(asp)
+
+	# Бесшовный фоновый гул подземелья
+	if ResourceLoader.exists(AMBIENT_PATH):
+		var amb: AudioStream = load(AMBIENT_PATH) as AudioStream
+		if amb != null:
+			_ambient_player = AudioStreamPlayer.new()
+			_ambient_player.stream = amb
+			_ambient_player.volume_db = -14.5
+			_ambient_player.finished.connect(_on_ambient_finished)
+			add_child(_ambient_player)
+			_ambient_player.play()
+
+	_heartbeat_player = AudioStreamPlayer.new()
+	add_child(_heartbeat_player)
+
+
+func _process(delta: float) -> void:
+	if _low_hp_level <= 0.05 or not _streams.has(&"heartbeat"):
+		return
+	_heartbeat_timer -= delta
+	if _heartbeat_timer <= 0.0:
+		var interval: float = lerpf(1.15, 0.68, _low_hp_level)
+		_heartbeat_timer = interval
+		_heartbeat_player.stream = _streams[&"heartbeat"] as AudioStream
+		_heartbeat_player.volume_db = lerpf(-12.0, -2.5, _low_hp_level)
+		_heartbeat_player.pitch_scale = lerpf(0.95, 1.12, _low_hp_level)
+		_heartbeat_player.play()
+
+
+func set_low_hp_intensity(intensity: float) -> void:
+	_low_hp_level = clampf(intensity, 0.0, 1.0)
+
+
+func play_footstep() -> void:
+	_step_toggle = not _step_toggle
+	play(&"footstep_1" if _step_toggle else &"footstep_2", -9.5, 0.09)
 
 
 func play(sound_id: StringName, volume_db: float = -4.0, pitch_jitter: float = 0.08) -> void:
@@ -49,3 +100,19 @@ func play(sound_id: StringName, volume_db: float = -4.0, pitch_jitter: float = 0
 	asp.volume_db = volume_db
 	asp.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
 	asp.play()
+
+
+func _on_ambient_finished() -> void:
+	if is_instance_valid(_ambient_player) and is_inside_tree():
+		_ambient_player.play()
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_ambient_player):
+		_ambient_player.stop()
+	if is_instance_valid(_heartbeat_player):
+		_heartbeat_player.stop()
+	for asp: AudioStreamPlayer in _players:
+		if is_instance_valid(asp):
+			asp.stop()
+	_streams.clear()

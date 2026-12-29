@@ -33,6 +33,7 @@ extends CharacterBody3D
 @onready var head: Node3D = $Head
 @onready var camera: Camera3D = $Head/Camera3D
 @onready var combat: CombatController = $Head/Camera3D/CombatController
+@onready var kick_controller: KickController = $Head/Camera3D/KickController
 @onready var health_component: HealthComponent = $HealthComponent
 @onready var hurtbox: HurtboxComponent = $PlayerHurtbox
 @onready var gib_spawner: GibSpawner = $GibSpawner
@@ -50,6 +51,7 @@ var _dash_direction: Vector3 = Vector3.ZERO
 
 var _head_rest_y: float = 1.58
 var _headbob_time: float = 0.0
+var _step_bob_prev: float = 0.0
 var _camera_trauma: float = 0.0
 var _flash_intensity: float = 0.0
 var _hitstop_active: bool = false
@@ -63,6 +65,8 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 	combat.setup(self, gib_spawner, combat_audio)
+	if kick_controller != null:
+		kick_controller.setup(self, gib_spawner, combat_audio)
 	hurtbox.owner_actor = self
 	hurtbox.hit_received.connect(_on_hurtbox_hit_received)
 
@@ -142,6 +146,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	if is_on_floor() and not _was_on_floor:
 		combat.add_movement_impulse(Vector3(0.0, -0.11, 0.03), Vector3(-0.14, 0.0, 0.0))
+		combat_audio.play(&"land_heavy", -5.5, 0.08)
 	elif not is_on_floor() and _was_on_floor and velocity.y > 1.0:
 		combat.add_movement_impulse(Vector3(0.0, -0.05, 0.02), Vector3(0.08, 0.0, 0.0))
 	_was_on_floor = is_on_floor()
@@ -217,13 +222,18 @@ func _update_dash_timers(delta: float) -> void:
 
 
 func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
-	# Headbob
+	# Headbob + синхронизированные шаги по камню
 	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
 	if is_on_floor() and horiz_speed > 0.5 and _dash_timer <= 0.0:
 		_headbob_time += delta * horiz_speed * 1.65
-		var bob_y: float = sin(_headbob_time) * headbob_amplitude
+		var bob_sin: float = sin(_headbob_time)
+		var bob_y: float = bob_sin * headbob_amplitude
+		if _step_bob_prev >= -0.75 and bob_sin < -0.75:
+			combat_audio.play_footstep()
+		_step_bob_prev = bob_sin
 		head.position.y = lerpf(head.position.y, _head_rest_y + bob_y, minf(1.0, delta * 12.0))
 	else:
+		_step_bob_prev = 0.0
 		head.position.y = lerpf(head.position.y, _head_rest_y, minf(1.0, delta * 10.0))
 
 	# Strafe roll tilt + camera trauma shake
@@ -271,6 +281,7 @@ func _on_hurtbox_hit_received(damage_data: DamageData, _limb_zone: StringName) -
 		trigger_screen_flash(Color(0.7, 0.75, 0.85), 0.18)
 	else:
 		combat.on_player_took_unblocked_hit()
+		combat_audio.play(&"player_hurt", -2.5, 0.08)
 		add_camera_shake(0.42)
 		trigger_screen_flash(Color(0.85, 0.05, 0.05), 0.35)
 
@@ -279,6 +290,13 @@ func _on_hurtbox_hit_received(damage_data: DamageData, _limb_zone: StringName) -
 
 func _on_health_changed(current: float, max_hp: float) -> void:
 	EventBus.player_health_changed.emit(current, max_hp)
+	var ratio: float = current / maxf(1.0, max_hp)
+	var low_hp: float = clampf((0.40 - ratio) / 0.35, 0.0, 1.0)
+	var mat: ShaderMaterial = psx_rect.material as ShaderMaterial
+	if mat != null:
+		mat.set_shader_parameter("low_hp_intensity", low_hp)
+	if combat_audio != null:
+		combat_audio.set_low_hp_intensity(low_hp)
 
 
 func _on_died(_last_damage: DamageData) -> void:

@@ -1,7 +1,8 @@
 shader_type canvas_item;
 
 // PSX / Retro Low-Poly post-process:
-// pixelation + 4x4 Bayer ordered dithering + color quantization + dark vignette + rage blood pulse.
+// pixelation + 4x4 Bayer ordered dithering + color quantization + dark vignette
+// + rage blood pulse + low-HP heartbeat vignette, desaturation & edge chromatic aberration.
 
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_nearest;
 uniform float pixel_size : hint_range(1.0, 8.0, 1.0) = 3.0;
@@ -11,6 +12,7 @@ uniform float vignette_strength : hint_range(0.0, 1.0, 0.05) = 0.35;
 uniform float flash_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform vec3 flash_color : source_color = vec3(1.0, 0.85, 0.45);
 uniform float rage_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform float low_hp_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
 
 float bayer4x4(ivec2 pos) {
 	int x = pos.x & 3;
@@ -31,20 +33,45 @@ void fragment() {
 	vec2 grid_pos = floor(SCREEN_UV * low_res_size);
 	vec2 snapped_uv = (grid_pos + 0.5) / low_res_size;
 
+	vec2 centered = SCREEN_UV * 2.0 - 1.0;
+	float dist2 = dot(centered, centered);
+
 	vec3 col = texture(screen_texture, snapped_uv).rgb;
+
+	// Subtle edge chromatic aberration when critically wounded
+	if (low_hp_intensity > 0.02) {
+		float ca_shift = low_hp_intensity * 0.006 * clamp(dist2, 0.0, 1.2);
+		float r = texture(screen_texture, clamp(snapped_uv + vec2(ca_shift, 0.0), vec2(0.0), vec2(1.0))).r;
+		float b = texture(screen_texture, clamp(snapped_uv - vec2(ca_shift, 0.0), vec2(0.0), vec2(1.0))).b;
+		col = vec3(r, col.g, b);
+	}
 
 	// Ordered Bayer dithering + PS1-like color bit-depth quantization
 	float dither = bayer4x4(ivec2(grid_pos)) * (dither_strength / color_levels);
 	col = clamp(col + dither, 0.0, 1.0);
 	col = floor(col * color_levels + 0.5) / color_levels;
 
-	// Dark dungeon vignette
-	vec2 centered = SCREEN_UV * 2.0 - 1.0;
-	float dist2 = dot(centered, centered);
-	float vig = 1.0 - dist2 * vignette_strength;
-	col *= clamp(vig, 0.2, 1.0);
+	// Dark dungeon vignette (tightens slightly when low HP)
+	float vig_power = vignette_strength + low_hp_intensity * 0.28;
+	float vig = 1.0 - dist2 * vig_power;
+	col *= clamp(vig, 0.14, 1.0);
 
-	// Pulsing crimson blood-edge glow during Rage / Momentum
+	// Low-HP desaturation + organic lub-dub crimson heartbeat tunnel vision
+	if (low_hp_intensity > 0.01) {
+		float luma = dot(col, vec3(0.299, 0.587, 0.114));
+		col = mix(col, vec3(luma), low_hp_intensity * 0.42);
+
+		float phase = fract(TIME * 1.15);
+		float lub = exp(-pow((phase - 0.12) * 14.0, 2.0));
+		float dub = exp(-pow((phase - 0.32) * 16.0, 2.0)) * 0.72;
+		float beat = 0.45 + 0.55 * clamp(lub + dub, 0.0, 1.0);
+
+		float edge = smoothstep(0.32, 1.45, dist2);
+		vec3 blood_col = vec3(0.55, 0.02, 0.03);
+		col = mix(col, blood_col, clamp(edge * low_hp_intensity * 0.65 * beat, 0.0, 0.72));
+	}
+
+	// Pulsing crimson edge glow during Rage / Momentum
 	if (rage_intensity > 0.01) {
 		float pulse = 0.78 + 0.22 * sin(TIME * 7.5);
 		float edge = smoothstep(0.45, 1.55, dist2);

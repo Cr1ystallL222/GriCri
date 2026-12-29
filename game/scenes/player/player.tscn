@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://scenes/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://scenes/core/health_component.gd" id="2_health"]
@@ -11,6 +11,8 @@
 [ext_resource type="PackedScene" path="res://scenes/player/gauntlet_mesh.tscn" id="9_gauntlet"]
 [ext_resource type="Script" path="res://scenes/player/weapon_trail.gd" id="10_trail"]
 [ext_resource type="PackedScene" path="res://scenes/player/gauntlet_left_mesh.tscn" id="11_left_gauntlet"]
+[ext_resource type="Script" path="res://scenes/player/kick_controller.gd" id="12_kick"]
+[ext_resource type="PackedScene" path="res://scenes/player/player_boot_mesh.tscn" id="13_boot"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.4
@@ -80,6 +82,14 @@ script = ExtResource("5_hitbox")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Head/Camera3D/CombatController/MeleeHitbox"]
 shape = SubResource("BoxShape3D_melee")
+
+[node name="KickController" type="Node3D" parent="Head/Camera3D"]
+script = ExtResource("12_kick")
+
+[node name="BootPivot" type="Node3D" parent="Head/Camera3D/KickController"]
+visible = false
+
+[node name="PlayerBootMesh" parent="Head/Camera3D/KickController/BootPivot" instance=ExtResource("13_boot")]
 
 [node name="GibSpawner" type="Node" parent="."]
 script = ExtResource("6_gibs")

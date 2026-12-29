@@ -1,0 +1,27 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/boot_greave.obj" id="1_greave"]
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/boot_sole.obj" id="2_sole"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/gauntlet_steel.png" id="3_steel"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/leather_wrap.png" id="4_leather"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_steel"]
+albedo_texture = ExtResource("3_steel")
+metallic = 0.72
+roughness = 0.4
+texture_filter = 0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_sole"]
+albedo_texture = ExtResource("4_leather")
+roughness = 0.92
+texture_filter = 0
+
+[node name="PlayerBootMesh" type="Node3D"]
+
+[node name="GreaveAndSabaton" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_steel")
+mesh = ExtResource("1_greave")
+
+[node name="HobnailedSole" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_sole")
+mesh = ExtResource("2_sole")
