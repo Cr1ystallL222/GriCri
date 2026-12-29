@@ -1,10 +1,11 @@
 extends Node3D
 ## Geometry and walkable footprint are laid out in the same room coordinates.
 
-const MASONRY := preload("res://scenes/arenas/crypt_masonry.gdshader")
+const MASONRY := preload("res://scenes/arenas/crypt_route_masonry.gdshader")
+const Art := preload("res://scenes/arenas/crypt_route_art.gd")
+const WATER := preload("res://scenes/arenas/crypt_route_water.gdshader")
 const SCONCE := preload("res://scenes/arenas/crypt_wall_sconce.tscn")
 const BASTION := preload("res://assets/models/arenas/bastion_courtyard.glb")
-const ALTAR := preload("res://scenes/arenas/crypt_altar.tscn")
 const CENTERS: Array[Vector2i] = [
 	Vector2i(0, 0), Vector2i(-3, -27), Vector2i(2, -55), Vector2i(-2, -83),
 	Vector2i(3, -112), Vector2i(-1, -140), Vector2i(0, -170)
@@ -22,6 +23,9 @@ const TONES: Array[Color] = [
 	Color("#69554d"), Color("#5d6370"), Color("#716061")
 ]
 const HALL_WIDTH: int = 6
+const LIGHT_TONES: Array[Color] = [Color("#ffb06e"), Color("#ebc48b"), Color("#c59c96"),
+	Color("#81c5dd"), Color("#ff8b50"), Color("#8ab3e4"), Color("#f0a36d")]
+const DAMP: Array[float] = [0.28, 0.52, 0.46, 0.76, 0.08, 0.36, 0.16]
 
 var gates: Array[StaticBody3D] = []
 var rooms: Array[Rect2i] = []
@@ -33,7 +37,8 @@ var _trim: StandardMaterial3D = _material(Color("#938578"))
 var _iron: StandardMaterial3D = _material(Color("#292629"), 0.6)
 var _oak: StandardMaterial3D = _material(Color("#433127"))
 var _cloth: StandardMaterial3D = _material(Color("#612e2d"))
-var _water: StandardMaterial3D = _material(Color("#193641"), 0.40, 0.25)
+var _water := ShaderMaterial.new()
+var _art := Art.new()
 var _coal: StandardMaterial3D = _material(Color("#732b18"))
 var _bastion_meshes: Dictionary[StringName, Mesh] = {}
 var _rng := RandomNumberGenerator.new()
@@ -41,6 +46,7 @@ var _rng := RandomNumberGenerator.new()
 
 func build(navigation: NavigationRegion3D, spawns: Node3D) -> void:
 	_rng.seed = 786214
+	_water.shader = WATER
 	var props: Node3D = BASTION.instantiate()
 	for child: MeshInstance3D in props.find_children("*", "MeshInstance3D", true, false):
 		_bastion_meshes[child.name] = child.mesh
@@ -72,8 +78,8 @@ func _build_room(index: int, rect: Rect2i) -> void:
 	room.name = ["Arrival", "Cloister", "Archive", "Cistern", "Forge", "Viaduct", "CrownCourt"][index]
 	room.position = Vector3(CENTERS[index].x, 0.0, CENTERS[index].y)
 	add_child(room)
-	_stone = _masonry(TONES[index], Vector2(1.48, 0.55))
-	_floor = _masonry(TONES[index].darkened(0.18), Vector2(1.13, 1.08))
+	_stone = _masonry(TONES[index], Vector2(1.48, 0.55), DAMP[index])
+	_floor = _masonry(TONES[index].darkened(0.18), Vector2(1.13, 1.08), DAMP[index] * 0.86)
 	var width: float = rect.size.x
 	var depth: float = rect.size.y
 	_box(room, Vector3(0, -0.28, 0), Vector3(width + 0.18, 0.56, depth + 0.18), _floor, true)
@@ -103,12 +109,14 @@ func _build_room(index: int, rect: Rect2i) -> void:
 	for s: int in [-1, 1]:
 		for z: float in [-depth * 0.23, depth * 0.23]:
 			var light_position := Vector3(s * (width * 0.5 - 1.1), 2.45, z)
-			_light(room, light_position, Color("#ffb06e") if index != 3 else Color("#81c5dd"), 3.2, 10.4)
+			_light(room, light_position, LIGHT_TONES[index], 2.45 if index in [4, 6] else 3.05, 10.4)
 			var fixture: Node3D = SCONCE.instantiate()
 			room.add_child(fixture)
 			fixture.position = light_position
 			fixture.rotation.y = -s * PI * 0.5
 	_decorate(room, index, width, depth)
+	_art.dress(room, index)
+	_set_dressing_colliders(room, index)
 	for i: int in 25:
 		var side: float = -1.0 if i % 2 == 0 else 1.0
 		var point := Vector3(side * (width * 0.5 - _rng.randf_range(0.68, 1.4)), 0.09,
@@ -187,7 +195,7 @@ func _decorate(room: Node3D, index: int, width: float, depth: float) -> void:
 					_box(room, bench + Vector3(0, 1.0, -0.85 + j * 0.55), Vector3(0.76, 0.10, 0.13), _iron)
 		5: # Low parapets, tall buttresses and a clear view over the ravine.
 			_imported(room, &"BastionCliffBase", Vector3(0, -0.5, 0)).scale = Vector3(0.99, 1.0, 0.88)
-			_imported(room, &"DistantViaducts", Vector3(-34.0, 2.1, -8.0))
+			_imported(room, &"DistantViaducts", Vector3(-56.0, 2.1, -8.0))
 			_imported(room, &"DistantViaductArches", Vector3(-43.0, -2.0, -4.0))
 			_imported(room, &"BastionCliffBase", Vector3(25.0, -3.9, -4.4)).scale = Vector3(0.67, 1.05, 0.81)
 			for s: int in [-1, 1]:
@@ -200,10 +208,9 @@ func _decorate(room: Node3D, index: int, width: float, depth: float) -> void:
 		6: # A central court with a clear boss footprint and a recessed ceremonial end.
 			_inlay(room, Vector3(0, 0, -1.0), 4.9, 0.13)
 			_inlay(room, Vector3(0, 0, -1.0), 4.48, 0.06)
-			var altar: Node3D = ALTAR.instantiate()
-			room.add_child(altar)
-			altar.position = Vector3(0, 0, -9.1)
-			_block_path(room, altar.position, Vector3(4.0, 2.0, 2.9))
+			_box(room, Vector3(0, 0.13, -9.83), Vector3(5.4, 0.26, 3.78), _masonry(Color("#4b3944"), Vector2(0.86, 0.48), 0.08), true)
+			_box(room, Vector3(0, 0.37, -10.09), Vector3(4.65, 0.22, 3.18), _stone, true)
+			_box(room, Vector3(0, 0.565, -10.39), Vector3(4.0, 0.17, 2.54), _trim, true)
 			_arch(room, Vector3(0, 0, -10.37), 3.86, 5.55)
 			_box(room, Vector3(0.0, 3.92, -11.53), Vector3(1.72, 3.28, 0.13), _cloth)
 			_light(room, Vector3(0.0, 3.2, -10.65), Color("#e96a4a"), 4.1, 8.6)
@@ -213,6 +220,15 @@ func _decorate(room: Node3D, index: int, width: float, depth: float) -> void:
 					_brazier(room, Vector3(side * 6.2, 0, z))
 				_box(room, Vector3(side * 5.1, 3.38, -11.54), Vector3(1.55, 2.7, 0.12), _cloth)
 				_box(room, Vector3(side * 5.1, 4.78, -11.52), Vector3(1.82, 0.11, 0.13), _trim)
+
+
+func _set_dressing_colliders(room: Node3D, index: int) -> void:
+	if index == 0:
+		for side: int in [-1, 1]:
+			_attach_collider(room, Vector3(side * 8.1, 0.46, 4.8), Vector3(0.86, 0.92, 0.86), true)
+			_attach_collider(room, Vector3(side * 8.54, 0.375, 3.89), Vector3(0.72, 0.75, 0.72), true)
+	elif index == 6:
+		_attach_collider(room, Vector3(0, 1.74, -10.56), Vector3(2.0, 2.4, 1.43), true)
 
 
 func _link_rooms(previous: Rect2i, next: Rect2i) -> void:
@@ -345,17 +361,21 @@ func _box(parent: Node3D, at: Vector3, size: Vector3, material: Material,
 	mesh.size = size
 	var visible_box: MeshInstance3D = _mesh(parent, at, mesh, material)
 	if solid:
-		var body := StaticBody3D.new()
-		parent.add_child(body)
-		body.position = at
-		var collider := CollisionShape3D.new()
-		var shape := BoxShape3D.new()
-		shape.size = size
-		collider.shape = shape
-		body.add_child(collider)
-		if obstructs and at.y + size.y * 0.5 > 0.20:
-			_block_path(parent, at, size)
+		_attach_collider(parent, at, size, obstructs)
 	return visible_box
+
+
+func _attach_collider(parent: Node3D, at: Vector3, size: Vector3, obstructs: bool) -> void:
+	var body := StaticBody3D.new()
+	parent.add_child(body)
+	body.position = at
+	var collider := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collider.shape = shape
+	body.add_child(collider)
+	if obstructs and at.y + size.y * 0.5 > 0.20:
+		_block_path(parent, at, size)
 
 
 func _imported(parent: Node3D, piece: StringName, at: Vector3) -> MeshInstance3D:
@@ -387,11 +407,12 @@ static func _light(parent: Node3D, at: Vector3, tone: Color, energy: float, reac
 	lamp.position = at
 
 
-static func _masonry(tone: Color, tiles: Vector2) -> ShaderMaterial:
+static func _masonry(tone: Color, tiles: Vector2, dampness: float = 0.32) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = MASONRY
 	material.set_shader_parameter("stone", tone)
 	material.set_shader_parameter("tile_size", tiles)
+	material.set_shader_parameter("dampness", dampness)
 	return material
 
 
