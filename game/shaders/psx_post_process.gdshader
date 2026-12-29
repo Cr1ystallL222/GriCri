@@ -1,7 +1,7 @@
 shader_type canvas_item;
 
 // PSX / Retro Low-Poly post-process:
-// pixelation + 4x4 Bayer ordered dithering + color quantization + subtle dark vignette.
+// pixelation + 4x4 Bayer ordered dithering + color quantization + dark vignette + rage blood pulse.
 
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_nearest;
 uniform float pixel_size : hint_range(1.0, 8.0, 1.0) = 3.0;
@@ -10,6 +10,7 @@ uniform float dither_strength : hint_range(0.0, 1.5, 0.05) = 0.65;
 uniform float vignette_strength : hint_range(0.0, 1.0, 0.05) = 0.35;
 uniform float flash_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform vec3 flash_color : source_color = vec3(1.0, 0.85, 0.45);
+uniform float rage_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
 
 float bayer4x4(ivec2 pos) {
 	int x = pos.x & 3;
@@ -39,8 +40,17 @@ void fragment() {
 
 	// Dark dungeon vignette
 	vec2 centered = SCREEN_UV * 2.0 - 1.0;
-	float vig = 1.0 - dot(centered, centered) * vignette_strength;
+	float dist2 = dot(centered, centered);
+	float vig = 1.0 - dist2 * vignette_strength;
 	col *= clamp(vig, 0.2, 1.0);
+
+	// Pulsing crimson blood-edge glow during Rage / Momentum
+	if (rage_intensity > 0.01) {
+		float pulse = 0.78 + 0.22 * sin(TIME * 7.5);
+		float edge = smoothstep(0.45, 1.55, dist2);
+		vec3 rage_col = vec3(0.75, 0.05, 0.04);
+		col = mix(col, rage_col, clamp(edge * rage_intensity * 0.42 * pulse, 0.0, 0.55));
+	}
 
 	// Parry / damage screen flash
 	col = mix(col, flash_color, flash_intensity);

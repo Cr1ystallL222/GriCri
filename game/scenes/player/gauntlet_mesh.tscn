@@ -1,0 +1,39 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/gauntlet_hand.obj" id="1_hand"]
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/gauntlet_bracer.obj" id="2_bracer"]
+[ext_resource type="ArrayMesh" path="res://assets/weapons/meshes/gauntlet_cuff.obj" id="3_cuff"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/dark_steel.png" id="4_steel"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/leather_wrap.png" id="5_leather"]
+[ext_resource type="Texture2D" path="res://assets/weapons/textures/aged_bronze.png" id="6_bronze"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hand"]
+albedo_texture = ExtResource("4_steel")
+metallic = 0.65
+roughness = 0.42
+texture_filter = 0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bracer"]
+albedo_texture = ExtResource("5_leather")
+roughness = 0.92
+texture_filter = 0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_cuff"]
+albedo_texture = ExtResource("6_bronze")
+metallic = 0.62
+roughness = 0.46
+texture_filter = 0
+
+[node name="GauntletMesh" type="Node3D"]
+
+[node name="HandPlate" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_hand")
+mesh = ExtResource("1_hand")
+
+[node name="LeatherBracer" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_bracer")
+mesh = ExtResource("2_bracer")
+
+[node name="BronzeCuff" type="MeshInstance3D" parent="."]
+material_override = SubResource("StandardMaterial3D_cuff")
+mesh = ExtResource("3_cuff")

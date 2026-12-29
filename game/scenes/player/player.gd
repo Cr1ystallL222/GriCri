@@ -177,6 +177,12 @@ func trigger_screen_flash(color: Color, intensity: float) -> void:
 		mat.set_shader_parameter("flash_intensity", _flash_intensity)
 
 
+func set_rage_visual(intensity: float) -> void:
+	var mat: ShaderMaterial = psx_rect.material as ShaderMaterial
+	if mat != null:
+		mat.set_shader_parameter("rage_intensity", clampf(intensity, 0.0, 1.0))
+
+
 func trigger_hitstop(duration: float) -> void:
 	if _hitstop_active or duration <= 0.0:
 		return
@@ -257,6 +263,7 @@ func _on_hurtbox_hit_received(damage_data: DamageData, _limb_zone: StringName) -
 		add_camera_shake(0.2)
 		trigger_screen_flash(Color(0.7, 0.75, 0.85), 0.18)
 	else:
+		combat.on_player_took_unblocked_hit()
 		add_camera_shake(0.42)
 		trigger_screen_flash(Color(0.85, 0.05, 0.05), 0.35)
 
