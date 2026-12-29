@@ -270,6 +270,8 @@ func _face(direction: Vector3) -> void:
 
 func _change_state(next_state: State) -> void:
 	state = next_state
+	if state == State.WINDUP and is_instance_valid(target):
+		_limbs.begin_attack(global_position.distance_to(target.global_position))
 	_elapsed = 0.0
 	_attack_committed = false
 	_windup_cued = false

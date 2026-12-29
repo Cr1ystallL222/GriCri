@@ -24,6 +24,7 @@ func set_draw(amount: float, has_arrow: bool) -> void:
 	var nock: Vector3 = nock_position(amount)
 	_place_string(_upper, UPPER_TIP, nock)
 	_place_string(_lower, LOWER_TIP, nock)
+	arrow_tip.basis = Basis.IDENTITY
 	arrow_tip.position = nock + Vector3.FORWARD * ARROW_LENGTH
 	arrow_tip.visible = has_arrow
 

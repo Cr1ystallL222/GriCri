@@ -1,0 +1,59 @@
+extends RefCounted
+
+enum Cut { OVERHEAD, SWEEP, DIAGONAL, THRUST, CLEAVE, BACKHAND, POMMEL }
+
+# Upper arm poses in radians. All variants pass through the same contact time.
+const WIND: Array[Vector3] = [
+	Vector3(2.85, 0.12, -0.10), Vector3(1.40, -1.32, 0.20),
+	Vector3(2.20, -0.87, -0.22), Vector3(0.52, -0.06, 0.30),
+	Vector3(2.63, -0.56, 0.22), Vector3(1.34, 1.17, -0.06), Vector3(0.66, -0.45, 0.28)
+]
+const STRIKE: Array[Vector3] = [
+	Vector3(1.26, 0.27, 0.06), Vector3(1.16, 0.39, 0.0),
+	Vector3(1.20, 0.26, -0.14), Vector3(1.49, 0.28, 0.02),
+	Vector3(1.01, 0.31, 0.0), Vector3(1.13, 0.40, -0.06), Vector3(1.22, 0.26, -0.12)
+]
+const FINISH: Array[Vector3] = [
+	Vector3(0.30, 0.36, -0.06), Vector3(1.03, 1.22, -0.13),
+	Vector3(0.35, 0.92, -0.26), Vector3(1.45, 0.35, 0.0),
+	Vector3(0.13, 0.44, 0.20), Vector3(1.27, -0.97, 0.32), Vector3(0.98, 0.40, -0.13)
+]
+const BLADE_AXIS := Vector3(0.795, 0.405, -0.46)
+const PIVOT := Vector3(0.0, -0.335, -0.073)
+var cut: int = Cut.DIAGONAL
+
+
+func select_next(distance: float) -> void:
+	cut = (cut + 1) % WIND.size()
+	if cut == Cut.POMMEL and distance > 0.96:
+		cut = Cut.OVERHEAD
+
+
+func wind_weight(t: float) -> float:
+	var end: float = 0.94 if cut == Cut.CLEAVE else 0.76
+	return smoothstep(0.0, end, t)
+
+
+func twist() -> float:
+	return 0.36 if cut == Cut.BACKHAND else -0.34
+
+
+func aim(sword: Node3D, arm: Node3D, amount: float, follow: float) -> void:
+	if not is_instance_valid(sword):
+		return
+	var direction := Vector3(0.0, -0.22, -1.0)
+	match cut:
+		Cut.OVERHEAD, Cut.CLEAVE:
+			direction.y -= 0.65 * follow
+		Cut.SWEEP, Cut.DIAGONAL:
+			direction.x -= 0.92 * follow
+		Cut.BACKHAND:
+			direction.x += 1.1 * follow
+		Cut.THRUST:
+			direction.y = -0.06
+		Cut.POMMEL:
+			direction = Vector3(0.43, 0.68, 0.73)
+	var target := Basis(Quaternion(BLADE_AXIS.normalized(), direction.normalized()))
+	var grip: Vector3 = sword.basis * PIVOT
+	sword.basis = sword.basis.slerp(arm.basis.inverse() * target, amount)
+	sword.position = grip - sword.basis * PIVOT

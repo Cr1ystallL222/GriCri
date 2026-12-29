@@ -4,9 +4,7 @@ extends Node3D
 signal foot_planted(at: Vector3)
 
 const Leg := preload("res://scenes/enemies/skeleton_leg.gd")
-const SWORD_COILED: Vector3 = Vector3(1.93, -0.64, -0.34)
-const SWORD_CONTACT: Vector3 = Vector3(0.75, 0.88, 0.26)
-const SWORD_FOLLOW_THROUGH: Vector3 = Vector3(0.28, 1.45, 0.48)
+const Blade := preload("res://scenes/enemies/sword_motion.gd")
 const SHOULDER_PIVOT: Vector3 = Vector3(0.0, 0.34, 0.0)
 const BOW_ARM_ROTATION: Vector3 = Vector3(1.55, -0.16, 0.31)
 const BOW_WRIST: Vector3 = Vector3(0.0, -0.335, -0.06)
@@ -14,8 +12,9 @@ const BOW_GRIP: Vector3 = Vector3(-0.014, -0.234, -0.276)
 const WALK_CYCLE_DISTANCE: float = 1.72
 const WALK_BLEND_TIME: float = 0.23
 const HIT_RISE_TIME: float = 0.045
-const BOW_DRAW_START: float = 0.26
+const BOW_DRAW_START: float = 0.36
 
+var _blade := Blade.new()
 var _walk_phase: float = 0.0
 var _walk_weight: float = 0.0
 var _stride: float = 0.0
@@ -176,51 +175,73 @@ func locomotion() -> void:
 		bow.set_draw(0.0, false)
 
 
+func begin_attack(distance: float) -> void:
+	_blade.select_next(distance)
+
+
 func wind_up(progress: float) -> void:
 	if bow == null:
-		var coil: float = smoothstep(0.0, 0.78, progress)
-		_rotate_arm(_right, _walk_arm(true).lerp(SWORD_COILED, coil))
+		var coil: float = _blade.wind_weight(progress)
+		_rotate_arm(_right, _walk_arm(true).lerp(Blade.WIND[_blade.cut], coil))
 		_rotate_arm(_left, _walk_arm(false).lerp(Vector3(0.48, 0.0, 0.0), coil))
-		_pose_body(-0.30 * coil)
+		_pose_body(_blade.twist() * coil)
+		if _blade.cut == Blade.Cut.THRUST or _blade.cut == Blade.Cut.POMMEL:
+			_blade.aim(_sword, _right, coil, 0.0)
 	else:
 		var lift: float = smoothstep(0.0, BOW_DRAW_START, progress)
 		var draw: float = smoothstep(BOW_DRAW_START, 1.0, progress)
-		_pose_archer(lift, draw)
-		bow.set_draw(draw, progress >= 0.20)
+		var reach: float = smoothstep(0.0, 0.18, progress)
+		var transfer: float = smoothstep(0.18, BOW_DRAW_START, progress)
+		_pose_archer(lift, draw, reach, transfer)
+		bow.set_draw(draw, progress >= 0.18)
+		if progress >= 0.18 and progress < BOW_DRAW_START and is_instance_valid(_elbow):
+			var hand: Vector3 = _elbow.to_global(BOW_WRIST)
+			var direction: Vector3 = Vector3.DOWN.slerp(bow.global_basis * Vector3.FORWARD, transfer)
+			bow.arrow_tip.global_position = hand + direction * ArcherBow.ARROW_LENGTH
+			bow.arrow_tip.global_basis = Basis(Quaternion(bow.global_basis * Vector3.FORWARD, direction)) * bow.global_basis
 
 
 func swing(progress: float, contact_progress: float) -> void:
 	if bow != null:
 		var settle: float = 1.0 - smoothstep(0.10, 0.92, progress)
 		var loose: float = 1.0 - smoothstep(0.0, 0.17, progress)
-		_pose_archer(settle, 1.0)
+		_pose_archer(settle, 1.0, settle, 1.0)
 		bow.set_draw(loose, false)
 		return
 
-	if progress < contact_progress:
-		_rotate_arm(_right, SWORD_COILED.lerp(SWORD_CONTACT, smoothstep(0.0, contact_progress, progress)))
-	else:
-		var follow_end: float = (contact_progress + 1.0) * 0.5
-		var carry: float = smoothstep(contact_progress, follow_end, progress)
-		var settle: float = 1.0 - smoothstep(follow_end, 1.0, progress)
-		_rotate_arm(_right, _walk_arm(true).lerp(SWORD_CONTACT.lerp(SWORD_FOLLOW_THROUGH, carry), settle))
+	var impact: float = smoothstep(0.0, contact_progress, progress)
+	var carry: float = smoothstep(contact_progress, 0.62, progress)
+	var recover: float = smoothstep(0.60 if _blade.cut == Blade.Cut.CLEAVE else 0.48, 1.0, progress)
+	var angle: Vector3 = Blade.WIND[_blade.cut].lerp(Blade.STRIKE[_blade.cut], impact)
+	angle = angle.lerp(Blade.FINISH[_blade.cut], carry).lerp(_walk_arm(true), recover)
+	_rotate_arm(_right, angle)
 	_rotate_arm(_left, Vector3(0.48, 0.0, 0.0).lerp(_walk_arm(false), progress))
-	_pose_body(lerpf(-0.30, 0.25, smoothstep(0.0, contact_progress, progress)) * (1.0 - progress))
+	var aim: float = 1.0 if _blade.cut in [Blade.Cut.THRUST, Blade.Cut.POMMEL] else impact
+	_blade.aim(_sword, _right, aim * (1.0 - recover), carry)
+	_pose_body(_blade.twist() * (1.0 - 1.8 * impact) * (1.0 - recover))
+	var lean: float = impact * (1.0 - recover) * (0.13 if _blade.cut == Blade.Cut.THRUST else 0.045)
+	_torso.position.z -= lean
+	_head.position.z -= lean
+	_right.position.z -= lean
 
 
-func _pose_archer(lift: float, draw: float) -> void:
+func _pose_archer(lift: float, draw: float, reach: float, transfer: float) -> void:
 	_rotate_arm(_left, _walk_arm(false).lerp(BOW_ARM_ROTATION, lift))
 	_left.position += Vector3(0.0, -0.048, -0.056) * lift
 	_rotate_arm(_right, _walk_arm(true))
 	_align_bow(lift)
 	_pose_body(-0.24 * lift)
 	if is_instance_valid(_elbow) and _right.get_parent().visible:
-		_draw_string(lift, draw)
+		_draw_string(reach, draw, transfer)
 
 
-func _draw_string(lift: float, draw: float) -> void:
+func _draw_string(lift: float, draw: float, transfer: float) -> void:
 	# Solve the drawing arm in shoulder space, keeping the elbow out to the side.
 	var grip: Vector3 = _right.get_parent().to_local(bow.to_global(bow.nock_position(draw)))
+	if transfer < 1.0:
+		var quiver: Vector3 = _torso.to_global(Vector3(0.25, 0.626, 0.18))
+		grip = _right.get_parent().to_local(quiver).lerp(grip, transfer)
+		grip.y += sin(transfer * PI) * 0.15
 	var shoulder: Vector3 = _right.transform * SHOULDER_PIVOT
 	var reach: Vector3 = grip - shoulder
 	var axis: Vector3 = reach.normalized()
@@ -265,7 +286,8 @@ func _rotate_arm(arm: Node3D, angle: Vector3) -> void:
 	var bend: float = (0.28 + side * _stride * 0.085) * (1.0 - smoothstep(0.27, 1.15, angle.x))
 	elbow.rotation = Vector3(bend, 0.0, 0.0)
 	if arm == _right and _sword != null:
-		_sword.rotation.x = bend
+		_sword.position = Vector3.ZERO
+		_sword.rotation = Vector3(bend, 0.0, 0.0)
 
 
 func _align_bow(lift: float) -> void:
