@@ -66,11 +66,17 @@ var _flank_switch_timer: float = 2.2
 var _rush_timer: float = 0.0
 var _rush_cooldown: float = 1.6
 var _leap_active: bool = false
-var _leap_elapsed: float = 0.0
-var _leap_duration: float = 0.58
+var _leap_stage: int = 0
+var _leap_stage_time: float = 0.0
 var _leap_dir: Vector3 = Vector3.ZERO
 var _leap_cooldown: float = 2.6
 var _leap_hit_fired: bool = false
+var _backdash_active: bool = false
+var _backdash_elapsed: float = 0.0
+var _backdash_duration: float = 0.32
+var _backdash_dir: Vector3 = Vector3.ZERO
+var _backdash_cooldown: float = 1.4
+var _backdash_landed_sfx: bool = false
 var _combo_chain: int = 0
 
 var _elapsed: float = 0.0
@@ -149,6 +155,7 @@ func _physics_process(delta: float) -> void:
 	_guard_parry_cooldown = maxf(0.0, _guard_parry_cooldown - delta)
 	_rush_cooldown = maxf(0.0, _rush_cooldown - delta)
 	_leap_cooldown = maxf(0.0, _leap_cooldown - delta)
+	_backdash_cooldown = maxf(0.0, _backdash_cooldown - delta)
 	_flank_switch_timer -= delta
 	if _flank_switch_timer <= 0.0:
 		_flank_switch_timer = randf_range(1.6, 3.4)
@@ -168,9 +175,13 @@ func _physics_process(delta: float) -> void:
 		return
 	_leg_pain = maxf(0.0, _leg_pain - delta)
 
-	# Отдельный цикл прыжкового выпада обычных ближних врагов (против отхода назад!)
+	# Отдельный 3-фазный цикл прыжкового выпада обычных ближних врагов (присед -> полёт -> приземление!)
 	if _leap_active:
 		_advance_mob_leap(delta)
+		return
+	# Резкий отскок назад после удара (удачного или неудачного!)
+	if _backdash_active:
+		_advance_backdash(delta)
 		return
 
 	velocity.x = 0.0
@@ -248,6 +259,8 @@ func _physics_process(delta: float) -> void:
 							return
 				if _elapsed >= _attack_duration():
 					_combo_chain = 0
+					if _try_start_post_attack_backdash():
+						return
 					_change_state(State.CHASE)
 			State.STUNNED:
 				if _elapsed >= _stun_duration:
@@ -294,52 +307,164 @@ func _update_target_velocity(delta: float) -> void:
 
 func _start_mob_leap(offset: Vector3) -> void:
 	_leap_active = true
-	_leap_elapsed = 0.0
-	_leap_duration = 0.62 if drags_sword else 0.54
+	_leap_stage = 0
+	_leap_stage_time = 0.0
 	_leap_cooldown = randf_range(3.2, 4.8)
 	_leap_hit_fired = false
 	_rush_timer = 0.0
-	# Предсказание направления отхода игрока, чтобы прыжок перехватывал кайтера!
 	var lead: Vector3 = offset + _target_velocity * 0.28
 	lead.y = 0.0
 	_leap_dir = lead.normalized() if lead.length_squared() > 0.01 else -global_basis.z
 	_face(_leap_dir)
-	velocity.y = 4.5 if drags_sword else 5.0
+	velocity = Vector3.ZERO
 	_limbs.begin_pose_blend(0.08)
 	_sounds.play_windup(false)
 
 
 func _advance_mob_leap(delta: float) -> void:
-	_leap_elapsed += delta
-	var phase: float = clampf(_leap_elapsed / _leap_duration, 0.0, 1.0)
+	_leap_stage_time += delta
+	const CROUCH_TIME: float = 0.14
+	const LAND_TIME: float = 0.36
+	const LEAP_GRAVITY: float = 25.0
+
+	if _leap_stage == 0:
+		# Стадия 0: короткий упругий присед перед прыжком на земле
+		if not is_on_floor():
+			velocity += get_gravity() * delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if is_instance_valid(target):
+			var live_off: Vector3 = (target.global_position + _target_velocity * 0.22) - global_position
+			live_off.y = 0.0
+			if live_off.length_squared() > 0.01:
+				_leap_dir = live_off.normalized()
+		_face(_leap_dir)
+		move_and_slide()
+		var p0: float = clampf(_leap_stage_time / CROUCH_TIME, 0.0, 1.0)
+		_limbs.advance_motion(delta, 0.0)
+		_limbs.leap_stage_pose(0, p0, drags_sword)
+		if _leap_stage_time >= CROUCH_TIME:
+			_leap_stage = 1
+			_leap_stage_time = 0.0
+			velocity.y = 5.6 if drags_sword else 6.1
+			_spawn_dust.position = Vector3(0.0, 0.05, 0.0)
+			_spawn_dust.restart()
+			_sounds.play_footstep(global_position)
+	elif _leap_stage == 1:
+		# Стадия 1: быстрый атлетичный полёт с усиленной гравитацией — никакого зависания в воздухе!
+		velocity.y -= LEAP_GRAVITY * delta
+		var air_speed: float = 8.4 if drags_sword else 9.8
+		velocity.x = _leap_dir.x * air_speed
+		velocity.z = _leap_dir.z * air_speed
+		_face(_leap_dir)
+		move_and_slide()
+
+		var est_flight: float = 0.45 if drags_sword else 0.49
+		var p1: float = clampf(_leap_stage_time / est_flight, 0.0, 1.0)
+		_windup_marker.visible = p1 >= 0.22 and p1 <= 0.85
+		_limbs.set_motion_feel(1.0, 0.0, true, 0.0, 0.95)
+		_limbs.advance_motion(delta, 0.0)
+		_limbs.leap_stage_pose(1, p1, drags_sword)
+
+		var touched_down: bool = (_leap_stage_time > 0.11 and is_on_floor()) or _leap_stage_time >= 0.78
+		if touched_down:
+			_leap_stage = 2
+			_leap_stage_time = 0.0
+			velocity.y = 0.0
+			_windup_marker.hide()
+			_spawn_dust.position = Vector3(0.0, 0.05, 0.0)
+			_spawn_dust.restart()
+			_sounds.play_footstep(global_position)
+			if not _leap_hit_fired:
+				_leap_hit_fired = true
+				_attack_shape.size = Vector3(1.30, 1.35, data.attack_range + 0.60)
+				_hitbox.rotation.y = 0.0
+				_hitbox.position = Vector3(0.0, 0.95, -(data.attack_range + 0.60) * 0.5)
+				_hitbox.set_active(true)
+				_sounds.play_release(false)
+	else:
+		# Стадия 2: приземление на ноги, амортизация коленей, пронос удара и плавный выход в стойку!
+		if not is_on_floor():
+			velocity.y -= LEAP_GRAVITY * delta
+		var p2: float = clampf(_leap_stage_time / LAND_TIME, 0.0, 1.0)
+		var slide_spd: float = (3.4 if drags_sword else 4.2) * (1.0 - smoothstep(0.0, 0.55, p2))
+		velocity.x = _leap_dir.x * slide_spd
+		velocity.z = _leap_dir.z * slide_spd
+		_face(_leap_dir)
+		move_and_slide()
+
+		if p2 >= 0.38 and _hitbox.monitoring:
+			_hitbox.set_active(false)
+		_limbs.set_motion_feel(0.2 * (1.0 - p2), 0.0, false, 0.0, 0.4 * (1.0 - p2))
+		_limbs.advance_motion(delta, 0.0)
+		_limbs.leap_stage_pose(2, p2, drags_sword)
+
+		if p2 >= 1.0:
+			_leap_active = false
+			_hitbox.set_active(false)
+			_windup_marker.hide()
+			_limbs.begin_pose_blend(0.14)
+			if _try_start_post_attack_backdash():
+				return
+			_change_state(State.CHASE)
+
+
+func _try_start_post_attack_backdash() -> bool:
+	if data.is_boss or _crawling or _uses_bow() or _terminal != null:
+		return false
+	if _backdash_cooldown > 0.0 or not is_instance_valid(target) or randf() > 0.42:
+		return false
+	var away: Vector3 = global_position - target.global_position
+	away.y = 0.0
+	if away.length_squared() < 0.01:
+		away = global_basis.z
+	away = away.normalized().rotated(Vector3.UP, randf_range(-0.34, 0.34))
+	# Проверяем, что позади есть пол и нет стены, чтобы не врезаться спиной в парапет
+	if test_move(global_transform, away * 1.15):
+		return false
+	var floor_probe: Vector3 = global_position + away * 1.35
+	var ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		floor_probe + Vector3.UP * 0.35, floor_probe + Vector3.DOWN * 0.55, WORLD_MASK
+	)
+	if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+		return false
+
+	_backdash_active = true
+	_backdash_elapsed = 0.0
+	_backdash_duration = 0.32 if not drags_sword else 0.36
+	_backdash_cooldown = randf_range(2.2, 3.6)
+	_backdash_dir = away
+	_backdash_landed_sfx = false
+	_hitbox.set_active(false)
+	_windup_marker.hide()
+	velocity.y = 2.65
+	_limbs.begin_pose_blend(0.08)
+	_sounds.play_footstep(global_position)
+	return true
+
+
+func _advance_backdash(delta: float) -> void:
+	_backdash_elapsed += delta
+	var p: float = clampf(_backdash_elapsed / _backdash_duration, 0.0, 1.0)
 	if not is_on_floor():
-		velocity += get_gravity() * delta
-	var air_speed: float = (7.8 if drags_sword else 9.4) * (1.0 - smoothstep(0.68, 0.96, phase))
-	velocity.x = _leap_dir.x * air_speed
-	velocity.z = _leap_dir.z * air_speed
-	_face(_leap_dir)
+		velocity.y -= 22.0 * delta
+	var dash_spd: float = (7.4 if drags_sword else 8.8) * (1.0 - smoothstep(0.45, 1.0, p))
+	velocity.x = _backdash_dir.x * dash_spd
+	velocity.z = _backdash_dir.z * dash_spd
+	if is_instance_valid(target):
+		_face(target.global_position - global_position)
 	move_and_slide()
 
-	_windup_marker.visible = phase >= 0.25 and phase <= 0.62
-	if phase >= 0.60 and not _leap_hit_fired:
-		_leap_hit_fired = true
-		_windup_marker.hide()
-		_attack_shape.size = Vector3(1.25, 1.35, data.attack_range + 0.55)
-		_hitbox.rotation.y = 0.0
-		_hitbox.position = Vector3(0.0, 0.95, -(data.attack_range + 0.55) * 0.5)
-		_hitbox.set_active(true)
-		_sounds.play_release(false)
-	if phase >= 0.84 and _hitbox.monitoring:
-		_hitbox.set_active(false)
+	if not _backdash_landed_sfx and p >= 0.65 and is_on_floor():
+		_backdash_landed_sfx = true
+		_sounds.play_footstep(global_position)
 
-	_limbs.set_motion_feel(1.0, 0.0, true, 0.0, 0.95)
+	_limbs.set_motion_feel(0.6 * (1.0 - p), 0.0, false, 0.0, 0.0)
 	_limbs.advance_motion(delta, 0.0)
-	_limbs.leap_pose(phase, drags_sword)
+	_limbs.backdash_pose(p)
 
-	if phase >= 1.0:
-		_leap_active = false
-		_hitbox.set_active(false)
-		_windup_marker.hide()
+	if p >= 1.0:
+		_backdash_active = false
 		_limbs.begin_pose_blend(0.14)
 		_change_state(State.CHASE)
 
@@ -356,8 +481,7 @@ func _windup_time() -> float:
 
 func is_parryable() -> bool:
 	if _leap_active:
-		var phase: float = _leap_elapsed / maxf(_leap_duration, 0.01)
-		return phase >= 0.24 and phase <= 0.64
+		return _leap_stage == 1 and _leap_stage_time >= 0.10
 	if _timing != null:
 		return state == State.WINDUP and _elapsed >= _timing.windup * 0.70 and _elapsed <= _windup_time()
 	return state == State.WINDUP and _elapsed >= data.parryable_window_start \
@@ -372,6 +496,7 @@ func on_parried(stun_duration: float) -> void:
 	if state == State.DEAD or state == State.EMERGING or stun_duration <= 0.0:
 		return
 	_leap_active = false
+	_backdash_active = false
 	_rush_timer = 0.0
 	_combo_chain = 0
 	_limbs.capture_upper_body()
@@ -762,6 +887,7 @@ func _injure(zone: StringName, damage: DamageData) -> void:
 			_terminal_delay = 0.48 if zone == &"head" else 0.04
 	if _uses_close_attack():
 		_leap_active = false
+		_backdash_active = false
 		_rush_timer = 0.0
 		_limbs.drag_stance = false
 		_sounds.set_blade_drag(false, Vector3.ZERO)
@@ -847,6 +973,7 @@ func _on_damaged(damage: DamageData) -> void:
 
 func _on_died(damage: DamageData) -> void:
 	_leap_active = false
+	_backdash_active = false
 	_rush_timer = 0.0
 	_change_state(State.DEAD)
 	$ContactShadow.hide()

@@ -413,37 +413,113 @@ func locomotion() -> void:
 	_apply_pose_blend()
 
 
-func leap_pose(phase: float, is_heavy: bool = false) -> void:
+func leap_stage_pose(stage: int, t: float, is_heavy: bool = false) -> void:
 	_bracing = true
-	var p: float = clampf(phase, 0.0, 1.0)
-	var crouch: float = 1.0 - smoothstep(0.08, 0.26, p)
-	var air: float = smoothstep(0.18, 0.32, p) * (1.0 - smoothstep(0.70, 0.84, p))
-	var impact: float = smoothstep(0.72, 0.86, p) * (1.0 - smoothstep(0.88, 1.0, p))
-	var sink: float = -0.26 * crouch - 0.22 * impact + 0.10 * air
-	if air > 0.25:
-		_left_step.airborne(smoothstep(0.18, 0.82, p), true)
-		_right_step.airborne(smoothstep(0.18, 0.82, p), false)
+	var p: float = clampf(t, 0.0, 1.0)
+	if stage == 0:
+		# Стадия 0: глубокий присед-толчок на земле перед прыжком
+		var c: float = smoothstep(0.0, 1.0, p)
+		roar_intensity = 0.55 * c
+		var sink: float = -0.32 * c
+		_left_step.step(0.0, c, 0.52, sink, Vector3.FORWARD, 0.0, 1.0)
+		_right_step.step(0.0, c, 0.44, sink, Vector3.BACK, 0.0, 1.0)
+		_pose_body(-0.38 * c)
+		var shift := Vector3(0.0, sink, 0.12 * c)
+		_torso.position += shift
+		_torso.rotation.x -= 0.42 * c
+		_head.position += shift + Vector3(0.0, -0.04 * c, -0.07 * c)
+		_head.rotation.x += 0.28 * c
+		_rotate_arm(_left, Vector3(0.72 * c, -0.26 * c, -0.38 * c), 0.0)
+		_rotate_arm(_right, Vector3(-0.35 * c, -0.38 * c, 0.34 * c), 0.0)
+		_left.position += shift
+		_right.position += shift
+		if is_heavy:
+			_blade.drag_arc(_sword, _right, self, 0.30 * c, 0.0, 0.0, 0.0)
+		else:
+			_blade.aim(_sword, _right, c, 0.0, 0.0)
+			_seat_hilt()
+	elif stage == 1:
+		# Стадия 1: непрерывная фаза полёта — разгон вверх -> замах над головой -> резкое пикирование к земле!
+		roar_intensity = 0.95
+		_left_step.airborne(p, true)
+		_right_step.airborne(p, false)
+		var rise: float = smoothstep(0.0, 0.55, p)
+		var plunge: float = smoothstep(0.58, 1.0, p)
+		var twist: float = lerpf(-0.46, 0.48, plunge)
+		_pose_body(twist)
+		var shift := Vector3(0.0, 0.06 * sin(PI * p), -0.10 * rise - 0.18 * plunge)
+		_torso.position += shift
+		_torso.rotation.x += 0.24 * rise - 0.58 * plunge
+		_head.position += shift
+		_head.rotation.x += -0.18 * rise + 0.24 * plunge
+		var r_arm: Vector3 = Vector3(lerpf(2.85, 1.15, plunge), lerpf(-0.24, 0.34, plunge), lerpf(0.32, 0.12, plunge))
+		var l_arm: Vector3 = Vector3(lerpf(1.20, -0.45, plunge), -0.32, lerpf(-0.55, -0.38, plunge))
+		_rotate_arm(_right, r_arm, 0.0)
+		_rotate_arm(_left, l_arm, 0.0)
+		_right.position += shift
+		_left.position += shift
+		if is_heavy:
+			_blade.drag_arc(_sword, _right, self, 1.0, plunge * 0.85, 0.0, 0.0)
+		else:
+			_blade.aim(_sword, _right, 1.0, plunge * 0.85, plunge * 0.25)
+			_seat_hilt()
 	else:
-		var bend: float = maxf(crouch, impact)
-		_left_step.step(0.0, bend, 0.56, sink, Vector3.FORWARD, 0.0, 1.0)
-		_right_step.step(0.0, bend, 0.42, sink, Vector3.BACK, 0.0, 1.0)
-	var twist: float = -0.34 * crouch - 0.48 * air + 0.58 * impact
-	_pose_body(twist)
-	var shift := Vector3(0.0, sink, -0.14 * air - 0.24 * impact + 0.10 * crouch)
+		# Стадия 2: сочное приземление на ноги — глубокая амортизация коленей, пронос удара и упругий подъём в стойку!
+		var absorb: float = smoothstep(0.0, 0.22, p)
+		var stand_up: float = smoothstep(0.24, 1.0, p)
+		var squash: float = (0.65 + 0.35 * absorb) * (1.0 - stand_up)
+		roar_intensity = (1.0 - stand_up) * 0.45
+		var sink: float = -0.34 * squash
+		_left_step.step(0.0, squash, 0.60, sink, Vector3.FORWARD, 0.0, 1.0, 0.0, 0.0)
+		_right_step.step(0.0, squash, 0.42, sink, Vector3.BACK, 0.0, 1.0, 0.0, 0.0)
+		_pose_body(0.56 * squash)
+		var shift := Vector3(0.04 * squash, sink, -0.24 * squash)
+		_torso.position += shift
+		_torso.rotation.x -= 0.50 * squash
+		_head.position += shift + Vector3(0.0, -0.05 * squash, -0.10 * squash)
+		_head.rotation.x += 0.14 * squash
+		var r_arm: Vector3 = Vector3(lerpf(0.22, 0.26, stand_up), lerpf(0.52, 0.18, stand_up), lerpf(0.14, 0.10, stand_up))
+		var l_arm: Vector3 = Vector3(lerpf(-0.42, 0.12, stand_up), -0.28, lerpf(-0.46, -0.18, stand_up))
+		_rotate_arm(_right, r_arm, stand_up)
+		_rotate_arm(_left, l_arm, stand_up)
+		_right.position += shift
+		_left.position += shift
+		if is_heavy:
+			_blade.drag_arc(_sword, _right, self, 1.0, 1.0, 1.0 - stand_up * 0.85, stand_up)
+		else:
+			_blade.aim(_sword, _right, 1.0 - stand_up, 1.0, 0.85 * (1.0 - stand_up))
+			_seat_hilt()
+	_apply_pose_blend()
+
+
+func backdash_pose(t: float) -> void:
+	# Резкий отскок назад после удара: оборонительный присед, клинок поперёк груди, амортизация приземления!
+	_bracing = true
+	var p: float = clampf(t, 0.0, 1.0)
+	var hop: float = sin(PI * clampf(p * 1.15, 0.0, 1.0)) * (1.0 - smoothstep(0.66, 0.84, p))
+	var land: float = smoothstep(0.64, 0.82, p) * (1.0 - smoothstep(0.84, 1.0, p))
+	var guard_w: float = 1.0 - smoothstep(0.78, 1.0, p)
+	roar_intensity = 0.0
+	var sink: float = -0.16 * guard_w - 0.18 * land + 0.06 * hop
+	if hop > 0.22:
+		_left_step.step(PI * 1.35, 0.85, 0.65, sink, Vector3.BACK, 0.0, 1.2, 0.14 * hop, 0.8)
+		_right_step.step(PI * 0.35, 0.85, 0.55, sink, Vector3.FORWARD, 0.0, 1.1, 0.10 * hop, 0.8)
+	else:
+		_left_step.step(0.0, maxf(0.4, land), 0.48, sink, Vector3.FORWARD, 0.0, 1.0)
+		_right_step.step(0.0, maxf(0.4, land), 0.42, sink, Vector3.BACK, 0.0, 1.0)
+	_pose_body(-0.22 * guard_w)
+	var shift := Vector3(0.0, sink, 0.10 * hop - 0.08 * land)
 	_torso.position += shift
-	_torso.rotation.x += -0.36 * crouch + 0.26 * air - 0.52 * impact
-	_head.position += shift + Vector3(0.0, -0.04 * crouch, -0.08 * impact)
-	_head.rotation.x += 0.22 * crouch - 0.24 * air + 0.18 * impact
-	var r_arm: Vector3 = Vector3(0.25, -0.35, 0.28) * crouch + Vector3(2.85, -0.22, 0.34) * air + Vector3(0.32, 0.42, 0.16) * impact
-	var l_arm: Vector3 = Vector3(0.65, -0.25, -0.35) * crouch + Vector3(1.15, -0.35, -0.58) * air + Vector3(-0.35, -0.18, -0.42) * impact
-	_rotate_arm(_right, r_arm, 0.0)
-	_rotate_arm(_left, l_arm, 0.0)
-	_right.position += shift
+	_torso.rotation.x -= 0.26 * guard_w + 0.18 * land
+	_head.position += shift
+	_head.rotation.x += 0.18 * guard_w
+	_head.rotation.y += _attention
+	_rotate_arm(_left, Vector3(0.85 * guard_w, -0.42 * guard_w, -0.35 * guard_w), 1.0 - guard_w)
+	_rotate_arm(_right, Vector3(0.78 * guard_w, -0.58 * guard_w, 0.32 * guard_w), 1.0 - guard_w)
 	_left.position += shift
-	if is_heavy:
-		_blade.drag_arc(_sword, _right, self, clampf(crouch + air, 0.0, 1.0), impact, impact * 0.85, 0.0)
-	else:
-		_blade.aim(_sword, _right, 1.0, impact, impact * 0.7)
+	_right.position += shift
+	if not drag_stance:
+		_blade.direct_blade(_sword, _right, -0.62, guard_w, 0.42, false)
 		_seat_hilt()
 	_apply_pose_blend()
 

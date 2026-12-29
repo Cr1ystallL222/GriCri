@@ -109,14 +109,17 @@ func airborne(leap_t: float, is_lead: bool) -> void:
 	if not is_instance_valid(_knee) or not thigh.is_ancestor_of(_knee):
 		return
 	_anchored = false
-	var tuck: float = sin(PI * clampf(leap_t, 0.0, 1.0))
-	var thigh_pitch: float = (0.92 if is_lead else -0.68) * tuck
-	var knee_bend: float = (-1.18 if is_lead else -0.82) * tuck
-	var upper := Basis(Vector3.RIGHT, thigh_pitch) * Basis(Vector3.BACK, signf(rest.x) * 0.14 * tuck)
+	var t: float = clampf(leap_t, 0.0, 1.0)
+	# 0.0..0.25 отталкивание, 0.25..0.72 поджатые в полёте ноги, 0.72..1.0 вытягивание вниз к земле!
+	var tuck: float = sin(PI * clampf(t * 1.12, 0.0, 1.0))
+	var brace_down: float = smoothstep(0.68, 1.0, t)
+	var thigh_pitch: float = lerpf((0.96 if is_lead else -0.72) * tuck, 0.36 if is_lead else -0.18, brace_down)
+	var knee_bend: float = lerpf((-1.24 if is_lead else -0.88) * tuck, -0.42 if is_lead else -0.28, brace_down)
+	var upper := Basis(Vector3.RIGHT, thigh_pitch) * Basis(Vector3.BACK, signf(rest.x) * (0.14 * tuck + 0.08 * brace_down))
 	var lower := upper * Basis(Vector3.RIGHT, knee_bend)
 	thigh.basis = upper
 	thigh.position = rest + HIP - thigh.basis * HIP
 	_knee.basis = thigh.basis.inverse() * lower
 	_knee.position = Vector3.ZERO
-	_boot.basis = Basis(Vector3.RIGHT, -0.35 * tuck)
+	_boot.basis = Basis(Vector3.RIGHT, lerpf(-0.38 * tuck, 0.16, brace_down))
 	_boot.position = ANKLE - _boot.basis * ANKLE

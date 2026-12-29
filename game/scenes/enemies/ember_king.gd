@@ -274,7 +274,7 @@ func _advance_boss_action(delta: float) -> void:
 			elif _action_time < LEAP_TELEGRAPH + LEAP_FLIGHT:
 				var p1: float = (_action_time - LEAP_TELEGRAPH) / LEAP_FLIGHT
 				var xz: Vector3 = _leap_start.lerp(_leap_target, smoothstep(0.0, 1.0, p1))
-				var arc_y: float = sin(PI * p1) * LEAP_PEAK_HEIGHT
+				var arc_y: float = sin(PI * pow(p1, 0.82)) * LEAP_PEAK_HEIGHT
 				global_position = Vector3(xz.x, _leap_start.y + arc_y, xz.z)
 				_face(_leap_target - _leap_start)
 				_king.advance_motion(delta, 0.0)
@@ -290,6 +290,9 @@ func _advance_boss_action(delta: float) -> void:
 				if not _leap_impact_done:
 					_leap_impact_done = true
 					_ring.position = Vector3(0.0, 0.038, 0.0)
+					_spawn_dust.position = Vector3(0.0, 0.06, 0.0)
+					_spawn_dust.restart()
+					_sounds.play_footstep(global_position)
 					_sounds.play_release(false)
 					_sounds.play_gear(SkeletonCombatAudio.LAND, -4.0)
 					_trigger_slam_shockwave_fx(global_position, BURST_RADIUS)
