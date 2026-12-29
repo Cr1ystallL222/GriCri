@@ -69,7 +69,7 @@ var _floor_tick: int = 0
 
 
 func _ready() -> void:
-	preload("res://scenes/enemies/skeleton_armor.gd").equip(self, bow != null)
+	_equip()
 	_configure_gait()
 	drag_stance = get_parent().get("drags_sword")
 	if _sword != null:
@@ -80,6 +80,10 @@ func _ready() -> void:
 		_grip = Grip.new()
 		_grip.fit(_elbow, _sword, Blade.hilt_frame(), Blade.PIVOT)
 		locomotion()
+
+
+func _equip() -> void:
+	preload("res://scenes/enemies/skeleton_armor.gd").equip(self, bow != null)
 
 
 func release_grip() -> void:
