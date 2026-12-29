@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/enemy_data.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/skeleton_dragger.tscn" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"skeleton_dragger"
+display_name = "Тяжёлый мечник"
+enemy_scene = ExtResource("2")
+max_hp = 112.0
+move_speed = 1.36
+attack_damage = 14.0
+attack_range = 1.67
+windup_time = 1.20
+parryable_window_start = 0.85
+parryable_window_end = 1.20
+souls_reward = 6

@@ -1,4 +1,4 @@
-[gd_scene load_steps=52 format=3]
+[gd_scene load_steps=53 format=3]
 
 [ext_resource type="Script" path="res://scenes/arenas/arena_crypt.gd" id="Arena"]
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="Player"]
@@ -10,6 +10,7 @@
 [ext_resource type="Resource" path="res://data/waves/crypt_wave_1.tres" id="Wave1"]
 [ext_resource type="Resource" path="res://data/waves/crypt_wave_2.tres" id="Wave2"]
 [ext_resource type="Resource" path="res://data/waves/crypt_wave_3.tres" id="Wave3"]
+[ext_resource type="Resource" path="res://data/waves/crypt_wave_4.tres" id="Wave4"]
 [ext_resource type="Resource" path="res://data/upgrades/shattered_bone.tres" id="Upgrade1"]
 [ext_resource type="Resource" path="res://data/upgrades/dull_blades.tres" id="Upgrade2"]
 [ext_resource type="Resource" path="res://data/upgrades/heavy_dust.tres" id="Upgrade3"]
@@ -145,7 +146,7 @@ size = Vector3(1.72, 0.27, 1.72)
 [node name="ArenaCrypt" type="Node3D"]
 script = ExtResource("Arena")
 player_scene = ExtResource("Player")
-waves = Array[ExtResource("WaveType")]([ExtResource("Wave1"), ExtResource("Wave2"), ExtResource("Wave3")])
+waves = Array[ExtResource("WaveType")]([ExtResource("Wave1"), ExtResource("Wave2"), ExtResource("Wave3"), ExtResource("Wave4")])
 upgrades = Array[ExtResource("UpgradeType")]([ExtResource("Upgrade1"), ExtResource("Upgrade2"), ExtResource("Upgrade3"), ExtResource("Upgrade4")])
 curses = Array[ExtResource("CurseType")]([ExtResource("Curse1"), ExtResource("Curse2"), ExtResource("Curse3")])
 

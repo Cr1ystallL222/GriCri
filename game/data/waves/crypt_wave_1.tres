@@ -1,14 +1,16 @@
-[gd_resource type="Resource" script_class="WaveData" load_steps=5 format=3]
+[gd_resource type="Resource" script_class="WaveData" load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/resources/wave_data.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/resources/enemy_data.gd" id="2"]
 [ext_resource type="Resource" path="res://data/enemies/skeleton_swordsman.tres" id="3"]
 [ext_resource type="Resource" path="res://data/enemies/skeleton_archer.tres" id="4"]
 
+[ext_resource type="Resource" path="res://data/enemies/skeleton_dragger.tres" id="5"]
+
 [resource]
 script = ExtResource("1")
 wave_index = 1
-enemy_entries = Array[ExtResource("2")]([ExtResource("3"), ExtResource("4")])
-enemy_counts = PackedInt32Array(2, 0)
+enemy_entries = Array[ExtResource("2")]([ExtResource("5"), ExtResource("3"), ExtResource("4")])
+enemy_counts = PackedInt32Array(1, 1, 0)
 spawn_interval = 0.8
 open_altar_after = true

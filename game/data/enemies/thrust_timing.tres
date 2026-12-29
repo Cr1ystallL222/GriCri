@@ -1,0 +1,14 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/enemies/sword_timing.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+windup = 0.4
+hold = 0.1
+contact = 0.115
+active = 0.095
+recovery = 0.8
+reach = 1.29
+width = 0.4
+release_cue = 0.016
