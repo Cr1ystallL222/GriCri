@@ -106,3 +106,7 @@
 
 ### 4.6. Input Actions (`project.godot`)
 `move_forward` (W), `move_back` (S), `move_left` (A), `move_right` (D), `jump` (Space), `dash` (Shift), `attack_primary` (LMB), `block_parry` (RMB), `interact` (E), `weapon_1`..`weapon_4` (1–4), `pause` (Esc).
+
+### Риг нежити (Dev 2)
+
+`UndeadRig` — Skeleton3D из 23 костей. Входные позы конечностей задаёт `SkeletonAttackPose`, изгиб ноги рассчитывает `skeleton_leg.gd`. Риг управляет дополнительной артикуляцией челюсти, пальцев и таза. Жёсткие сегменты остаются в поддеревьях Pose/Model, чтобы при отделении конечности они переходили к RigidBody3D. В `assets/models/enemies/skeleton/source/UndeadRig.blend` хранится редактируемая базовая сборка мечника. Для игры используются модульные GLB. Для запуска проекта Blender не нужен.

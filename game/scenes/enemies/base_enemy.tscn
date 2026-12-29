@@ -1,5 +1,6 @@
-[gd_scene load_steps=26 format=3]
+[gd_scene load_steps=27 format=3]
 
+[ext_resource type="Script" path="res://scenes/enemies/undead_rig.gd" id="Rig"]
 [ext_resource type="Script" path="res://scenes/enemies/base_enemy.gd" id="1"]
 [ext_resource type="Script" path="res://scenes/core/health_component.gd" id="2"]
 [ext_resource type="Script" path="res://scenes/core/hurtbox_component.gd" id="3"]
@@ -228,3 +229,6 @@ color_ramp = SubResource("DustFade")
 position = Vector3(0, 0.009, 0)
 cast_shadow = 0
 mesh = SubResource("GroundShadow")
+
+[node name="UndeadRig" type="Skeleton3D" parent="."]
+script = ExtResource("Rig")
