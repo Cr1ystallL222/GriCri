@@ -7,6 +7,8 @@ const WORLD_MASK: int = 1
 const ATTACK_DURATION: float = 0.4
 const SWORD_CONTACT_TIME: float = 0.10
 const SWORD_ACTIVE_TIME: float = 0.17
+const CLAW_REACH: float = 1.24
+const BITE_REACH: float = 1.03
 const DEATH_FALL_TIME: float = 0.46
 const DEATH_SCATTER_TIME: float = 0.32
 const EMERGE_TIME: float = 1.05
@@ -31,7 +33,8 @@ var health_multiplier: float = 1.0
 var souls_multiplier: float = 1.0
 var state: State = State.IDLE
 
-var _disarmed: bool = false
+var _missing_left_arm: bool = false
+var _missing_right_arm: bool = false
 var _crawling: bool = false
 var _crawl: float = 0.0
 var _terminal: DamageData
@@ -50,6 +53,8 @@ var _death_basis: Basis
 var _death_direction: Vector3
 var _death_axis: Vector3
 var _scattered: bool = false
+var _attack_shape: BoxShape3D
+var _standing_marker_height: float
 var _body_layer: int = 0
 var _body_mask: int = 0
 
@@ -86,11 +91,12 @@ func _ready() -> void:
 	_hitbox.damage_data.amount = data.attack_damage * damage_multiplier
 	_hitbox.damage_data.can_dismember = false
 
-	var shape: BoxShape3D = ($Hitbox/CollisionShape3D as CollisionShape3D).shape as BoxShape3D
-	shape = shape.duplicate() as BoxShape3D
-	shape.size.z = data.attack_range
-	($Hitbox/CollisionShape3D as CollisionShape3D).shape = shape
+	var hit_shape: CollisionShape3D = $Hitbox/CollisionShape3D
+	_attack_shape = hit_shape.shape.duplicate() as BoxShape3D
+	hit_shape.shape = _attack_shape
+	_attack_shape.size.z = data.attack_range
 	_hitbox.position.z = -data.attack_range * 0.5
+	_standing_marker_height = _windup_marker.position.y
 	if emerge_on_spawn:
 		_start_emergence()
 
@@ -130,7 +136,7 @@ func _physics_process(delta: float) -> void:
 				if _elapsed >= data.windup_time:
 					_change_state(State.ATTACK)
 		State.ATTACK:
-			if projectile_scene == null:
+			if not _uses_bow():
 				if not _attack_committed and _elapsed >= SWORD_CONTACT_TIME:
 					_commit_attack()
 				if _elapsed >= SWORD_CONTACT_TIME + SWORD_ACTIVE_TIME and _hitbox.monitoring:
@@ -235,16 +241,17 @@ func _chase_target() -> void:
 
 	var offset: Vector3 = target.global_position - global_position
 	var planar_distance: float = Vector2(offset.x, offset.z).length()
-	if not _disarmed and not _crawling and projectile_scene != null and planar_distance < 3.2 and _evade_delay <= 0.0:
+	if _uses_bow() and planar_distance < 3.2 and _evade_delay <= 0.0:
 		_evade_time = 0.44
 		_evade_delay = 3.5
 		_evade_side *= -1.0
-	if not _crawling and not _disarmed and _evade_time > 0.0 and _retreat(offset):
+	if _uses_bow() and _evade_time > 0.0 and _retreat(offset):
 		return
-	if (_disarmed or _crawling or _terminal != null) and planar_distance < 1.0:
+	if _terminal != null and planar_distance < 1.0:
 		_face(offset)
 		return
-	if not _disarmed and not _crawling and _terminal == null and planar_distance <= data.attack_range and absf(offset.y) <= 1.5 and _has_attack_line():
+	var height_limit: float = 0.48 if _crawling else 1.5
+	if _terminal == null and planar_distance <= _attack_reach() and absf(offset.y) <= height_limit and _has_attack_line():
 		_face(offset)
 		_change_state(State.WINDUP)
 		return
@@ -281,8 +288,9 @@ func _retreat(offset: Vector3) -> bool:
 
 
 func _has_attack_line() -> bool:
-	var start: Vector3 = global_position + Vector3.UP
-	var end: Vector3 = target.global_position + Vector3.UP
+	var height: float = 0.42 if _crawling else 1.0
+	var start: Vector3 = global_position + Vector3.UP * height
+	var end: Vector3 = target.global_position + Vector3.UP * height
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(start, end, WORLD_MASK)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
@@ -293,26 +301,40 @@ func _face(direction: Vector3) -> void:
 		rotation.y = desired if state == State.EMERGING else rotate_toward(rotation.y, desired, get_physics_process_delta_time() * 5.2)
 
 
+func _uses_close_attack() -> bool:
+	return _crawling or _missing_right_arm or (projectile_scene != null and _missing_left_arm)
+
+
+func _uses_bow() -> bool:
+	return projectile_scene != null and not _uses_close_attack()
+
+
+func _attack_reach() -> float:
+	if not _uses_close_attack():
+		return data.attack_range
+	return BITE_REACH if _missing_right_arm and _missing_left_arm else CLAW_REACH
+
+
 func _change_state(next_state: State) -> void:
 	state = next_state
-	if state == State.WINDUP and is_instance_valid(target):
+	if state == State.WINDUP and not _uses_close_attack() and is_instance_valid(target):
 		_limbs.begin_attack(global_position.distance_to(target.global_position))
 	_elapsed = 0.0
 	_attack_committed = false
 	_windup_cued = false
 	if state != State.WINDUP and state != State.ATTACK:
 		_sounds.cancel_attack()
-	_windup_marker.visible = state == State.ATTACK and projectile_scene == null
+	_windup_marker.visible = state == State.ATTACK and not _uses_bow()
 
 	# Damage and parry callbacks can run while physics queries are being flushed.
 	_hitbox.set_deferred(&"monitoring", false)
 	if state != State.DEAD:
 		_update_attack_pose()
 	if state == State.ATTACK:
-		if projectile_scene == null:
-			_sounds.play_release(false)
-		else:
+		if _uses_bow():
 			_commit_attack()
+		elif not _uses_close_attack():
+			_sounds.play_release(false)
 
 
 func _update_attack_pose() -> void:
@@ -321,14 +343,27 @@ func _update_attack_pose() -> void:
 			_limbs.stagger(_elapsed / maxf(0.01, _stun_duration))
 		State.WINDUP:
 			var progress: float = clampf(_elapsed / maxf(data.windup_time, 0.001), 0.0, 1.0)
-			_limbs.wind_up(progress)
-			var is_archer: bool = projectile_scene != null
+			if _uses_close_attack():
+				_limbs.close_attack_pose(smoothstep(0.0, 0.82, progress), 0.0, _missing_left_arm, _missing_right_arm)
+			else:
+				_limbs.wind_up(progress)
+			var is_archer: bool = _uses_bow()
 			var cue_progress: float = SkeletonAttackPose.BOW_DRAW_START if is_archer else 0.0
 			if not _windup_cued and progress >= cue_progress:
 				_windup_cued = true
-				_sounds.play_windup(is_archer)
+				if _uses_close_attack():
+					_sounds.play_unarmed_windup()
+				else:
+					_sounds.play_windup(is_archer)
 		State.ATTACK:
-			_limbs.swing(clampf(_elapsed / ATTACK_DURATION, 0.0, 1.0), SWORD_CONTACT_TIME / ATTACK_DURATION)
+			var progress: float = clampf(_elapsed / ATTACK_DURATION, 0.0, 1.0)
+			var contact: float = SWORD_CONTACT_TIME / ATTACK_DURATION
+			if _uses_close_attack():
+				var thrust: float = smoothstep(0.0, contact, progress)
+				var recover: float = 1.0 - smoothstep(contact, 1.0, progress)
+				_limbs.close_attack_pose(1.0 - thrust, thrust * recover, _missing_left_arm, _missing_right_arm)
+			else:
+				_limbs.swing(progress, contact)
 		_:
 			_limbs.locomotion()
 
@@ -336,8 +371,8 @@ func _update_attack_pose() -> void:
 func _commit_attack() -> void:
 	_attack_committed = true
 	_windup_marker.hide()
-	if projectile_scene == null:
-		if is_instance_valid(target):
+	if not _uses_bow():
+		if is_instance_valid(target) and (not _uses_close_attack() or _has_attack_line()):
 			_hitbox.set_active(true)
 	else:
 		_shoot()
@@ -378,19 +413,28 @@ func _on_limb_hit(damage: DamageData, zone: StringName, limb: HurtboxComponent) 
 
 func _injure(zone: StringName, damage: DamageData) -> void:
 	match zone:
-		&"arm_r", &"arm_l":
-			if zone == &"arm_r" or projectile_scene != null:
-				_disarmed = true
-				_drop_weapon.call_deferred()
+		&"arm_r":
+			_missing_right_arm = true
+		&"arm_l":
+			_missing_left_arm = true
 		&"leg_l", &"leg_r":
 			_crawling = true
-			_drop_weapon.call_deferred()
 		&"head", &"torso":
 			_terminal = damage.duplicate() as DamageData
 			_terminal_delay = 0.48 if zone == &"head" else 0.04
-	if _disarmed or _crawling or _terminal != null:
-		if state in [State.ATTACK, State.WINDUP]:
-			_change_state(State.CHASE)
+	if _uses_close_attack():
+		_drop_weapon.call_deferred()
+		_configure_close_attack.call_deferred()
+	if state in [State.ATTACK, State.WINDUP]:
+		_change_state(State.CHASE)
+
+
+func _configure_close_attack() -> void:
+	var reach: float = _attack_reach()
+	_attack_shape.size = Vector3(0.88, 0.80, reach)
+	_hitbox.position = Vector3(0, lerpf(0.99, 0.44, _crawl), -reach * 0.5)
+	var damage_scale: float = 0.48 if _missing_left_arm and _missing_right_arm else 0.65
+	_hitbox.damage_data.amount = data.attack_damage * damage_multiplier * damage_scale
 
 
 func _drop_weapon() -> void:
@@ -416,6 +460,8 @@ func _advance_injuries(delta: float) -> void:
 	if _crawling:
 		_crawl = move_toward(_crawl, 1.0, delta * 3.2)
 		_limbs.lower_body(_crawl)
+		_hitbox.position.y = lerpf(0.99, 0.44, _crawl)
+		_windup_marker.position.y = lerpf(_standing_marker_height, 0.91, _crawl)
 		_body_shape.position.y = lerpf(0.95, 0.42, _crawl)
 		(_body_shape.shape as CapsuleShape3D).height = _body_shape.position.y * 2.0
 

@@ -89,6 +89,12 @@ func play_windup(is_archer: bool) -> void:
 	_attack.play()
 
 
+func play_unarmed_windup() -> void:
+	_attack.stream = JOINT
+	_attack.volume_db = -10.0
+	_attack.play()
+
+
 func play_release(is_archer: bool) -> void:
 	_attack.stream = BOW_RELEASE if is_archer else SWORD_SWING
 	_attack.volume_db = -7.0

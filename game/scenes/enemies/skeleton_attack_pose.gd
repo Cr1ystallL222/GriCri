@@ -146,7 +146,7 @@ func _fold_spine(tilt: float) -> void:
 	# Solve all upper-body pivots around the same hip instead of offsetting
 	# meshes independently. Arm rotations remain relative to each shoulder.
 	var fold := Basis(Vector3.RIGHT, tilt)
-	var hip := Vector3(0, 0.96, 0)
+	var hip := Vector3(0, lerpf(0.96, 0.21, _crawl), 0)
 	for part: Node3D in [_torso, _head, _left, _right]:
 		var anchor: Vector3 = part.get_parent().position
 		if part == _left or part == _right:
@@ -313,6 +313,27 @@ func locomotion() -> void:
 	if bow != null:
 		_align_bow(0.0)
 		bow.set_draw(0.0, false)
+
+
+func close_attack_pose(wind: float, thrust: float, missing_left: bool, missing_right: bool) -> void:
+	locomotion()
+	# The intact arm pulls back before swiping. The other arm stays low to
+	# brace the chest during a crawl. With both arms gone, lead with the jaw.
+	var use_left: bool = missing_right and not missing_left
+	var side: float = -1.0 if use_left else 1.0
+	var arm: Node3D = _left if use_left else _right
+	if not (missing_left and missing_right):
+		var angle: Vector3 = arm.rotation
+		angle = angle.lerp(Vector3(0.45, -0.48 * side, 0.52 * side), wind)
+		angle = angle.lerp(Vector3(1.53 + 0.25 * _crawl, 0.31 * side, -0.12 * side), thrust)
+		_rotate_arm(arm, angle)
+	var lunge: float = 0.31 if missing_left and missing_right else 0.15
+	var lean: float = lunge * thrust - 0.055 * wind
+	_torso.position.z -= lean
+	_head.position.z -= 1.35 * lean
+	_head.rotation.x -= 0.27 * thrust
+	_left.position.z -= lean
+	_right.position.z -= lean
 
 
 func begin_attack(distance: float) -> void:
