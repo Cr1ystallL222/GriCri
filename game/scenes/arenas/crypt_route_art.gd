@@ -40,7 +40,7 @@ func _entry(room: Node3D) -> void:
 		var place := Vector3(sign_x * 8.1, 0, 4.8)
 		_barrel(place, 0.43, 0.92)
 		_barrel(place + Vector3(0.44 * sign_x, 0, -0.91), 0.36, 0.75)
-		_banner(Vector3(sign_x * 5.8, 4.2, -8.57), 1.15, 2.50, _red)
+		_banner(Vector3(sign_x * 8.7, 4.2, -8.57), 1.15, 2.50, _red)
 		_clip_light(room, Vector3(sign_x * 5.9, 1.52, -5.7), Color("#ff823c"), 2.05, 7.3)
 	for j: int in 8:
 		_box(Vector3(0, 0.013, 6.9 - j * 1.6), Vector3(0.38, 0.025, 0.058), _bronze)

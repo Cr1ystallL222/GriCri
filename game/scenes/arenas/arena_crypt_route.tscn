@@ -1,4 +1,4 @@
-[gd_scene load_steps=26 format=3]
+[gd_scene load_steps=27 format=3]
 
 [ext_resource type="Script" path="res://scenes/arenas/arena_crypt_route.gd" id="Arena"]
 [ext_resource type="Script" path="res://scenes/arenas/crypt_route_layout.gd" id="Layout"]
@@ -23,14 +23,14 @@
 [ext_resource type="Resource" path="res://data/waves/route_room_6.tres" id="Room6"]
 [ext_resource type="Resource" path="res://data/waves/route_room_7.tres" id="Room7"]
 
-[sub_resource type="ProceduralSkyMaterial" id="Overcast"]
-sky_top_color = Color(0.13, 0.18, 0.28, 1)
-sky_horizon_color = Color(0.38, 0.45, 0.55, 1)
-ground_bottom_color = Color(0.08, 0.10, 0.15, 1)
-ground_horizon_color = Color(0.30, 0.36, 0.45, 1)
+[ext_resource type="Shader" path="res://scenes/arenas/crypt_route_sky.gdshader" id="NightSky"]
+
+[sub_resource type="ShaderMaterial" id="Overcast"]
+shader = ExtResource("NightSky")
 
 [sub_resource type="Sky" id="Sky"]
 sky_material = SubResource("Overcast")
+process_mode = 3
 
 [sub_resource type="Environment" id="Environment"]
 background_mode = 2
@@ -39,8 +39,9 @@ ambient_light_source = 3
 ambient_light_color = Color(0.62, 0.65, 0.77, 1)
 ambient_light_energy = 0.5
 fog_enabled = true
-fog_light_color = Color(0.34, 0.40, 0.52, 1)
+fog_light_color = Color(0.25, 0.30, 0.43, 1)
 fog_density = 0.008
+fog_sky_affect = 0.0
 
 [node name="CryptRoute" type="Node3D"]
 script = ExtResource("Arena")
