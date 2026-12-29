@@ -57,3 +57,27 @@ func aim(sword: Node3D, arm: Node3D, amount: float, follow: float) -> void:
 	var grip: Vector3 = sword.basis * PIVOT
 	sword.basis = sword.basis.orthonormalized().slerp(arm.basis.orthonormalized().inverse() * target, amount).orthonormalized()
 	sword.position = grip - sword.basis * PIVOT
+
+
+const HEAVY_SCALE: float = 1.24
+const TIP := PIVOT + (Vector3(0.803, 0.074, -0.538) - PIVOT) * HEAVY_SCALE
+
+
+func drag_arc(sword: Node3D, arm: Node3D, limbs: Node3D, lift: float, strike: float, follow: float, reset: float) -> void:
+	if not is_instance_valid(sword) or not limbs.is_ancestor_of(sword):
+		return
+	var grip: Vector3 = sword.transform * PIVOT
+	var height: float = limbs.to_local(arm.to_global(grip)).y
+	var axis: Vector3 = TIP - PIVOT
+	var down: float = asin(clampf((height + 0.008) / axis.length(), 0.0, 0.999))
+	# Rotate through the back half of the vertical plane. The blade trails
+	# the hand on the lift, crosses overhead, then follows through to stone.
+	var elevation: float = lerpf(-down, 1.23, lift)
+	elevation = lerpf(elevation, PI + 0.21, strike)
+	elevation = lerpf(elevation, PI + down, follow)
+	var side: float = lerpf(0.30, 0.08, lift) + strike * (0.10 + 0.12 * reset)
+	var heading: float = side - PI * reset
+	var direction := Vector3(sin(heading) * cos(elevation), sin(elevation), cos(heading) * cos(elevation))
+	var rotation := Basis(Quaternion(axis.normalized(), direction))
+	sword.basis = arm.basis.inverse() * rotation
+	sword.position = grip - sword.basis * PIVOT

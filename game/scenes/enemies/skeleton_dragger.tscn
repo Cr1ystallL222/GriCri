@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/enemies/skeleton_swordsman.tscn" id="1"]
+
+[node name="HeavySwordsman" instance=ExtResource("1")]
+default_data_path = "res://data/enemies/skeleton_dragger.tres"
+drags_sword = true

@@ -4,6 +4,8 @@ extends CharacterBody3D
 enum State { IDLE, CHASE, WINDUP, ATTACK, STUNNED, DEAD, EMERGING }
 
 const WORLD_MASK: int = 1
+const OVERHEAD_CONTACT: float = 0.22
+const OVERHEAD_RECOVERY: float = 1.25
 const ATTACK_DURATION: float = 0.4
 const SWORD_CONTACT_TIME: float = 0.10
 const SWORD_ACTIVE_TIME: float = 0.17
@@ -22,6 +24,7 @@ const ACTOR_MASK: int = 2 | 4
 
 @export_file("*.tres") var default_data_path: String
 @export var projectile_scene: PackedScene
+@export var drags_sword: bool = false
 
 var data: EnemyData
 var target: Node3D
@@ -50,6 +53,8 @@ var _evade_side: float = 1.0
 var _elapsed: float = 0.0
 var _stun_duration: float = 0.0
 var _attack_committed: bool = false
+var _blade_released: bool = false
+var _blade_landed: bool = false
 var _lunge_direction: Vector3 = Vector3.ZERO
 var _windup_cued: bool = false
 var _emergence_cued: bool = false
@@ -137,12 +142,16 @@ func _physics_process(delta: float) -> void:
 			if not is_instance_valid(target):
 				_change_state(State.IDLE)
 			else:
-				_face(target.global_position - global_position)
+				if not _overhead_cut() or _elapsed < data.parryable_window_start:
+					_face(target.global_position - global_position)
 				_windup_marker.visible = is_parryable()
 				if _elapsed >= data.windup_time:
 					_change_state(State.ATTACK)
 		State.ATTACK:
-			var contact: float = CRAWL_CONTACT_TIME if _crawling else SWORD_CONTACT_TIME
+			var contact: float = _contact_time()
+			if _overhead_cut() and not _blade_released and _elapsed >= contact * 0.17:
+				_blade_released = true
+				_sounds.play_release(false)
 			if _crawling and _elapsed < contact:
 				# The body follows the reach through move_and_slide, so a lunge
 				# into a player or wall stops at the collider.
@@ -154,7 +163,7 @@ func _physics_process(delta: float) -> void:
 					_commit_attack()
 				if _elapsed >= contact + SWORD_ACTIVE_TIME and _hitbox.monitoring:
 					_hitbox.set_active(false)
-			if _elapsed >= (CRAWL_ATTACK_DURATION if _crawling else ATTACK_DURATION):
+			if _elapsed >= _attack_duration():
 				_change_state(State.CHASE)
 		State.STUNNED:
 			if _elapsed >= _stun_duration:
@@ -165,6 +174,14 @@ func _physics_process(delta: float) -> void:
 	_limbs.steer(delta, travel, target)
 	_limbs.advance_motion(delta, planar_distance)
 	_update_attack_pose()
+	if drags_sword:
+		var tip: Vector3 = _limbs.blade_tip()
+		var grounded: bool = _overhead_cut() and is_on_floor() and tip.y < global_position.y + 0.04
+		var returning: bool = state == State.ATTACK and _elapsed > OVERHEAD_CONTACT + 0.32 and _elapsed < _attack_duration() - 0.07
+		if grounded and state == State.ATTACK and _blade_released and not _blade_landed and _attack_committed:
+			_blade_landed = true
+			_sounds.play_gear(SkeletonCombatAudio.LAND, -11.0)
+		_sounds.set_blade_drag(grounded and (planar_distance > 0.001 or returning), tip)
 
 
 func is_parryable() -> bool:
@@ -317,6 +334,22 @@ func _face(direction: Vector3) -> void:
 		rotation.y = desired if state == State.EMERGING else rotate_toward(rotation.y, desired, get_physics_process_delta_time() * 5.2)
 
 
+func _overhead_cut() -> bool:
+	return drags_sword and not _uses_close_attack()
+
+
+func _contact_time() -> float:
+	if _overhead_cut():
+		return OVERHEAD_CONTACT
+	return CRAWL_CONTACT_TIME if _crawling else SWORD_CONTACT_TIME
+
+
+func _attack_duration() -> float:
+	if _overhead_cut():
+		return OVERHEAD_CONTACT + OVERHEAD_RECOVERY
+	return CRAWL_ATTACK_DURATION if _crawling else ATTACK_DURATION
+
+
 func _uses_close_attack() -> bool:
 	return _crawling or _missing_right_arm or (projectile_scene != null and _missing_left_arm)
 
@@ -333,10 +366,14 @@ func _attack_reach() -> float:
 
 func _change_state(next_state: State) -> void:
 	state = next_state
+	if drags_sword and state != State.CHASE:
+		_sounds.set_blade_drag(false, Vector3.ZERO)
 	if state == State.WINDUP and not _uses_close_attack() and is_instance_valid(target):
 		_limbs.begin_attack(global_position.distance_to(target.global_position))
 	_elapsed = 0.0
 	_attack_committed = false
+	_blade_released = false
+	_blade_landed = false
 	_windup_cued = false
 	if state != State.WINDUP and state != State.ATTACK:
 		_sounds.cancel_attack()
@@ -351,7 +388,7 @@ func _change_state(next_state: State) -> void:
 			_lunge_direction = -global_basis.z
 		if _uses_bow():
 			_commit_attack()
-		elif not _uses_close_attack():
+		elif not _uses_close_attack() and not _overhead_cut():
 			_sounds.play_release(false)
 
 
@@ -361,13 +398,17 @@ func _update_attack_pose() -> void:
 			_limbs.stagger(_elapsed / maxf(0.01, _stun_duration))
 		State.WINDUP:
 			var progress: float = clampf(_elapsed / maxf(data.windup_time, 0.001), 0.0, 1.0)
-			if _uses_close_attack():
+			if _overhead_cut():
+				_limbs.brace_sword(clampf(_elapsed / data.parryable_window_start, 0.0, 1.0))
+			elif _uses_close_attack():
 				_limbs.close_attack_pose(smoothstep(0.0, 0.82, progress), 0.0, _missing_left_arm, _missing_right_arm)
 			else:
 				_limbs.wind_up(progress)
 			var is_archer: bool = _uses_bow()
 			var cue_progress: float = SkeletonAttackPose.BOW_DRAW_START if is_archer else 0.0
-			if _crawling:
+			if _overhead_cut():
+				cue_progress = 0.19
+			elif _crawling:
 				cue_progress = CRAWL_WINDUP_CUE
 			if not _windup_cued and progress >= cue_progress:
 				_windup_cued = true
@@ -378,10 +419,12 @@ func _update_attack_pose() -> void:
 				else:
 					_sounds.play_windup(is_archer)
 		State.ATTACK:
-			var duration: float = CRAWL_ATTACK_DURATION if _crawling else ATTACK_DURATION
+			var duration: float = _attack_duration()
 			var progress: float = clampf(_elapsed / duration, 0.0, 1.0)
-			var contact: float = (CRAWL_CONTACT_TIME if _crawling else SWORD_CONTACT_TIME) / duration
-			if _uses_close_attack():
+			var contact: float = _contact_time() / duration
+			if _overhead_cut():
+				_limbs.overhead_cut(progress, contact)
+			elif _uses_close_attack():
 				var thrust: float = smoothstep(0.0, contact, progress)
 				var recover: float = 1.0 - smoothstep(contact, 1.0, progress)
 				_limbs.close_attack_pose(1.0 - thrust, thrust * recover, _missing_left_arm, _missing_right_arm)
@@ -395,7 +438,7 @@ func _commit_attack() -> void:
 	_attack_committed = true
 	_windup_marker.hide()
 	if not _uses_bow():
-		if is_instance_valid(target) and (not _uses_close_attack() or _has_attack_line()):
+		if is_instance_valid(target) and (not (_uses_close_attack() or _overhead_cut()) or _has_attack_line()):
 			_hitbox.set_active(true)
 	else:
 		_shoot()
@@ -446,6 +489,8 @@ func _injure(zone: StringName, damage: DamageData) -> void:
 			_terminal = damage.duplicate() as DamageData
 			_terminal_delay = 0.48 if zone == &"head" else 0.04
 	if _uses_close_attack():
+		_limbs.drag_stance = false
+		_sounds.set_blade_drag(false, Vector3.ZERO)
 		_drop_weapon.call_deferred()
 		_configure_close_attack.call_deferred()
 	if state in [State.ATTACK, State.WINDUP]:

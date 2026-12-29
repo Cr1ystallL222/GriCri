@@ -1,6 +1,7 @@
 class_name SkeletonCombatAudio
 extends Node3D
 
+const TRAILING_BLADE := preload("res://assets/audio/enemies/skeleton/trailing_blade.wav")
 const STEP: AudioStream = preload("res://assets/audio/enemies/skeleton/bone_step.wav")
 const SWORD_LIFT: AudioStream = preload("res://assets/audio/enemies/skeleton/sword_lift.wav")
 const SWORD_SWING: AudioStream = preload("res://assets/audio/enemies/skeleton/sword_swing.wav")
@@ -22,6 +23,8 @@ const CRAWL_ARMOR := preload("res://assets/audio/enemies/skeleton/crawl_armor.wa
 const CRAWL_WINDUP := preload("res://assets/audio/enemies/skeleton/crawl_windup.wav")
 const GEAR: Array[AudioStream] = [PLATE, LEATHER, JOINT, CHAIN, PLATE, LEATHER, CHAIN]
 
+var _blade_drag: AudioStreamPlayer3D
+var _heavy: bool
 var _count: int = 0
 var _harness: int
 var _armor_sound := AudioStreamPlayer3D.new()
@@ -79,7 +82,8 @@ func configure(is_archer: bool) -> void:
 	_harness = get_node("../Limbs").get_meta("harness")
 	var heavy: bool = _harness in [Armor.Harness.PLATE, Armor.Harness.GUARD, Armor.Harness.CRUSADER]
 	_crawl_armor_level = -15.0 if heavy else (-25.0 if _harness == Armor.Harness.PRISONER else -20.0)
-	_step_pitch = 1.09 if is_archer else 0.95
+	_heavy = get_parent().get("drags_sword")
+	_step_pitch = 0.79 if _heavy else (1.09 if is_archer else 0.95)
 	_emergence.stream = ARCHER_EMERGE if is_archer else SWORDSMAN_EMERGE
 
 
@@ -93,10 +97,30 @@ func play_footstep(at: Vector3) -> void:
 	_foot.stream = STEP
 	_foot.play()
 	_count += 1
-	if _count % 2 == 0:
+	if _heavy:
+		play_gear(PLATE if _count % 2 == 0 else CHAIN, -13.0)
+	elif _count % 2 == 0:
 		play_gear(GEAR[_harness], -12.0)
 	elif _count % 5 == 0 and _harness == Armor.Harness.GUARD:
 		play_gear(CHAIN, -17.0)
+
+
+func set_blade_drag(active: bool, tip: Vector3) -> void:
+	if not active:
+		if _blade_drag != null and _blade_drag.playing:
+			_blade_drag.stop()
+		return
+	if _blade_drag == null:
+		_blade_drag = AudioStreamPlayer3D.new()
+		_blade_drag.stream = TRAILING_BLADE
+		_blade_drag.unit_size = 3.8
+		_blade_drag.max_distance = 16.0
+		_blade_drag.volume_db = -12.0
+		add_child(_blade_drag)
+	_blade_drag.global_position = tip
+	if not _blade_drag.playing:
+		_blade_drag.pitch_scale = randf_range(0.91, 1.06)
+		_blade_drag.play()
 
 
 func play_crawl_pull() -> void:
@@ -110,6 +134,7 @@ func play_crawl_pull() -> void:
 
 func play_crawl_windup() -> void:
 	_attack.position.y = 0.46
+	_attack.pitch_scale = 1.0
 	_attack.stream = CRAWL_WINDUP
 	_attack.volume_db = -8.0
 	_attack.play()
@@ -117,11 +142,15 @@ func play_crawl_windup() -> void:
 
 func play_windup(is_archer: bool) -> void:
 	_attack.stream = BOW_DRAW if is_archer else SWORD_LIFT
+	_attack.pitch_scale = 0.78 if _heavy else 1.0
+	if _heavy:
+		play_gear(LEATHER, -11.0)
 	_attack.volume_db = -10.0
 	_attack.play()
 
 
 func play_unarmed_windup() -> void:
+	_attack.pitch_scale = 1.0
 	_attack.stream = JOINT
 	_attack.volume_db = -10.0
 	_attack.play()
@@ -129,6 +158,7 @@ func play_unarmed_windup() -> void:
 
 func play_release(is_archer: bool) -> void:
 	_attack.stream = BOW_RELEASE if is_archer else SWORD_SWING
+	_attack.pitch_scale = 0.84 if _heavy else 1.0
 	_attack.volume_db = -7.0
 	_attack.play()
 

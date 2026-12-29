@@ -20,6 +20,10 @@ const BOW_DRAW_START: float = 0.36
 var _interrupted_bow := Basis.IDENTITY
 var _interrupted_draw: float = 0.0
 var _transition: Dictionary[int, Transform3D] = {}
+var drag_stance: bool = false
+var _bracing: bool = false
+var _brace_planted: bool = false
+var _recovery_planted: bool = false
 var _blade := Blade.new()
 var reduced: bool = false
 var _crawl: float = 0.0
@@ -65,6 +69,11 @@ var _floor_tick: int = 0
 func _ready() -> void:
 	preload("res://scenes/enemies/skeleton_armor.gd").equip(self, bow != null)
 	_configure_gait()
+	drag_stance = get_parent().get("drags_sword")
+	if drag_stance:
+		var steel: Node3D = _sword.get_child(0)
+		steel.scale *= Blade.HEAVY_SCALE
+		steel.position += Blade.PIVOT * (1.0 - Blade.HEAVY_SCALE)
 
 
 func _configure_gait() -> void:
@@ -87,7 +96,9 @@ func steer(delta: float, movement: Vector3, focus: Node3D) -> void:
 	_turn_step = minf(0.055, absf(turn) * 0.23)
 	var direction: Vector3 = actor.global_basis.inverse() * movement
 	direction.y = 0.0
-	if direction.length_squared() > 0.000001:
+	if direction.length_squared() < 0.000001 and _turn_step > 0.001:
+		_travel_axis = Vector3.RIGHT * signf(turn)
+	elif direction.length_squared() > 0.000001:
 		_travel_axis = _travel_axis.lerp(direction.normalized(), 1.0 - exp(-16.0 * delta))
 	var goal: float = 0.0
 	if is_instance_valid(focus):
@@ -187,19 +198,26 @@ func advance_motion(delta: float, planar_distance: float) -> void:
 	planar_distance += maxf(0.0, _turn_step - planar_distance)
 	_turn_step = 0.0
 	var speed: float = planar_distance / maxf(delta, 0.001)
-	var gait: float = clampf(speed / 1.8, 0.0, 1.0)
+	var gait: float = clampf(speed / 1.28, 0.0, 1.0)
 	_walk_weight = move_toward(_walk_weight, gait, delta / WALK_BLEND_TIME)
-	var next_phase: float = _walk_phase + planar_distance * TAU / (_stride_length * 2.0)
+	var advance: float = planar_distance * PI / _stride_length
+	if speed < 0.05 and _walk_weight > 0.0:
+		# Finish the airborne foot on stopping, without starting another step.
+		var remaining: float = fposmod(PI * 0.5 - _walk_phase, PI)
+		if remaining < PI - 0.001:
+			advance = minf(remaining, delta * 15.0)
+	var next_phase: float = _walk_phase + advance
 	# The advancing foot plants at each extremum of the same leg swing.
 	var previous_plant: int = floori((_walk_phase + PI * 0.5) / PI)
 	var next_plant: int = floori((next_phase + PI * 0.5) / PI)
 	_walk_phase = fposmod(next_phase, TAU)
 	var plant_phase: float = fposmod(_walk_phase - PI * 0.5, TAU)
 	_stride = sin(_walk_phase) * _walk_weight
-	_sway = -sin(plant_phase) * 0.033 * _walk_weight
-	_roll = -sin(plant_phase - 0.38) * 0.076 * _walk_weight * _burden
+	var stagger_wave: float = sin(_idle_clock * 1.57) * 0.68 + sin(_idle_clock * 2.71) * 0.32
+	_sway = -sin(plant_phase) * 0.054 * _walk_weight + stagger_wave * 0.024
+	_roll = (-sin(plant_phase - 0.38) * 0.098 * _walk_weight + 0.045 * stagger_wave) * _burden
 	# Weight settles just after contact. The unloaded shoulder trails the hip.
-	var impact: float = pow(absf(cos(plant_phase - 0.29)), 4.0)
+	var impact: float = pow(absf(cos(plant_phase - 0.39)), 3.0)
 	_bob = -(0.022 + 0.064 * impact * _burden + 0.024 * _limp * _stride) * _walk_weight
 	_idle_strength = 1.0 - _walk_weight
 	_glance = sin(_idle_clock * 0.93) * pow(maxf(0.0, sin(_idle_clock * 0.79)), 4.0) * _idle_strength
@@ -209,7 +227,7 @@ func advance_motion(delta: float, planar_distance: float) -> void:
 	if _crawl > 0.0:
 		_left_step.drag(_crawl, sin(TAU * _crawl_distance / CRAWL_STRIDE))
 		_right_step.drag(_crawl, -sin(TAU * _crawl_distance / CRAWL_STRIDE))
-	if _crawl == 0.0 and next_plant != previous_plant and speed > 0.18:
+	if not _bracing and _crawl == 0.0 and next_plant != previous_plant and _walk_weight > 0.12:
 		var foot: Leg = _left_step if next_plant % 2 == 1 else _right_step
 		foot_planted.emit(foot.contact_point())
 
@@ -310,12 +328,15 @@ func react_to_hit(direction: Vector2, heavy: bool, headshot: bool, zone: StringN
 
 
 func locomotion() -> void:
+	_bracing = false
 	_rotate_arm(_right, _walk_arm(true))
 	_rotate_arm(_left, _walk_arm(false))
 	_pose_body(0.0)
 	var settle: float = sin(_idle_clock * 1.03) * _idle_strength
 	_torso.rotation.z += settle * 0.028
 	_torso.position.x += settle * 0.014
+	if drag_stance:
+		_heavy_pose(0.0, 0.0, 0.0, 0.0)
 	if _crawl > 0.0:
 		_torso.rotation.x -= _crawl * 0.91
 		var both_hands: bool = _left.get_parent().visible and _right.get_parent().visible
@@ -392,7 +413,76 @@ func close_attack_pose(wind: float, thrust: float, missing_left: bool, missing_r
 
 
 func begin_attack(distance: float) -> void:
-	_blade.select_next(distance)
+	_brace_planted = false
+	_recovery_planted = false
+	if not drag_stance:
+		_blade.select_next(distance)
+
+
+func blade_tip() -> Vector3:
+	if not is_instance_valid(_sword) or not is_ancestor_of(_sword):
+		return global_position
+	return _sword.to_global(Blade.TIP)
+
+
+func brace_sword(progress: float) -> void:
+	_bracing = true
+	var lift: float = smoothstep(0.17, 1.0, progress)
+	_heavy_pose(lift, 0.0, 0.0, 0.0)
+	_brace_step(progress, 0.0)
+	if progress >= 0.43 and not _brace_planted:
+		_brace_planted = true
+		foot_planted.emit(_left_step.contact_point())
+
+
+func overhead_cut(progress: float, contact: float) -> void:
+	var strike: float = pow(clampf(progress / contact, 0.0, 1.0), 1.85)
+	var follow: float = 1.0 - pow(1.0 - smoothstep(contact, contact + 0.12, progress), 2.0)
+	var recovery: float = smoothstep(contact + 0.19, 1.0, progress)
+	_heavy_pose(1.0, strike, follow, recovery)
+	_brace_step(1.0, recovery)
+	if recovery >= 0.56 and not _recovery_planted:
+		_recovery_planted = true
+		foot_planted.emit(_right_step.contact_point())
+
+
+func _brace_step(load_weight: float, recovery: float) -> void:
+	var plant: float = smoothstep(0.0, 0.43, load_weight)
+	var catch_up: float = smoothstep(0.0, 0.56, recovery)
+	var drop: float = -0.10 * plant * (1.0 - recovery)
+	_left_step.step(0.0, plant * (1.0 - recovery), 0.58, drop, Vector3.FORWARD, 0.0, 1.0, sin(PI * plant) * 0.09)
+	_right_step.step(0.0, plant * (1.0 - catch_up), 0.34, drop, Vector3.BACK, 0.0, 1.0, sin(PI * catch_up) * 0.08)
+
+
+func _heavy_pose(lift: float, strike: float, follow: float, recovery: float) -> void:
+	var raised: float = lift * (1.0 - strike)
+	var weight: float = 1.0 - recovery
+	var drive: float = strike * weight
+	var drop: float = follow * weight
+	var effort: float = sin(PI * lift)
+	_pose_body(-0.18 - 0.39 * raised + 0.58 * drive)
+	var sink: float = 0.085 + 0.09 * effort - 0.09 * raised + 0.12 * drop
+	var shift := Vector3(0.04 * raised, -sink, -0.06 + 0.12 * raised - 0.24 * drive)
+	_torso.position += shift
+	_torso.rotation.x += -0.19 + 0.32 * raised - 0.34 * drop
+	_head.position += shift + Vector3.FORWARD * (0.10 + 0.11 * drop)
+	_head.rotation.x += 0.14 * raised - 0.17 * drop
+	_rotate_arm(_left, Vector3(0.41 + 0.7 * raised - 0.54 * drive, 0, -0.24 - 0.23 * drive))
+	_left.position += shift
+	# Abduct the arm out to the sword side during the lift, then drive
+	# forward from the shoulder. Keep the elbow and blade grip together.
+	var pitch: float = -0.51 + 3.40 * raised + 1.94 * drive - 0.61 * drop
+	var spread: float = 0.17 + 0.39 * sin(PI * recovery)
+	_rotate_arm(_right, Vector3(pitch, 0.24 * drive, spread))
+	if lift > 0.0 and strike < 1.0:
+		# Swing the elbow behind the shoulder on the way up. Blend into
+		# the forward striking plane before the wrist accelerates.
+		var anchor: Vector3 = _right.transform * SHOULDER_PIVOT
+		var backswing := Basis.from_euler(Vector3(-0.51 - 2.88 * lift, 0, 0.17 + 0.33 * effort))
+		_right.basis = backswing.slerp(_right.basis, maxf(smoothstep(0.74, 1.0, lift), strike)).orthonormalized()
+		_right.position = anchor - _right.basis * SHOULDER_PIVOT
+	_right.position += shift
+	_blade.drag_arc(_sword, _right, self, lift, strike, follow, recovery)
 
 
 func wind_up(progress: float) -> void:

@@ -36,6 +36,8 @@ static func equip(limbs: Node3D, archer: bool) -> void:
 	_next[role] = (kit + 1) % KIT_COUNT
 	var style: int = kit % Harness.size()
 	var damage: int = floori(float(kit) / Harness.size())
+	if limbs.get_parent().get("drags_sword"):
+		style = Harness.PLATE if kit % 2 == 0 else Harness.GUARD
 	limbs.set_meta("harness", style)
 	limbs.set_meta("damage_pattern", damage)
 	var torso: Node3D = limbs.get_node("Torso/Pose/Model")
