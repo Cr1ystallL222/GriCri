@@ -31,7 +31,10 @@ func _ready() -> void:
 	_layout.build($NavigationRegion3D, $SpawnPoints, route_seed)
 	_route_map = RouteMap.new()
 	add_child(_route_map)
-	_route_map.setup(Layout.ROOM_CENTERS, Layout.EDGES)
+	var corridors: Array[PackedVector3Array] = []
+	for link: Layout.Passage in _layout.passages:
+		corridors.append(link.waypoints)
+	_route_map.setup(_layout.rooms, Layout.EDGES, corridors)
 	_place_king()
 	super._ready()
 
@@ -43,7 +46,7 @@ func _place_king() -> void:
 	_boss.emerge_on_spawn = false
 	var center: Vector2i = _layout.rooms[Layout.THRONE].get_center()
 	_boss.position = Vector3(center.x, 0.04, center.y - 5.7)
-	_boss.rotation.y = PI
+	_boss.rotation.y = 0.75 * PI
 	_actors.add_child(_boss)
 	_boss.wait_on_throne()
 
@@ -98,12 +101,21 @@ func _update_room_display(room: int) -> void:
 			continue
 		traversable.append(edge)
 		if link.rooms.y == room:
-			back_name = _layout.title_for(link.rooms.x, true)
+			back_name = "%s %s" % [_arrow(-link.direction), _layout.title_for(link.rooms.x, true)]
 	var forward_names: Array[String] = []
 	if room == _current_room:
 		for edge: int in _exits:
-			forward_names.append(_layout.title_for(_layout.passages[edge].rooms.y, true))
+			var link: Layout.Passage = _layout.passages[edge]
+			forward_names.append("%s %s" % [_arrow(link.direction), _layout.title_for(link.rooms.y, true)])
 	_route_map.show_passages(_exits, traversable, forward_names, back_name)
+
+
+static func _arrow(direction: Vector2i) -> String:
+	match direction:
+		Vector2i.LEFT: return "←"
+		Vector2i.RIGHT: return "→"
+		Vector2i.DOWN: return "↓"
+		_: return "↑"
 
 
 func _physics_process(delta: float) -> void:

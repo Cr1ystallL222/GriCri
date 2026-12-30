@@ -37,7 +37,7 @@ func dress(room: Node3D, index: int, run_seed: int) -> void:
 
 func _entry(room: Node3D) -> void:
 	for sign_x: int in [-1, 1]:
-		var place := Vector3(sign_x * 8.1, 0, 4.8)
+		var place := Vector3(sign_x * 8.1, 0, 7.45)
 		_barrel(place, 0.43, 0.92)
 		_barrel(place + Vector3(0.44 * sign_x, 0, -0.91), 0.36, 0.75)
 		_banner(Vector3(sign_x * 8.7, 4.2, -8.57), 1.15, 2.50, _red)
@@ -69,7 +69,7 @@ func _garden(room: Node3D) -> void:
 
 func _archive(room: Node3D) -> void:
 	for side: int in [-1, 1]:
-		for z: float in [-3.1, 3.1]:
+		for z: float in [-4.8, 4.8]:
 			var at := Vector3(side * 5.4, 1.053, z)
 			_box(at, Vector3(0.22, 0.04, 1.35), _slate)
 			_box(at + Vector3(0, 0.03, -0.31), Vector3(0.51, 0.033, 0.11), _bronze)
@@ -86,7 +86,7 @@ func _archive(room: Node3D) -> void:
 
 func _cistern(room: Node3D) -> void:
 	for side: int in [-1, 1]:
-		for z: float in [-4.1, 3.9]:
+		for z: float in [-5.65, 5.65]:
 			var p := Vector3(side * 7.6, 0.52, z)
 			for cross: int in [-1, 1]:
 				for j: int in 7:
@@ -151,7 +151,7 @@ func _royal(room: Node3D) -> void:
 	for side: int in [-1, 1]:
 		for x: float in [5.0, 8.55]:
 			_banner(Vector3(side * x, 5.12 if x < 6.0 else 4.4, -11.42), 1.36, 3.57, _red if x < 6.0 else _ink)
-		for z: float in [-6.4, 4.8]:
+		for z: float in [-6.4, 7.2]:
 			var p := Vector3(side * 8.05, 4.79, z)
 			_box(p, Vector3(1.76, 0.25, 1.74), _bronze)
 			_box(p + Vector3(-side * 0.78, -2.28, 0), Vector3(0.08, 3.7, 0.30), _slate)
