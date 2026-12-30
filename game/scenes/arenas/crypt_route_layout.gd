@@ -9,6 +9,7 @@ const BASTION := preload("res://assets/models/arenas/bastion_courtyard.glb")
 const RELICS := preload("res://assets/models/arenas/crypt_relics.glb")
 const GATE_CLOSE_SFX: AudioStream = preload("res://assets/audio/gate_close.wav")
 const GATE_OPEN_SFX: AudioStream = preload("res://assets/audio/gate_open.wav")
+const GOTHIC_FONT: Font = preload("res://assets/fonts/GriCriGothic.tres")
 const HALF_SIZES: Array[Vector2i] = [
 	Vector2i(12, 11), Vector2i(13, 12), Vector2i(11, 11), Vector2i(14, 12),
 	Vector2i(13, 12), Vector2i(13, 11), Vector2i(15, 14), Vector2i(8, 8)
@@ -603,6 +604,7 @@ func _link_rooms(edge: Vector2i) -> void:
 		_light(entry, Vector3(0, 3.60, -1.6 if gate_index == 0 else 1.6), gate_tint, 2.25, 7.6)
 	var signpost := Label3D.new()
 	signpost.text = title_for(edge.y, true)
+	signpost.font = GOTHIC_FONT
 	signpost.pixel_size = 0.007
 	signpost.font_size = 49
 	signpost.outline_size = 11

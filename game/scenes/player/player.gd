@@ -61,6 +61,7 @@ var _jump_slam_consumed: bool = false
 var _lunge_timer: float = 0.0
 var _lunge_velocity: Vector3 = Vector3.ZERO
 var _execution_fov_offset: float = 0.0
+var _inspect_fov_offset: float = 0.0
 var _leg_left: Node3D = null
 var _leg_right: Node3D = null
 var _shin_left: Node3D = null
@@ -140,6 +141,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			head.rotate_x(-motion.relative.y * mouse_sensitivity * 0.65)
 			head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
 			combat.steer_rapier_slowmo(motion.relative)
+		elif combat != null and combat.is_inspecting():
+			# Во время осмотра (СКМ) камера поворачивается мягко, а мышь слегка крутит оружие в руках!
+			rotate_y(-motion.relative.x * mouse_sensitivity * 0.28)
+			head.rotate_x(-motion.relative.y * mouse_sensitivity * 0.28)
+			head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
+			combat.steer_inspect(motion.relative)
 		else:
 			rotate_y(-motion.relative.x * mouse_sensitivity)
 			head.rotate_x(-motion.relative.y * mouse_sensitivity)
@@ -343,12 +350,18 @@ func set_execution_fov_zoom(offset_deg: float) -> void:
 	_execution_fov_offset = offset_deg
 
 
+func set_inspect_fov_zoom(offset_deg: float) -> void:
+	_inspect_fov_offset = offset_deg
+
+
 func set_cinematic_lock(locked: bool) -> void:
 	cinematic_locked = locked
 	if locked:
 		velocity = Vector3.ZERO
 		if combat != null and combat.is_rapier_slowmo():
 			combat.cancel_rapier_slowmo(false)
+		if combat != null and combat.is_inspecting():
+			combat.cancel_inspect()
 		if combat != null:
 			combat.visible = false
 			combat.set_process(false)
@@ -510,9 +523,9 @@ func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
 	camera.position = shake_offset
 	camera.rotation.z = lerpf(camera.rotation.z, target_roll + shake_roll, minf(1.0, delta * 12.0))
 
-	# Dynamic FOV on dash & cinematic execution zoom
-	var target_fov: float = base_fov + (dash_fov_boost if _dash_timer > 0.0 else 0.0) + _execution_fov_offset
-	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 14.0))
+	# Dynamic FOV on dash, inspect zoom & cinematic execution zoom
+	var target_fov: float = base_fov + (dash_fov_boost if _dash_timer > 0.0 else 0.0) + _execution_fov_offset + _inspect_fov_offset
+	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 11.0))
 
 	# Fade PSX flash
 	if _flash_intensity > 0.0:
@@ -530,9 +543,11 @@ func _on_hurtbox_hit_received(damage_data: DamageData, _limb_zone: StringName) -
 	if combat.try_parry_incoming(damage_data):
 		return
 
-	# Любой пропущенный или заблокированный удар немедленно прерывает слоу-мо рапиры!
+	# Любой пропущенный или заблокированный удар немедленно прерывает слоу-мо рапиры и осмотр оружия!
 	if combat.is_rapier_slowmo():
 		combat.cancel_rapier_slowmo()
+	if combat.is_inspecting():
+		combat.cancel_inspect()
 
 	# 2. Проверка обычного блока
 	var final_damage: DamageData = damage_data.duplicate() as DamageData
@@ -563,6 +578,8 @@ func _on_health_changed(current: float, max_hp: float) -> void:
 func _on_died(_last_damage: DamageData) -> void:
 	if combat != null and combat.is_rapier_slowmo():
 		combat.cancel_rapier_slowmo(false)
+	if combat != null and combat.is_inspecting():
+		combat.cancel_inspect()
 	Engine.time_scale = 1.0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	EventBus.player_died.emit()

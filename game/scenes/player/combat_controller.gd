@@ -15,6 +15,7 @@ enum CombatState {
 	BLOCKING,
 	EXECUTING,
 	RAPIER_SLOWMO,
+	INSPECTING,
 }
 
 enum AttackStyle {
@@ -181,6 +182,8 @@ var _glint_scan_timer: float = 0.0
 var _nearby_pickup_node: Node3D = null
 var _nearby_pickup_name: String = ""
 var _nearby_pickup_world_pos: Vector3 = Vector3.ZERO
+var _inspect_time: float = 0.0
+var _inspect_orbit: Vector2 = Vector2.ZERO
 var _recoil_pos: Vector3 = Vector3.ZERO
 var _recoil_rot: Vector3 = Vector3.ZERO
 var _idle_time: float = 0.0
@@ -251,6 +254,8 @@ func equip_weapon(index: int, play_sfx: bool = true) -> void:
 		return
 	if state in [CombatState.SWINGING, CombatState.EXECUTING, CombatState.RAPIER_SLOWMO]:
 		return
+	if state == CombatState.INSPECTING:
+		cancel_inspect()
 
 	# Если в руке уже есть оружие — сначала с анимацией убираем его за спину, потом достаём новое!
 	if _viewmodel_instance != null and play_sfx:
@@ -597,6 +602,8 @@ func _process(delta: float) -> void:
 							player.set_execution_fov_zoom(0.0)
 				CombatState.RAPIER_SLOWMO:
 					_process_rapier_slowmo(delta)
+				CombatState.INSPECTING:
+					_process_inspecting(delta)
 
 	_update_viewmodel_pose(delta)
 	_update_left_gauntlet_pose(delta)
@@ -642,6 +649,10 @@ func _process_recovering(delta: float) -> void:
 
 
 func _process_idle_input() -> void:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE) and current_weapon != null and _stow_timer <= 0.0:
+		_enter_inspect()
+		return
+
 	if Input.is_action_just_pressed("block_parry"):
 		state = CombatState.BLOCKING
 		_parry_window_timer = current_weapon.parry_window * parry_window_multiplier
@@ -922,6 +933,50 @@ func is_blocking() -> bool:
 
 func is_rapier_slowmo() -> bool:
 	return state == CombatState.RAPIER_SLOWMO
+
+
+func is_inspecting() -> bool:
+	return state == CombatState.INSPECTING
+
+
+func _enter_inspect() -> void:
+	state = CombatState.INSPECTING
+	_inspect_time = 0.0
+	_inspect_orbit = Vector2.ZERO
+	_rhythm_active = false
+	_rhythm_locked = false
+	if player != null:
+		player.set_inspect_fov_zoom(-15.0)
+	if combat_audio != null:
+		combat_audio.play(&"weapon_draw", -11.0, 0.05)
+
+
+func cancel_inspect() -> void:
+	if state != CombatState.INSPECTING:
+		return
+	state = CombatState.IDLE
+	_inspect_orbit = Vector2.ZERO
+	if player != null:
+		player.set_inspect_fov_zoom(0.0)
+
+
+func steer_inspect(mouse_delta: Vector2) -> void:
+	if state != CombatState.INSPECTING:
+		return
+	_inspect_orbit.x = clampf(_inspect_orbit.x + mouse_delta.x * 0.0055, -0.85, 0.85)
+	_inspect_orbit.y = clampf(_inspect_orbit.y - mouse_delta.y * 0.0045, -0.55, 0.55)
+
+
+func _process_inspecting(delta: float) -> void:
+	if current_weapon == null or not Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
+		cancel_inspect()
+		return
+	if Input.is_action_just_pressed("attack_primary") or Input.is_action_just_pressed("block_parry") or Input.is_action_just_pressed("dash"):
+		cancel_inspect()
+		_process_idle_input()
+		return
+	_inspect_time += delta
+	_inspect_orbit = _inspect_orbit.lerp(Vector2.ZERO, minf(1.0, delta * 1.8))
 
 
 func steer_rapier_slowmo(mouse_delta: Vector2) -> void:
@@ -1609,6 +1664,20 @@ func _update_viewmodel_pose(delta: float) -> void:
 				target_rot = Vector3(-0.14, 0.24, 0.68) + _recoil_rot
 				pos_speed = 22.0
 				rot_speed = 22.0
+			CombatState.INSPECTING:
+				# Кинематографический осмотр оружия в руках на удержание СКМ:
+				# поднимаем клинок к центру кадра, плавно поворачиваем лезвием с боку на бок + поворот от мыши!
+				var sway_y: float = sin(_inspect_time * 1.15) * 0.58
+				var sway_z: float = cos(_inspect_time * 0.90) * 0.14
+				var bob_y: float = sin(_inspect_time * 1.80) * 0.014
+				if is_two_handed:
+					target_pos = Vector3(0.06, -0.34 + bob_y, -0.52) + _recoil_pos
+					target_rot = Vector3(-0.24 + _inspect_orbit.y * 0.42, 0.45 + sway_y + _inspect_orbit.x * 0.65, 0.54 + sway_z) + _recoil_rot
+				else:
+					target_pos = Vector3(0.04, -0.25 + bob_y, -0.43) + _recoil_pos
+					target_rot = Vector3(-0.30 + _inspect_orbit.y * 0.46, 0.52 + sway_y + _inspect_orbit.x * 0.72, 0.44 + sway_z) + _recoil_rot
+				pos_speed = 9.5
+				rot_speed = 9.5
 			CombatState.RAPIER_SLOWMO:
 				# Рапира держится в боевой дуэльной стойке у центра прицела и стремительно выбрасывается в укол!
 				var real_dt_vm: float = delta / maxf(Engine.time_scale, 0.04)
@@ -1911,10 +1980,42 @@ func get_ability_hud_snapshot() -> Dictionary:
 			"name": (w.display_name + extra) if w != null else "Пусто",
 		})
 
+	var inspect_info: Dictionary = {"active": false}
+	if current_weapon != null:
+		var cat: String = "Одноручное оружие"
+		if current_weapon.id in TWO_HANDED_IDS:
+			cat = "Двуручное тяжёлое оружие"
+		elif current_weapon.id == FALLEN_BLADE.id:
+			cat = "Трофейное · Прочность %d / %d" % [_trophy_durability, TROPHY_MAX_DURABILITY]
+		elif current_weapon.id == &"rapier":
+			cat = "Дуэльное колющее оружие"
+		inspect_info = {
+			"active": state == CombatState.INSPECTING,
+			"name": current_weapon.display_name,
+			"category": cat,
+			"description": current_weapon.description,
+			"signature_name": str(sig.get("name", "Приём")),
+			"signature_hint": str(sig.get("hint", "")),
+			"signature_cd": sig_cd_total,
+			"light_damage": roundf(current_weapon.light_damage * _get_effective_damage_mult()),
+			"heavy_damage": roundf(current_weapon.heavy_damage * _get_effective_damage_mult()),
+			"execution_damage": roundf(current_weapon.execution_damage * _get_effective_damage_mult()),
+			"attack_speed": current_weapon.attack_speed * _get_effective_speed_mult(),
+			"reach": current_weapon.reach,
+			"dismember_pct": clampf((current_weapon.dismember_chance + dismember_chance_bonus) * 100.0, 0.0, 100.0),
+			"parry_window": current_weapon.parry_window * parry_window_multiplier,
+			"parry_stun": current_weapon.parry_stun_duration,
+			"knockback": current_weapon.knockback_force,
+			"stamina_light": current_weapon.light_stamina_cost,
+			"stamina_heavy": current_weapon.heavy_stamina_cost,
+			"bloodiness": float(_weapon_bloodiness.get(current_weapon.id, 0.0)),
+		}
+
 	return {
 		"weapon_id": current_weapon.id if current_weapon != null else &"",
 		"weapon_name": current_weapon.display_name if current_weapon != null else "",
 		"weapon_slots": slots_info,
+		"inspect": inspect_info,
 		"pickup_prompt": {
 			"visible": is_instance_valid(_nearby_pickup_node) and state == CombatState.IDLE and _stow_timer <= 0.0,
 			"text": "[E] Поднять %s" % _nearby_pickup_name if not _nearby_pickup_name.is_empty() else "",
