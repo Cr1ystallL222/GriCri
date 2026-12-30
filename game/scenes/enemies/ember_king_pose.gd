@@ -17,6 +17,22 @@ func _ready() -> void:
 	appearance.build_mace(_sword)
 
 
+func _sync_head_to_torso() -> void:
+	## Привязывает позицию черепа к наклонённому торсу, чтобы голова никогда не отрывалась от шеи при наклоне!
+	var torso_parent: Node3D = _torso.get_parent() as Node3D
+	var head_parent: Node3D = _head.get_parent() as Node3D
+	if torso_parent == null or head_parent == null:
+		return
+	var rel_neck: Vector3 = head_parent.position - torso_parent.position
+	var world_head: Vector3 = torso_parent.position + _torso.position + _torso.basis * rel_neck
+	_head.position = world_head - head_parent.position
+
+
+func locomotion() -> void:
+	super.locomotion()
+	_sync_head_to_torso()
+
+
 func update_cloak(delta: float, move_ratio: float, airborne: float = 0.0, twist_impulse: float = 0.0) -> void:
 	if appearance == null or not is_instance_valid(appearance.cloak_node):
 		return
@@ -41,7 +57,7 @@ func boss_leap_slam(stage: int, progress: float) -> void:
 		var shift := Vector3(0.0, sink, 0.14 * c)
 		_torso.position += shift
 		_torso.rotation.x -= 0.46 * c
-		_head.position += shift + Vector3(0.0, -0.05 * c, -0.10 * c)
+		_sync_head_to_torso()
 		_head.rotation.x += 0.34 * c
 		_rotate_arm(_left, Vector3(0.75 * c, -0.28 * c, -0.45 * c))
 		_rotate_arm(_right, Vector3(-0.65 * c, -0.30 * c, 0.48 * c))
@@ -59,7 +75,7 @@ func boss_leap_slam(stage: int, progress: float) -> void:
 		var shift := Vector3(0.0, 0.08 * sin(PI * p), -0.18 * plunge)
 		_torso.position += shift
 		_torso.rotation.x += 0.28 * wind - 0.62 * plunge
-		_head.position += shift
+		_sync_head_to_torso()
 		_head.rotation.x += -0.18 * wind + 0.25 * plunge
 		_rotate_arm(_left, Vector3(1.35 * wind - 0.9 * plunge, -0.35, -0.65))
 		_rotate_arm(_right, Vector3(lerpf(2.95, 1.55, plunge), 0.15 * plunge, 0.28))
@@ -78,7 +94,7 @@ func boss_leap_slam(stage: int, progress: float) -> void:
 		var shift := Vector3(0.0, sink, -0.26 * squash)
 		_torso.position += shift
 		_torso.rotation.x -= 0.52 * squash
-		_head.position += shift + Vector3(0.0, -0.05 * squash, -0.12 * squash)
+		_sync_head_to_torso()
 		_head.rotation.x -= 0.22 * squash
 		_rotate_arm(_left, Vector3(-0.32 * squash, -0.18, -0.45 * squash))
 		_rotate_arm(_right, Vector3(lerpf(0.95, -0.2, rec), 0.35 * squash, 0.22))
@@ -105,7 +121,7 @@ func boss_wave_slash(progress: float, swing_t: float) -> void:
 	var shift := Vector3(0.06 * yaw_arc, sink, -0.18 * sweep * active)
 	_torso.position += shift
 	_torso.rotation.x -= 0.24 * active
-	_head.position += shift
+	_sync_head_to_torso()
 	_head.rotation.y -= yaw_arc * 0.45
 	_rotate_arm(_left, Vector3(0.65 - 0.85 * sweep, -0.35, -0.45 * active))
 	_rotate_arm(_right, Vector3(1.22, yaw_arc + 0.22, 0.18))
@@ -129,7 +145,7 @@ func boss_enrage_roar(progress: float) -> void:
 	_pose_body(tremor)
 	_torso.position += Vector3(0.0, sink, 0.08 * swell)
 	_torso.rotation.x += 0.34 * swell
-	_head.position += Vector3(0.0, sink + 0.04 * swell, 0.10 * swell)
+	_sync_head_to_torso()
 	_head.rotation.x += 0.62 * swell + tremor
 	_rotate_arm(_left, Vector3(0.45 * swell, -0.55 * swell, -1.05 * swell))
 	_rotate_arm(_right, Vector3(0.75 * swell, 0.48 * swell, 0.95 * swell))
@@ -151,7 +167,7 @@ func rise(progress: float) -> void:
 	var shift := Vector3(0.036, -0.296, -0.16) * brace
 	_torso.position += shift
 	_torso.rotation.x -= brace * 0.45
-	_head.position += shift + Vector3(0.0, -0.08, -0.09) * brace
+	_sync_head_to_torso()
 	_head.rotation.x -= 0.65 * (1.0 - smoothstep(0.06, 0.55, progress))
 	_right.position += shift
 	_rotate_arm(_left, _left.rotation.lerp(Vector3(0.74, -0.22, -0.11), brace))
@@ -205,13 +221,16 @@ func throne_awaken(progress: float) -> void:
 	_torso.position += shift
 	_torso.rotation.x += 0.14 * sit_w - 0.42 * lean_fwd
 	_torso.rotation.y += -0.26 * grab_reach * (1.0 - equip_mace)
-	_head.position += shift + Vector3(0.0, -0.04 * sit_w, -0.05 * lean_fwd)
+	_sync_head_to_torso()
 	_head.rotation.x += lerpf(-0.52, 0.12, head_lift) * (1.0 - equip_mace * 0.5)
 	_head.rotation.y += -0.22 * grab_reach * (1.0 - stand_up)
 
 	# Левая рука лежит на подлокотнике трона -> отталкивается -> опускается в боевую стойку
+	# ВАЖНО: _rotate_arm вызывается ДО _left.position += shift, иначе _rotate_arm сбрасывает shift и рука парит в воздухе!
+	_rotate_arm(_left, _left.rotation.lerp(Vector3(0.42 - 0.20 * lean_fwd, -0.14, -0.16), sit_w), 1.0 - sit_w)
 	_left.position += shift
-	_rotate_arm(_left, _left.rotation.lerp(Vector3(0.58 - 0.25 * lean_fwd, -0.18, -0.28), sit_w))
+	if is_instance_valid(_bow_elbow):
+		_bow_elbow.rotation.x = lerpf(_bow_elbow.rotation.x, 1.05, sit_w)
 
 	# Правая рука: сначала на правом подлокотнике, затем тянется вбок к стоящей рядом булаве, хватает и поднимает её!
 	_right.position += shift
@@ -258,3 +277,30 @@ func throne_awaken(progress: float) -> void:
 	roar_intensity = smoothstep(0.78, 0.88, p) * (1.0 - smoothstep(0.93, 1.0, p)) * 0.95
 	if hand_on_mace > 0.0:
 		pass
+
+
+func boss_pillar_cast(progress: float) -> void:
+	## 3-я способность Короля Тлеющих Углей («Пепельные Гейзеры»):
+	## поднимает булаву вертикально, затем со всей силы втыкает её в каменный пол, вызывая огненные столбы!
+	_bracing = true
+	var p: float = clampf(progress, 0.0, 1.0)
+	var lift: float = smoothstep(0.0, 0.36, p) * (1.0 - smoothstep(0.36, 0.50, p))
+	var slam: float = smoothstep(0.38, 0.52, p) * (1.0 - smoothstep(0.80, 1.0, p))
+	var hold: float = smoothstep(0.48, 0.82, p) * (1.0 - smoothstep(0.82, 1.0, p))
+	var active: float = 1.0 - smoothstep(0.84, 1.0, p)
+	roar_intensity = maxf(lift * 0.65, slam * 0.95)
+	var sink: float = -0.24 * slam - 0.14 * hold
+	_left_step.step(0.0, active, 0.48, sink, Vector3.FORWARD, 0.0, 1.0)
+	_right_step.step(0.0, active, 0.40, sink, Vector3.BACK, 0.0, 1.0)
+	_pose_body(0.28 * slam)
+	var shift := Vector3(0.0, sink, -0.16 * slam)
+	_torso.position += shift
+	_torso.rotation.x += 0.24 * lift - 0.36 * slam
+	_sync_head_to_torso()
+	_head.rotation.x += 0.32 * lift - 0.18 * slam
+	_rotate_arm(_left, Vector3(1.45 * lift - 0.25 * slam, -0.35 * active, -0.78 * lift - 0.25 * slam), 1.0 - active)
+	_left.position += shift
+	_rotate_arm(_right, Vector3(lerpf(2.75, 0.85, smoothstep(0.34, 0.54, p)), 0.12 * active, 0.18 * active), 1.0 - active)
+	_right.position += shift
+	_blade.drag_arc(_sword, _right, self, clampf(lift + slam, 0.0, 1.0), slam, hold, smoothstep(0.82, 1.0, p))
+	_apply_pose_blend()

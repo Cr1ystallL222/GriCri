@@ -50,6 +50,17 @@ void fragment() {
 		col = vec3(r, col.g, b);
 	}
 
+	// Atmospheric Gothic color grading (cool deep dungeon shadows + warm torchlit highlights)
+	float luma_grade = dot(col, vec3(0.299, 0.587, 0.114));
+	vec3 shadow_tint = vec3(0.90, 0.94, 1.08);
+	vec3 highlight_tint = vec3(1.07, 1.00, 0.92);
+	col *= mix(shadow_tint, highlight_tint, smoothstep(0.12, 0.78, luma_grade));
+	// Gentle S-curve contrast for dramatic dark-fantasy mood
+	col = mix(col, col * col * (3.0 - 2.0 * col), 0.16);
+	// Subtle organic film grain
+	float grain = fract(sin(dot(grid_pos + vec2(TIME * 17.3, TIME * 9.1), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+	col = clamp(col + grain * 0.018, 0.0, 1.0);
+
 	// Ordered Bayer dithering + PS1-like color bit-depth quantization
 	float dither = bayer4x4(ivec2(grid_pos)) * (dither_strength / color_levels);
 	col = clamp(col + dither, 0.0, 1.0);

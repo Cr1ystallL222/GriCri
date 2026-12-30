@@ -1284,7 +1284,38 @@ func _on_hitbox_hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData) -
 	var is_stunned_target: bool = _is_target_stunned(target)
 
 	if is_stunned_target and not damage_data.is_execution:
-		# Кинематографичная брутальная казнь (рывок, зум FOV, слоу-мо, кровь на клинке и полу!)
+		# Для БОССА парирование + добивание НЕ ваншотит его, а наносит мощный бонусный рипост-удар!
+		if _is_target_boss(target):
+			melee_hitbox.set_active(false)
+			var riposte_dmg: DamageData = DamageData.new()
+			riposte_dmg.amount = current_weapon.light_damage * 2.35 * _get_effective_damage_mult()
+			riposte_dmg.knockback_force = current_weapon.knockback_force * 1.4
+			riposte_dmg.is_heavy = true
+			riposte_dmg.is_execution = true
+			riposte_dmg.can_dismember = false
+			riposte_dmg.hit_point = damage_data.hit_point
+			riposte_dmg.hit_normal = damage_data.hit_normal
+			riposte_dmg.limb_zone = hurtbox.limb_zone
+			riposte_dmg.source = player
+			hurtbox.receive_hit(riposte_dmg)
+			# Выводим босса из оглушения после рипоста, чтобы нельзя было бесконечно бить в стан!
+			if target.has_method("finish_parry_stun"):
+				target.call("finish_parry_stun")
+			player.heal_from_execution(14.0, 26.0)
+			player.add_camera_shake(0.38)
+			player.trigger_hitstop(0.085)
+			player.trigger_screen_flash(Color(1.0, 0.72, 0.28), 0.26)
+			_add_rage(0.30)
+			_add_weapon_blood(0.45)
+			if combat_audio != null:
+				combat_audio.play(&"hit_heavy", -1.5, 0.06)
+				combat_audio.play(&"parry_clang", -4.0, 0.08)
+			if gib_spawner != null:
+				gib_spawner.spawn_parry_flash(damage_data.hit_point)
+			_consume_trophy_durability(damage_data.hit_point, hurtbox)
+			return
+
+		# Для обычных врагов — кинематографичная брутальная казнь (рывок, зум FOV, слоу-мо, кровь!)
 		melee_hitbox.set_active(false)
 		state = CombatState.EXECUTING
 		_execution_timer = _execution_duration
@@ -1462,6 +1493,15 @@ func _is_target_stunned(target: Node) -> bool:
 	if stunned_prop is bool:
 		return stunned_prop
 	return false
+
+
+func _is_target_boss(target: Node) -> bool:
+	if target == null:
+		return false
+	var d: Variant = target.get("data")
+	if d is EnemyData and (d as EnemyData).is_boss:
+		return true
+	return target.get_class() == &"EmberKing" or target.is_in_group(&"boss")
 
 
 func _apply_existing_run_modifiers() -> void:
@@ -1665,19 +1705,17 @@ func _update_viewmodel_pose(delta: float) -> void:
 				pos_speed = 22.0
 				rot_speed = 22.0
 			CombatState.INSPECTING:
-				# Кинематографический осмотр оружия в руках на удержание СКМ:
-				# поднимаем клинок к центру кадра, плавно поворачиваем лезвием с боку на бок + поворот от мыши!
-				var sway_y: float = sin(_inspect_time * 1.15) * 0.58
-				var sway_z: float = cos(_inspect_time * 0.90) * 0.14
-				var bob_y: float = sin(_inspect_time * 1.80) * 0.014
+				# Статичный, чистый осмотр оружия на удержание СКМ:
+				# предмет и камера зафиксированы, рука естественно уходит за нижний правый край экрана (обрез не виден!).
+				var breathe_i: float = sin(_inspect_time * 1.65) * 0.005
 				if is_two_handed:
-					target_pos = Vector3(0.06, -0.34 + bob_y, -0.52) + _recoil_pos
-					target_rot = Vector3(-0.24 + _inspect_orbit.y * 0.42, 0.45 + sway_y + _inspect_orbit.x * 0.65, 0.54 + sway_z) + _recoil_rot
+					target_pos = Vector3(0.16, -0.34 + breathe_i, -0.52)
+					target_rot = Vector3(-0.24, 0.34, 0.44)
 				else:
-					target_pos = Vector3(0.04, -0.25 + bob_y, -0.43) + _recoil_pos
-					target_rot = Vector3(-0.30 + _inspect_orbit.y * 0.46, 0.52 + sway_y + _inspect_orbit.x * 0.72, 0.44 + sway_z) + _recoil_rot
-				pos_speed = 9.5
-				rot_speed = 9.5
+					target_pos = Vector3(0.14, -0.26 + breathe_i, -0.44)
+					target_rot = Vector3(-0.28, 0.38, 0.34)
+				pos_speed = 9.0
+				rot_speed = 9.0
 			CombatState.RAPIER_SLOWMO:
 				# Рапира держится в боевой дуэльной стойке у центра прицела и стремительно выбрасывается в укол!
 				var real_dt_vm: float = delta / maxf(Engine.time_scale, 0.04)

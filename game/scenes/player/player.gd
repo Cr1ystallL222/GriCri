@@ -66,6 +66,10 @@ var _leg_left: Node3D = null
 var _leg_right: Node3D = null
 var _shin_left: Node3D = null
 var _shin_right: Node3D = null
+var _foot_left: Node3D = null
+var _foot_right: Node3D = null
+var _leg_left_rest: Vector3 = Vector3.ZERO
+var _leg_right_rest: Vector3 = Vector3.ZERO
 var _body_stride_phase: float = 0.0
 var _body_move_blend: float = 0.0
 
@@ -106,6 +110,12 @@ func _ready() -> void:
 		_leg_right = player_body_fp.find_child("KnightLegRight", true, false) as Node3D
 		_shin_left = player_body_fp.find_child("KnightShinLeft", true, false) as Node3D
 		_shin_right = player_body_fp.find_child("KnightShinRight", true, false) as Node3D
+		_foot_left = player_body_fp.find_child("KnightFootLeft", true, false) as Node3D
+		_foot_right = player_body_fp.find_child("KnightFootRight", true, false) as Node3D
+		if _leg_left != null:
+			_leg_left_rest = _leg_left.position
+		if _leg_right != null:
+			_leg_right_rest = _leg_right.position
 
 	EventBus.player_health_changed.emit(health_component.current_hp, health_component.max_hp)
 	EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
@@ -142,11 +152,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
 			combat.steer_rapier_slowmo(motion.relative)
 		elif combat != null and combat.is_inspecting():
-			# Во время осмотра (СКМ) камера поворачивается мягко, а мышь слегка крутит оружие в руках!
-			rotate_y(-motion.relative.x * mouse_sensitivity * 0.28)
-			head.rotate_x(-motion.relative.y * mouse_sensitivity * 0.28)
-			head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
-			combat.steer_inspect(motion.relative)
+			# Во время осмотра (СКМ) камера полностью фиксируется, чтобы нельзя было заглянуть за обрез руки!
+			return
 		else:
 			rotate_y(-motion.relative.x * mouse_sensitivity)
 			head.rotate_x(-motion.relative.y * mouse_sensitivity)
@@ -449,45 +456,69 @@ func _update_first_person_body(delta: float) -> void:
 		# Частота строго синхронизирована с шагами headbob (никакого дёргания!)
 		_body_stride_phase += delta * horiz * 1.65 * dir_sign
 
-	var k: float = minf(1.0, delta * 12.0)
+	var k: float = minf(1.0, delta * 11.0)
 	if not is_on_floor():
-		# В прыжке: естественный поджатый силуэт ног с согнутыми коленями
+		# В прыжке: естественная сгруппированная поза ног с поджатыми коленями и носками вниз
 		if _leg_left != null:
-			_leg_left.rotation.x = lerpf(_leg_left.rotation.x, 0.44, k)
+			_leg_left.rotation.x = lerpf(_leg_left.rotation.x, 0.42, k)
 			_leg_left.rotation.z = lerpf(_leg_left.rotation.z, 0.0, k)
+			_leg_left.position = _leg_left.position.lerp(_leg_left_rest + Vector3(0.0, 0.04, -0.02), k)
 		if _shin_left != null:
-			_shin_left.rotation.x = lerpf(_shin_left.rotation.x, -0.68, k)
+			_shin_left.rotation.x = lerpf(_shin_left.rotation.x, -0.64, k)
+		if _foot_left != null:
+			_foot_left.rotation.x = lerpf(_foot_left.rotation.x, -0.18, k)
 		if _leg_right != null:
 			_leg_right.rotation.x = lerpf(_leg_right.rotation.x, -0.14, k)
 			_leg_right.rotation.z = lerpf(_leg_right.rotation.z, 0.0, k)
+			_leg_right.position = _leg_right.position.lerp(_leg_right_rest + Vector3(0.0, 0.02, 0.02), k)
 		if _shin_right != null:
-			_shin_right.rotation.x = lerpf(_shin_right.rotation.x, -0.45, k)
+			_shin_right.rotation.x = lerpf(_shin_right.rotation.x, -0.44, k)
+		if _foot_right != null:
+			_foot_right.rotation.x = lerpf(_foot_right.rotation.x, -0.22, k)
 		player_body_fp.position.y = lerpf(player_body_fp.position.y, 0.0, k)
 		return
 
-	# Плавный 2-суставной цикл ходьбы (бедро + колено с фазовым сдвигом на проносе ноги!)
+	# Анатомически корректный 3-суставной цикл ходьбы (бедро + колено + компенсация голеностопа!),
+	# чтобы сабатоны плавно перекатывались с пятки на носок и никогда не «дёргались» при взгляде вниз!
 	var p_l: float = _body_stride_phase
 	var p_r: float = _body_stride_phase + PI
-	var strafe_lean: float = clampf(local_vel.x / walk_speed, -1.0, 1.0) * 0.14
+	var strafe_lean: float = clampf(local_vel.x / walk_speed, -1.0, 1.0) * 0.12
+	var b: float = _body_move_blend
 
-	var hip_l: float = (sin(p_l) * 0.46 + maxf(0.0, sin(p_l)) * 0.12) * _body_move_blend
-	var knee_l: float = -maxf(0.0, cos(p_l - 0.35)) * 0.72 * _body_move_blend
-	var hip_r: float = (sin(p_r) * 0.46 + maxf(0.0, sin(p_r)) * 0.12) * _body_move_blend
-	var knee_r: float = -maxf(0.0, cos(p_r - 0.35)) * 0.72 * _body_move_blend
+	# Левая нога: пронос вперёд (sin > 0 -> бедро вперёд, колено согнуто назад), опора (sin < 0 -> нога прямая)
+	var swing_l: float = maxf(0.0, sin(p_l + 0.45))
+	var hip_l: float = (sin(p_l) * 0.34 + maxf(0.0, sin(p_l)) * 0.08) * b
+	var knee_l: float = -pow(swing_l, 1.35) * 0.68 * b
+	# Голеностоп компенсирует угол бедра+колена, чтобы стопа оставалась почти горизонтальной к полу!
+	var ankle_l: float = -(hip_l + knee_l) * 0.72 + cos(p_l) * 0.14 * b
+	var lift_l: float = pow(swing_l, 1.5) * 0.045 * b
+
+	var swing_r: float = maxf(0.0, sin(p_r + 0.45))
+	var hip_r: float = (sin(p_r) * 0.34 + maxf(0.0, sin(p_r)) * 0.08) * b
+	var knee_r: float = -pow(swing_r, 1.35) * 0.68 * b
+	var ankle_r: float = -(hip_r + knee_r) * 0.72 + cos(p_r) * 0.14 * b
+	var lift_r: float = pow(swing_r, 1.5) * 0.045 * b
 
 	if _leg_left != null:
 		_leg_left.rotation.x = lerpf(_leg_left.rotation.x, hip_l, k)
-		_leg_left.rotation.z = lerpf(_leg_left.rotation.z, -strafe_lean * sin(p_l) * _body_move_blend, k)
+		_leg_left.rotation.z = lerpf(_leg_left.rotation.z, -strafe_lean * sin(p_l) * b, k)
+		_leg_left.position = _leg_left.position.lerp(_leg_left_rest + Vector3(0.0, lift_l, 0.0), k)
 	if _shin_left != null:
 		_shin_left.rotation.x = lerpf(_shin_left.rotation.x, knee_l, k)
+	if _foot_left != null:
+		_foot_left.rotation.x = lerpf(_foot_left.rotation.x, ankle_l, k)
+
 	if _leg_right != null:
 		_leg_right.rotation.x = lerpf(_leg_right.rotation.x, hip_r, k)
-		_leg_right.rotation.z = lerpf(_leg_right.rotation.z, -strafe_lean * sin(p_r) * _body_move_blend, k)
+		_leg_right.rotation.z = lerpf(_leg_right.rotation.z, -strafe_lean * sin(p_r) * b, k)
+		_leg_right.position = _leg_right.position.lerp(_leg_right_rest + Vector3(0.0, lift_r, 0.0), k)
 	if _shin_right != null:
 		_shin_right.rotation.x = lerpf(_shin_right.rotation.x, knee_r, k)
+	if _foot_right != null:
+		_foot_right.rotation.x = lerpf(_foot_right.rotation.x, ankle_r, k)
 
-	# Лёгкое вертикальное покачивание таза в такт шагу
-	var pelvis_bob: float = absf(sin(_body_stride_phase)) * 0.025 * _body_move_blend
+	# Естественное мягкое покачивание таза в такт шагу
+	var pelvis_bob: float = -absf(cos(_body_stride_phase)) * 0.022 * b
 	player_body_fp.position.y = lerpf(player_body_fp.position.y, pelvis_bob, k)
 
 

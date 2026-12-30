@@ -8,7 +8,7 @@ extends BaseEnemy
 ##  3. Мощный AoE-удар булавой о землю (Ember Ground Slam) + выпады вперёд в ближнем бою.
 ##  4. Переход во 2-ю фазу (<55% HP) с рёвом, огненной вспышкой и ускоренными сериями.
 
-enum BossAction { NONE, LEAP_SLAM, FIRE_WAVE, ENRAGE_ROAR }
+enum BossAction { NONE, LEAP_SLAM, FIRE_WAVE, ENRAGE_ROAR, EMBER_PILLARS }
 
 const Pose := preload("res://scenes/enemies/ember_king_pose.gd")
 const Meter := preload("res://scenes/ui/ember_king_meter.tscn")
@@ -16,6 +16,7 @@ const WaveScript := preload("res://scenes/enemies/ember_wave.gd")
 const IntroCinematic := preload("res://scenes/player/boss_intro_cinematic.gd")
 const CHALK_SHADER: Shader = preload("res://shaders/chalk_telegraph.gdshader")
 const FIRE_SHADER: Shader = preload("res://shaders/ember_fire_wave.gdshader")
+const MARK_SHADER: Shader = preload("res://shaders/ground_impact_mark.gdshader")
 
 const RISE_TIME: float = 4.55
 const BURST_RADIUS: float = 4.7
@@ -29,15 +30,19 @@ const LEAP_PEAK_HEIGHT: float = 2.85
 const WAVE_WINDUP: float = 0.54
 const WAVE_DURATION: float = 1.04
 const ENRAGE_DURATION: float = 1.18
+const PILLARS_CAST_TIME: float = 1.22
+const PILLARS_ERUPT_DELAY: float = 0.78
 
 var _burst: bool = false
 var _strikes: int = 0
 var _slam_fx_triggered: bool = false
+var _normal_crater_done: bool = false
 
 var _boss_action: BossAction = BossAction.NONE
 var _action_time: float = 0.0
 var _boss_leap_cd: float = 2.2
 var _boss_wave_cd: float = 3.8
+var _boss_pillars_cd: float = 5.4
 var _boss_sprint_timer: float = 0.0
 var _enraged: bool = false
 var _enrage_nova_done: bool = false
@@ -45,7 +50,9 @@ var _enrage_nova_done: bool = false
 var _leap_start: Vector3 = Vector3.ZERO
 var _leap_target: Vector3 = Vector3.ZERO
 var _leap_impact_done: bool = false
+var _leap_takeoff_fx_done: bool = false
 var _wave_fired: bool = false
+var _pillars_summoned: bool = false
 
 var _burst_shape := CylinderShape3D.new()
 var _ring: MeshInstance3D
@@ -86,6 +93,8 @@ func _ready() -> void:
 			&"leg_l", &"leg_r":
 				shape.size.x = 0.23
 	_build_ring()
+	add_to_group(&"boss")
+	_king.foot_planted.connect(_on_boss_foot_planted)
 	_meter = Meter.instantiate() as CanvasLayer
 	add_child(_meter)
 	_health.health_changed.connect(_refresh_meter)
@@ -188,6 +197,7 @@ func _advance_emergence() -> void:
 func _physics_process(delta: float) -> void:
 	_boss_leap_cd = maxf(0.0, _boss_leap_cd - delta)
 	_boss_wave_cd = maxf(0.0, _boss_wave_cd - delta)
+	_boss_pillars_cd = maxf(0.0, _boss_pillars_cd - delta)
 	if _boss_sprint_timer > 0.0:
 		_boss_sprint_timer = maxf(0.0, _boss_sprint_timer - delta)
 
@@ -216,11 +226,17 @@ func _physics_process(delta: float) -> void:
 			if _boss_leap_cd <= 0.0:
 				_start_leap_slam()
 				return
+			elif _boss_pillars_cd <= 0.0:
+				_start_ember_pillars()
+				return
 			elif _boss_wave_cd <= 0.0:
 				_start_fire_wave()
 				return
 			elif _boss_sprint_timer <= 0.0:
 				_boss_sprint_timer = 1.65
+		elif dist < 4.2 and _boss_pillars_cd <= 0.0:
+			_start_ember_pillars()
+			return
 
 	# В спринт-режиме босс бежит с горящей булавой и не отстаёт от игрока
 	if _boss_sprint_timer > 0.0 and state == State.CHASE:
@@ -232,11 +248,21 @@ func _physics_process(delta: float) -> void:
 	var twist_imp: float = 1.0 if state == State.ATTACK else 0.0
 	_king.update_cloak(delta, clampf(horiz_spd / 4.2, 0.0, 1.0), 0.0, twist_imp)
 
+	if state == State.ATTACK and not _burst and not _normal_crater_done and _elapsed >= _contact_time():
+		_normal_crater_done = true
+		var fwd_hit: Vector3 = -global_basis.z
+		fwd_hit.y = 0.0
+		var hit_spot: Vector3 = global_position + fwd_hit.normalized() * 2.25
+		_spawn_ground_mark(hit_spot, 1.45, 0.0, 10.5)
+		_spawn_step_dust(hit_spot, 14, 1.6)
+
 	if state in [State.WINDUP, State.ATTACK] and _burst:
 		var landed: bool = state == State.ATTACK and _elapsed >= _contact_time()
 		if landed and not _slam_fx_triggered:
 			_slam_fx_triggered = true
 			_trigger_slam_shockwave_fx(global_position, BURST_RADIUS)
+			_spawn_ground_mark(global_position, BURST_RADIUS * 0.85, 0.0, 12.5)
+			_spawn_ground_mark(global_position, BURST_RADIUS * 0.65, 1.0, 10.5)
 		var fade: float = 1.0 - smoothstep(0.0, 0.36, _elapsed - _contact_time()) if landed else 1.0
 		var charge: float = smoothstep(0.0, BURST_WINDUP, _elapsed) if state == State.WINDUP else 1.0
 		_ring.visible = fade > 0.0
@@ -272,7 +298,8 @@ func _start_leap_slam() -> void:
 	_boss_action = BossAction.LEAP_SLAM
 	_action_time = 0.0
 	_leap_impact_done = false
-	_boss_leap_cd = 3.5 if _enraged else 4.9
+	_leap_takeoff_fx_done = false
+	_boss_leap_cd = 3.8 if _enraged else 5.2
 	_boss_sprint_timer = 0.0
 	_burst = false
 	_hitbox.set_active(false)
@@ -281,6 +308,19 @@ func _start_leap_slam() -> void:
 	_leap_target = _compute_safe_leap_target()
 	_king.begin_pose_blend(0.12)
 	_sounds.play_windup(false)
+
+
+func _start_ember_pillars() -> void:
+	_boss_action = BossAction.EMBER_PILLARS
+	_action_time = 0.0
+	_pillars_summoned = false
+	_boss_pillars_cd = 5.5 if _enraged else 7.6
+	_boss_sprint_timer = 0.0
+	_burst = false
+	_hitbox.set_active(false)
+	_windup_marker.hide()
+	_king.begin_pose_blend(0.12)
+	_sounds.play_emergence()
 
 
 func _start_fire_wave() -> void:
@@ -337,6 +377,7 @@ func _advance_boss_action(delta: float) -> void:
 			if p >= 0.36 and not _enrage_nova_done:
 				_enrage_nova_done = true
 				_trigger_slam_shockwave_fx(global_position, BURST_RADIUS * 1.15)
+				_spawn_ground_mark(global_position, BURST_RADIUS * 1.05, 1.0, 12.0)
 				_deal_aoe_slam_damage(global_position, BURST_RADIUS * 0.85, data.attack_damage * 0.55)
 			_ring.visible = p >= 0.25 and p < 0.92
 			_ring_material.set_shader_parameter("fill_progress", smoothstep(0.25, 0.52, p))
@@ -367,6 +408,10 @@ func _advance_boss_action(delta: float) -> void:
 				_ring_material.set_shader_parameter("alpha_scale", 0.42 + 0.32 * p0)
 				_wave.hide()
 			elif _action_time < LEAP_TELEGRAPH + LEAP_FLIGHT:
+				if not _leap_takeoff_fx_done:
+					_leap_takeoff_fx_done = true
+					_spawn_step_dust(_leap_start, 24, 2.6)
+					_spawn_ground_mark(_leap_start, 1.65, 0.0, 9.0)
 				var p1: float = (_action_time - LEAP_TELEGRAPH) / LEAP_FLIGHT
 				var xz: Vector3 = _leap_start.lerp(_leap_target, smoothstep(0.0, 1.0, p1))
 				var arc_y: float = sin(PI * pow(p1, 0.82)) * LEAP_PEAK_HEIGHT
@@ -393,6 +438,8 @@ func _advance_boss_action(delta: float) -> void:
 					_sounds.play_release(false)
 					_sounds.play_gear(SkeletonCombatAudio.LAND, -4.0)
 					_trigger_slam_shockwave_fx(global_position, BURST_RADIUS)
+					_spawn_ground_mark(global_position, BURST_RADIUS * 0.92, 0.0, 14.0)
+					_spawn_ground_mark(global_position, BURST_RADIUS * 0.72, 1.0, 11.0)
 					_deal_aoe_slam_damage(global_position, BURST_RADIUS, data.attack_damage * damage_multiplier * 1.15)
 				_king.advance_motion(delta, 0.0)
 				_king.boss_leap_slam(2, p2)
@@ -421,6 +468,23 @@ func _advance_boss_action(delta: float) -> void:
 				_wave_fired = true
 				_sounds.play_release(false)
 				_spawn_fire_waves()
+			if p >= 1.0:
+				_finish_boss_action()
+
+		BossAction.EMBER_PILLARS:
+			var p: float = clampf(_action_time / PILLARS_CAST_TIME, 0.0, 1.0)
+			if p < 0.38 and is_instance_valid(target):
+				_face(target.global_position - global_position)
+			_king.advance_motion(delta, 0.0)
+			_king.boss_pillar_cast(p)
+			_king.appearance.set_heat(0.60 + 0.40 * sin(PI * p))
+			_king.update_cloak(delta, 0.65, 0.15, sin(p * PI * 3.0))
+			if p >= 0.46 and not _pillars_summoned:
+				_pillars_summoned = true
+				_sounds.play_gear(SkeletonCombatAudio.LAND, -2.5)
+				_spawn_ground_mark(global_position - global_basis.z * 1.2, 1.85, 0.0, 11.0)
+				_spawn_step_dust(global_position, 22, 2.4)
+				_summon_ember_pillars()
 			if p >= 1.0:
 				_finish_boss_action()
 
@@ -625,6 +689,7 @@ func _change_state(next_state: State) -> void:
 	if next_state == State.WINDUP:
 		_strikes += 1
 		_slam_fx_triggered = false
+		_normal_crater_done = false
 		_burst = (_strikes % 2 == 0) if _in_second_phase() else (_strikes % 3 == 0)
 	elif next_state != State.ATTACK:
 		_burst = false
@@ -665,7 +730,187 @@ func on_parried(stun_duration: float) -> void:
 		return
 	if _boss_action != BossAction.NONE:
 		_finish_boss_action()
-	super.on_parried(stun_duration * 0.78)
+	super.on_parried(stun_duration * 0.72)
+
+
+func finish_parry_stun() -> void:
+	if state == State.STUNNED:
+		_stun_duration = 0.0
+		_change_state(State.CHASE if is_instance_valid(target) else State.IDLE)
+
+
+func _on_boss_foot_planted(at: Vector3) -> void:
+	_spawn_step_dust(at, 8, 0.95)
+
+
+func _spawn_step_dust(at: Vector3, count: int = 10, spread_r: float = 1.0) -> void:
+	var root: Node = get_tree().current_scene
+	if root == null:
+		return
+	var dust: CPUParticles3D = CPUParticles3D.new()
+	var dm: SphereMesh = SphereMesh.new()
+	dm.radius = 0.14
+	dm.height = 0.18
+	dm.radial_segments = 5
+	dm.rings = 3
+	var dmat: StandardMaterial3D = StandardMaterial3D.new()
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.albedo_color = Color(0.32, 0.28, 0.26, 0.44)
+	dmat.roughness = 1.0
+	dm.material = dmat
+	dust.mesh = dm
+	dust.amount = count
+	dust.one_shot = true
+	dust.explosiveness = 0.92
+	dust.lifetime = 0.62
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	dust.emission_ring_radius = spread_r * 0.45
+	dust.emission_ring_inner_radius = 0.15
+	dust.emission_ring_height = 0.08
+	dust.direction = Vector3.UP
+	dust.spread = 82.0
+	dust.initial_velocity_min = 0.75 * spread_r
+	dust.initial_velocity_max = 2.0 * spread_r
+	dust.gravity = Vector3(0.0, -1.2, 0.0)
+	dust.scale_amount_min = 0.65
+	dust.scale_amount_max = 1.65
+	dust.emitting = true
+	root.add_child(dust)
+	dust.global_position = Vector3(at.x, global_position.y + 0.08, at.z)
+	get_tree().create_timer(1.05).timeout.connect(dust.queue_free)
+
+
+func _spawn_ground_mark(pos: Vector3, radius: float, mark_type: float, duration: float = 11.0) -> void:
+	var root: Node = get_tree().current_scene
+	if root == null:
+		return
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	var pm: PlaneMesh = PlaneMesh.new()
+	pm.size = Vector2(radius * 2.0, radius * 2.0)
+	var smat: ShaderMaterial = ShaderMaterial.new()
+	smat.shader = MARK_SHADER
+	smat.set_shader_parameter("mark_type", mark_type)
+	smat.set_shader_parameter("fade_alpha", 1.0)
+	smat.set_shader_parameter("heat", 0.95 if mark_type > 0.5 else 0.40)
+	smat.set_shader_parameter("seed_val", randf() * 20.0)
+	mi.mesh = pm
+	mi.material_override = smat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	mi.global_position = Vector3(pos.x, global_position.y + 0.024 + mark_type * 0.008, pos.z)
+	mi.rotation.y = randf() * TAU
+	var tw: Tween = root.create_tween()
+	tw.tween_method(func(h: float) -> void:
+		if is_instance_valid(mi):
+			smat.set_shader_parameter("heat", h)
+	, 0.95 if mark_type > 0.5 else 0.40, 0.0, duration * 0.65)
+	tw.tween_method(func(a: float) -> void:
+		if is_instance_valid(mi):
+			smat.set_shader_parameter("fade_alpha", a)
+	, 1.0, 0.0, duration * 0.35)
+	tw.tween_callback(mi.queue_free)
+
+
+func _summon_ember_pillars() -> void:
+	var root: Node = get_tree().current_scene
+	if root == null or not is_instance_valid(target):
+		return
+	var p_pos: Vector3 = target.global_position
+	var count: int = 5 if _enraged else 4
+	var spots: Array[Vector3] = [Vector3(p_pos.x + _target_velocity.x * 0.42, global_position.y, p_pos.z + _target_velocity.z * 0.42)]
+	for i: int in range(1, count):
+		var ang: float = float(i - 1) * (TAU / float(count - 1)) + randf_range(-0.35, 0.35)
+		var rad: float = randf_range(3.2, 5.4)
+		var candidate: Vector3 = Vector3(p_pos.x + cos(ang) * rad, global_position.y, p_pos.z + sin(ang) * rad)
+		# Проверка стен, чтобы столбы не появлялись за пределами комнаты
+		var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.8, candidate + Vector3.UP * 0.8, WORLD_MASK)
+		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(ray)
+		if not hit.is_empty():
+			var hp: Vector3 = hit["position"] as Vector3
+			candidate = hp + (global_position - hp).normalized() * 1.4
+			candidate.y = global_position.y
+		spots.append(candidate)
+
+	for spot: Vector3 in spots:
+		_spawn_single_ember_pillar(root, spot, 1.95)
+
+
+func _spawn_single_ember_pillar(root: Node, spot: Vector3, radius: float) -> void:
+	# 1. Зернистый меловой круг-предупреждение, прочерчивающийся на полу
+	var ring_mi: MeshInstance3D = MeshInstance3D.new()
+	var pm: PlaneMesh = PlaneMesh.new()
+	pm.size = Vector2(radius * 2.05, radius * 2.05)
+	var rmat: ShaderMaterial = ShaderMaterial.new()
+	rmat.shader = CHALK_SHADER
+	rmat.set_shader_parameter("chalk_color", Color(0.76, 0.64, 0.50, 0.72))
+	rmat.set_shader_parameter("ember_tint", Color(0.84, 0.36, 0.14, 0.75))
+	rmat.set_shader_parameter("fill_progress", 0.05)
+	rmat.set_shader_parameter("heat_mix", 0.25)
+	rmat.set_shader_parameter("alpha_scale", 0.76)
+	rmat.set_shader_parameter("seed_val", randf() * 10.0)
+	ring_mi.mesh = pm
+	ring_mi.material_override = rmat
+	ring_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(ring_mi)
+	ring_mi.global_position = Vector3(spot.x, spot.y + 0.03, spot.z)
+
+	var tw: Tween = root.create_tween()
+	tw.tween_method(func(t: float) -> void:
+		if is_instance_valid(ring_mi):
+			rmat.set_shader_parameter("fill_progress", t)
+			rmat.set_shader_parameter("heat_mix", 0.22 + t * 0.68)
+	, 0.05, 1.0, PILLARS_ERUPT_DELAY)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(ring_mi):
+			ring_mi.queue_free()
+		if not is_instance_valid(self) or state == State.DEAD:
+			return
+		_erupt_ember_pillar(root, spot, radius)
+	)
+
+
+func _erupt_ember_pillar(root: Node, spot: Vector3, radius: float) -> void:
+	_deal_aoe_slam_damage(spot, radius, data.attack_damage * damage_multiplier * 0.85)
+	_spawn_ground_mark(spot, radius * 1.15, 1.0, 11.5)
+	_spawn_ground_mark(spot, radius * 0.85, 0.0, 11.5)
+	_spawn_step_dust(spot, 18, radius)
+
+	# 4-метровый столб объёмного шейдерного пламени + свет + камни!
+	var col_root: Node3D = Node3D.new()
+	root.add_child(col_root)
+	col_root.global_position = spot
+
+	var fmat: ShaderMaterial = ShaderMaterial.new()
+	fmat.shader = FIRE_SHADER
+	fmat.set_shader_parameter("intensity", 2.35)
+	fmat.set_shader_parameter("fade_alpha", 1.0)
+	fmat.set_shader_parameter("time_offset", randf() * 6.0)
+	for fi: int in 4:
+		var qm: QuadMesh = QuadMesh.new()
+		qm.size = Vector2(radius * 1.45, 4.2)
+		var fmi: MeshInstance3D = MeshInstance3D.new()
+		fmi.mesh = qm
+		fmi.material_override = fmat
+		fmi.position.y = 2.0
+		fmi.rotation.y = float(fi) * PI * 0.25
+		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		col_root.add_child(fmi)
+
+	var light: OmniLight3D = OmniLight3D.new()
+	light.light_color = Color(1.0, 0.42, 0.10)
+	light.light_energy = 6.5
+	light.omni_range = 8.5
+	light.position.y = 1.8
+	col_root.add_child(light)
+
+	var ftw: Tween = root.create_tween()
+	ftw.tween_method(func(v: float) -> void:
+		if is_instance_valid(col_root):
+			fmat.set_shader_parameter("fade_alpha", v)
+			light.light_energy = 6.5 * v
+			col_root.scale = Vector3(0.85 + (1.0 - v) * 0.32, 0.45 + v * 0.72, 0.85 + (1.0 - v) * 0.32)
+	, 1.0, 0.0, 0.78)
+	ftw.tween_callback(col_root.queue_free)
 
 
 func _update_attack_pose() -> void:

@@ -332,11 +332,16 @@ func _decorate(room: Node3D, id: int, index: int, width: float, depth: float) ->
 	match index:
 		0: # Cart staging and a stone compass frame a broad central approach.
 			_imported(room, &"CentralMedallion", Vector3.UP * 0.007)
-			_imported(room, &"GnarledDeadTree", Vector3(3.2, 0, 3.2))
+			# Статуя и мёртвое дерево теперь из crypt_relics.glb (строго на Y=0.0) и разнесены по разным сторонам двора!
+			var tree: MeshInstance3D = _imported(room, &"GnarledDeadTree", Vector3(-6.8, 0.0, 2.2))
+			tree.rotation.y = 0.42
+			_attach_collider(room, Vector3(-6.8, 1.2, 2.2), Vector3(1.1, 2.4, 1.1), true)
 			var cart := Vector3(-6.2, 0.0, -6.63)
 			_imported(room, &"BrokenHandcart", cart)
 			_attach_collider(room, cart + Vector3(0, 0.48, 0.40), Vector3(1.83, 0.96, 2.36), true)
-			_imported(room, &"HoodedGuardianStatue", Vector3(3.9, 0.04, -3.0))
+			var guard_statue: MeshInstance3D = _imported(room, &"HoodedGuardianStatue", Vector3(6.8, 0.0, -4.4))
+			guard_statue.rotation.y = -0.68
+			_attach_collider(room, Vector3(6.8, 1.1, -4.4), Vector3(1.05, 2.2, 1.05), true)
 			for i: int in 3:
 				_crate(room, Vector3(-6.3, 0.0, 5.85 + i * 1.14), 0.87)
 			for side: int in [-1, 1]:
@@ -602,21 +607,14 @@ func _link_rooms(edge: Vector2i) -> void:
 		link.gates.append(_gate(entry))
 		var gate_tint := Color("#91d8b8") if is_shrine else Color("#e6a76c")
 		_light(entry, Vector3(0, 3.60, -1.6 if gate_index == 0 else 1.6), gate_tint, 2.25, 7.6)
-	var signpost := Label3D.new()
-	signpost.text = title_for(edge.y, true)
-	signpost.font = GOTHIC_FONT
-	signpost.pixel_size = 0.007
-	signpost.font_size = 49
-	signpost.outline_size = 11
-	signpost.modulate = Color("#ad9585")
-	signpost.position = Vector3(link.source.x - axis.x * 0.44, 3.89, link.source.y - axis.y * 0.44)
-	signpost.rotation.y = angle
-	add_child(signpost)
-	link.signpost = signpost
+	# Надписи названий комнат над выходами убраны — ориентирование идёт по карте Tab и визуалу проходов!
 	var near: float = (from_along + turn) * 0.5
 	var far: float = (to_along + turn) * 0.5
-	_corridor_lantern(Vector2(axis) * near + Vector2(tangent * cross_a), angle, is_shrine)
-	_corridor_lantern(Vector2(axis) * far + Vector2(tangent * cross_b), angle, is_shrine)
+	# Ставим фонарь только на прямом отрезке коридора строго от стены до стены (без левитации!)
+	if absf(near - from_along) > 2.2:
+		_corridor_lantern(Vector2(axis) * near + Vector2(tangent * cross_a), angle, is_shrine)
+	if absf(to_along - far) > 2.2:
+		_corridor_lantern(Vector2(axis) * far + Vector2(tangent * cross_b), angle, is_shrine)
 
 
 func _corridor_lantern(mid: Vector2, angle: float, sacred: bool) -> void:
@@ -624,19 +622,15 @@ func _corridor_lantern(mid: Vector2, angle: float, sacred: bool) -> void:
 	add_child(beam)
 	beam.position = Vector3(mid.x, 0, mid.y)
 	beam.rotation.y = angle
-	_box(beam, Vector3(0, 3.98, 0), Vector3(6.38, 0.31, 0.42), _oak, true, false)
+	# Дубовая балка опирается строго на обе стены коридора (ширина 6.45 м) на высоте стен (3.85 м)
+	_box(beam, Vector3(0, 3.84, 0), Vector3(6.48, 0.30, 0.42), _oak, true, false)
 	for side: int in [-1, 1]:
-		_box(beam, Vector3(side * 2.70, 3.74, 0), Vector3(0.65, 0.33, 0.60), _stone)
-		_box(beam, Vector3(side * 0.16, 3.44, 0), Vector3(0.039, 0.94, 0.035), _iron)
-	var frame := Vector3(0, 3.06, 0)
-	_box(beam, frame, Vector3(0.47, 0.07, 0.44), _iron)
-	_box(beam, frame + Vector3.DOWN * 0.13, Vector3(0.29, 0.18, 0.26), _coal)
-	for side: int in [-1, 1]:
-		for z: float in [-0.16, 0.16]:
-			_box(beam, frame + Vector3(side * 0.19, -0.15, z), Vector3(0.046, 0.24, 0.046), _iron)
-	_box(beam, frame + Vector3.DOWN * 0.28, Vector3(0.43, 0.058, 0.40), _iron)
-	var tint := Color("#75cdc0") if sacred else Color("#e8a267")
-	_light(beam, frame + Vector3.DOWN * 0.30, tint, 1.65, 7.5)
+		_box(beam, Vector3(side * 2.86, 3.60, 0), Vector3(0.56, 0.36, 0.54), _stone)
+	# Кованый фонарь из Blender крепится цепью прямо в балку (Y=3.70, свисает до Y=2.60)
+	if _prop_meshes.has(&"HangingLantern"):
+		_imported(beam, &"HangingLantern", Vector3(0, 3.72, 0))
+	var tint := Color("#75cdc0") if sacred else Color("#f2a45c")
+	_light(beam, Vector3(0, 2.75, 0), tint, 1.85, 8.2)
 
 
 func _axis_extent(room: int, axis: Vector2i) -> int:
@@ -824,24 +818,21 @@ func _arch(parent: Node3D, at: Vector3, radius: float, spring: float) -> void:
 
 
 func _crate(parent: Node3D, at: Vector3, size: float) -> void:
+	if _prop_meshes.has(&"GothicCrate"):
+		var cr: MeshInstance3D = _imported(parent, &"GothicCrate", at)
+		cr.scale = Vector3.ONE * size
+		_attach_collider(parent, at + Vector3.UP * size * 0.5, Vector3.ONE * size, true)
+		return
 	_box(parent, at + Vector3.UP * size * 0.5, Vector3.ONE * size, _oak, true)
-	for offset: float in [-0.31, 0.31]:
-		_box(parent, at + Vector3(offset * size, size * 0.51, size * 0.5), Vector3(0.078, size, 0.045), _iron)
-	_box(parent, at + Vector3(0, size * 0.5, size * 0.51), Vector3(size * 1.28, 0.075, 0.047), _trim).rotation.z = PI / 4
 
 
 func _brazier(parent: Node3D, at: Vector3) -> void:
+	if _prop_meshes.has(&"GothicBrazier"):
+		_imported(parent, &"GothicBrazier", at)
+		_attach_collider(parent, at + Vector3.UP * 0.55, Vector3(0.86, 1.1, 0.86), true)
+		_light(parent, at + Vector3.UP * 1.48, Color("#ff8f44"), 2.75, 7.8)
+		return
 	_box(parent, at + Vector3.UP * 0.44, Vector3(0.72, 0.88, 0.72), _stone, true)
-	var bowl := CylinderMesh.new()
-	bowl.top_radius = 0.47
-	bowl.bottom_radius = 0.23
-	bowl.height = 0.29
-	bowl.radial_segments = 10
-	_mesh(parent, at + Vector3.UP * 1.03, bowl, _iron)
-	var coals := SphereMesh.new()
-	coals.radius = 0.37
-	coals.height = 0.16
-	_mesh(parent, at + Vector3.UP * 1.14, coals, _coal)
 	_light(parent, at + Vector3.UP * 1.38, Color("#ff9454"), 2.25, 6.5)
 
 

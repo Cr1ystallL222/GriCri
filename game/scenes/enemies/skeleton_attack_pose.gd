@@ -581,52 +581,89 @@ func close_attack_pose(wind: float, thrust: float, missing_left: bool, missing_r
 	_right.position.z -= lean
 
 
+var _attack_variant: int = 0
+
 func begin_attack(distance: float, lateral: float = 0.0) -> Blade.Timing:
 	_brace_planted = false
 	_recovery_planted = false
+	_attack_variant = (_attack_variant + 1) % 3
 	if not drag_stance and bow == null:
 		return _blade.select_next(distance, lateral)
 	return null
 
 
 func sword_pose(timing: Blade.Timing, elapsed: float) -> void:
-	# Negative time covers the windup and the hold before the release.
+	# Полная кинетическая цепь удара всем телом: шаг-выпад -> контр-разворот корпуса ->
+	# глубокое сгибание локтя за спину -> взрывной разгиб плеча+локтя по рубящей диагонали -> довод!
 	var coil: float = smoothstep(-timing.windup - timing.hold, -timing.hold, elapsed)
-	var hold_tremor: float = sin(_idle_clock * 32.0) * 0.022 * coil if (elapsed < 0.0 and elapsed > -timing.hold) else 0.0
+	var hold_tremor: float = sin(_idle_clock * 32.0) * 0.024 * coil if (elapsed < 0.0 and elapsed > -timing.hold) else 0.0
 	var recovery: float = smoothstep(timing.contact + timing.active, timing.contact + timing.recovery, elapsed)
 	var weight: float = coil * (1.0 - recovery)
 	var jab: bool = timing == Blade.THRUST
 	var raw_strike: float = clampf(elapsed / maxf(timing.contact, 0.02), 0.0, 1.0)
-	# Взрывное ускорение удара (резкий срыв после тяжёлой замашки) + инерционный пронос!
-	var strike: float = pow(raw_strike, 2.25)
-	var extension: float = strike * (1.0 - smoothstep(timing.contact + timing.active, timing.contact + 0.46, elapsed))
+	var strike: float = pow(raw_strike, 2.35)
+	var extension: float = strike * (1.0 - smoothstep(timing.contact + timing.active, timing.contact + 0.44, elapsed))
+	var follow: float = smoothstep(timing.contact * 0.85, timing.contact + timing.active, elapsed) * (1.0 - recovery)
 	var angle: float = Blade.sweep_angle(elapsed)
 	_sword_footwork(timing, elapsed, weight, extension)
-	var twist: float = lerpf(-0.48, 0.52, extension) if jab else angle * 0.62
+
+	# 3 живых стиля удара: 0 = диагональ справа-сверху, 1 = обратная диагональ снизу-слева, 2 = мощный рубящий сверху!
+	var v: int = _attack_variant
+	var dir_sign: float = -1.0 if v == 1 else 1.0
+	var twist: float
+	if jab:
+		twist = lerpf(-0.58, 0.62, extension)
+	elif v == 2:
+		twist = lerpf(-0.34, 0.42, extension)
+	else:
+		twist = lerpf(-0.92 * dir_sign, 0.96 * dir_sign, strike) * (1.0 - recovery * 0.3)
+
 	_pose_body(twist * weight + hold_tremor)
-	var reach: float = (0.29 * extension - 0.16) if jab else (0.14 * strike - 0.08 * (1.0 - strike))
-	var drop_y: float = -0.12 - 0.11 * extension
-	var shift := Vector3(0.07 * twist, drop_y, -reach) * weight
+	var reach: float = (0.34 * extension - 0.18) if jab else (0.24 * strike - 0.12 * (1.0 - strike))
+	var drop_y: float = -0.14 - 0.14 * extension
+	var shift := Vector3(0.09 * twist, drop_y, -reach) * weight
 	_torso.position += shift
-	# Спина прогибается в замахе и резко скручивается вниз в удар, чувствуется вес стали!
-	_torso.rotation.x += weight * (0.14 * (1.0 - strike) - 0.30 * extension)
-	_torso.rotation.z += weight * (-0.16 * (1.0 - strike) + 0.18 * extension)
-	_head.position += shift + Vector3(0.0, -0.02 * extension, -0.06 * extension) * weight
-	_head.rotation.y -= twist * weight * 0.42
-	_head.rotation.x += weight * (0.10 * (1.0 - strike) - 0.16 * extension)
-	# Свободная рука активно работает как противовес при скручивании корпуса!
-	var off_arm := Vector3(0.68 - 1.18 * extension, -0.25 + 0.35 * extension, -0.36 - 0.28 * extension)
+	# Глубокий прогиб спины в замахе и жёсткий наклон-вложение веса в момент удара!
+	_torso.rotation.x += weight * (0.24 * (1.0 - strike) - 0.42 * extension)
+	_torso.rotation.z += weight * (-0.22 * dir_sign * (1.0 - strike) + 0.24 * dir_sign * extension)
+	_head.position += shift + Vector3(0.0, -0.03 * extension, -0.08 * extension) * weight
+	_head.rotation.y -= twist * weight * 0.48
+	_head.rotation.x += weight * (0.14 * (1.0 - strike) - 0.20 * extension)
+
+	# Свободная левая рука сгибается в локте и работает мощным противовесом!
+	var off_arm := Vector3(0.88 - 1.38 * extension, -0.35 + 0.55 * extension, -0.45 - 0.32 * extension)
 	_rotate_arm(_left, _walk_arm(false).lerp(off_arm, weight), 1.0 - weight)
 	_left.position += shift
-	var shoulder := Vector3(1.38 + hold_tremor, angle + 0.34, 0.08 + 0.18 * (1.0 - strike))
+	if is_instance_valid(_bow_elbow):
+		_bow_elbow.rotation.x = lerpf(_bow_elbow.rotation.x, lerpf(1.25, 0.45, extension), weight)
+
+	# Правое плечо + динамическое сгибание/разгиб локтя по настоящей дуге!
+	var shoulder: Vector3
+	var elbow_bend: float
 	if jab:
-		shoulder = Vector3(-0.86 + 1.72 * extension + hold_tremor, 0.32, 0.10)
+		shoulder = Vector3(lerpf(-0.98, 1.36, extension) + hold_tremor, lerpf(-0.22, 0.34, extension), lerpf(0.28, 0.06, extension))
+		elbow_bend = lerpf(2.35, 0.16, extension)
+	elif v == 2:
+		# Рубящий сверху из-за головы с резким выпрямлением локтя
+		shoulder = Vector3(lerpf(2.65, 0.32, strike) + hold_tremor, lerpf(-0.28, 0.38, strike), lerpf(0.32, -0.14, strike))
+		elbow_bend = lerpf(1.48, 0.12, strike) + follow * 0.38
+	elif v == 1:
+		# Обратный диагональный разрез снизу-слева вверх-направо
+		shoulder = Vector3(lerpf(0.38, 1.72, strike) + hold_tremor, lerpf(0.95, -0.82, strike), lerpf(-0.34, 0.42, strike))
+		elbow_bend = lerpf(1.55, 0.18, strike) + follow * 0.32
+	else:
+		# Классическая тяжёлая диагональ справа-сверху налево-вниз
+		shoulder = Vector3(lerpf(2.05, 0.48, strike) + hold_tremor, lerpf(-0.96, 0.88, strike), lerpf(0.46, -0.28, strike))
+		elbow_bend = lerpf(1.52, 0.15, strike) + follow * 0.35
+
 	_rotate_arm(_right, _walk_arm(true).lerp(shoulder, weight), 1.0 - weight)
 	_right.position += shift
-	if jab and is_instance_valid(_elbow):
-		_elbow.rotation.x = lerpf(_elbow.rotation.x, 2.38 - 1.52 * extension, weight)
-	var pitch: float = lerpf(0.32, 0.04, extension) if jab else lerpf(-0.18, 0.06, strike)
-	_blade.direct_blade(_sword, _right, 0.10 if jab else angle, weight, pitch, not jab)
+	if is_instance_valid(_elbow):
+		_elbow.rotation.x = lerpf(_elbow.rotation.x, elbow_bend, weight)
+
+	var blade_yaw: float = 0.08 if jab else (lerpf(-0.95 * dir_sign, 1.15 * dir_sign, strike))
+	var pitch: float = lerpf(0.36, 0.02, extension) if jab else lerpf(-0.28, 0.16, strike)
+	_blade.direct_blade(_sword, _right, blade_yaw, weight, pitch, not jab)
 	_seat_hilt()
 	_apply_pose_blend()
 

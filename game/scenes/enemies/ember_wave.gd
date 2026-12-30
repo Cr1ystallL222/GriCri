@@ -7,6 +7,7 @@ extends Area3D
 const WORLD_MASK: int = 1
 const PLAYER_HURTBOX_MASK: int = 1 << 4
 const FIRE_SHADER: Shader = preload("res://shaders/ember_fire_wave.gdshader")
+const SCORCH_SHADER: Shader = preload("res://shaders/ground_impact_mark.gdshader")
 
 var owner_actor: Node3D
 var direction: Vector3 = Vector3.FORWARD
@@ -15,10 +16,11 @@ var damage_amount: float = 18.0
 var lifetime: float = 2.1
 
 var _age: float = 0.0
+var _scorch_timer: float = 0.0
 var _hit_done: bool = false
 var _flame_root: Node3D
 var _fire_mats: Array[ShaderMaterial] = []
-var _floor_glow_mat: StandardMaterial3D
+var _floor_glow_mat: ShaderMaterial
 var _light: OmniLight3D
 
 
@@ -46,20 +48,20 @@ func _build_visuals() -> void:
 	_flame_root = Node3D.new()
 	add_child(_flame_root)
 
-	# 1. Раскалённая полоса тлеющих углей прямо на камне пола
-	_floor_glow_mat = StandardMaterial3D.new()
-	_floor_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_floor_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_floor_glow_mat.albedo_color = Color(0.95, 0.34, 0.06, 0.72)
-	_floor_glow_mat.emission_enabled = true
-	_floor_glow_mat.emission = Color(1.0, 0.30, 0.03)
-	_floor_glow_mat.emission_energy_multiplier = 2.0
+	# 1. Раскалённое пятно тлеющих углей и трещин прямо на камне пола (органический круг без острых углов!)
+	_floor_glow_mat = ShaderMaterial.new()
+	_floor_glow_mat.shader = SCORCH_SHADER
+	_floor_glow_mat.set_shader_parameter("mark_type", 1.0)
+	_floor_glow_mat.set_shader_parameter("fade_alpha", 0.88)
+	_floor_glow_mat.set_shader_parameter("heat", 1.0)
+	_floor_glow_mat.set_shader_parameter("seed_val", randf() * 12.0)
 	var scorch: MeshInstance3D = MeshInstance3D.new()
 	var scorch_plane: PlaneMesh = PlaneMesh.new()
-	scorch_plane.size = Vector2(1.25, 1.35)
+	scorch_plane.size = Vector2(1.55, 1.65)
 	scorch.mesh = scorch_plane
 	scorch.material_override = _floor_glow_mat
 	scorch.position = Vector3(0.0, 0.03, 0.12)
+	scorch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_flame_root.add_child(scorch)
 
 	# 2. Многослойный объёмный веер реалистичного шейдерного пламени (5 перекрещённых плоскостей!)
@@ -162,13 +164,19 @@ func _physics_process(delta: float) -> void:
 
 	global_position += step
 
+	# Оставляем временный тлеющий след выжженной земли на камне по пути волны!
+	_scorch_timer -= delta
+	if _scorch_timer <= 0.0:
+		_scorch_timer = 0.16
+		_leave_scorch_trail()
+
 	var fade: float = 1.0 - smoothstep(lifetime - 0.38, lifetime, _age)
 	var grow: float = 1.0 + _age * 0.24
 	_flame_root.scale = Vector3(grow, clampf(0.85 + _age * 0.35, 0.85, 1.12), 1.0)
 	for mat: ShaderMaterial in _fire_mats:
 		mat.set_shader_parameter("fade_alpha", fade)
 	if _floor_glow_mat != null:
-		_floor_glow_mat.albedo_color.a = 0.72 * fade
+		_floor_glow_mat.set_shader_parameter("fade_alpha", 0.88 * fade)
 	if _light != null:
 		_light.light_energy = (2.4 + 0.5 * sin(_age * 28.0)) * fade
 
@@ -197,3 +205,34 @@ func _on_area_entered(area: Area3D) -> void:
 	dmg.source = owner_actor if is_instance_valid(owner_actor) else null
 	hurtbox.receive_hit(dmg)
 	queue_free()
+
+
+func _leave_scorch_trail() -> void:
+	var root: Node = get_tree().current_scene
+	if root == null:
+		return
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	var pm: PlaneMesh = PlaneMesh.new()
+	pm.size = Vector2(1.45, 1.45)
+	var smat: ShaderMaterial = ShaderMaterial.new()
+	smat.shader = SCORCH_SHADER
+	smat.set_shader_parameter("mark_type", 1.0)
+	smat.set_shader_parameter("fade_alpha", 0.85)
+	smat.set_shader_parameter("heat", 0.90)
+	smat.set_shader_parameter("seed_val", randf() * 15.0)
+	mi.mesh = pm
+	mi.material_override = smat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	mi.global_position = Vector3(global_position.x, global_position.y + 0.018, global_position.z)
+	mi.rotation.y = randf() * TAU
+	var tw: Tween = root.create_tween()
+	tw.tween_method(func(h: float) -> void:
+		if is_instance_valid(mi):
+			smat.set_shader_parameter("heat", h)
+	, 0.90, 0.0, 3.8)
+	tw.tween_method(func(a: float) -> void:
+		if is_instance_valid(mi):
+			smat.set_shader_parameter("fade_alpha", a)
+	, 0.85, 0.0, 2.5)
+	tw.tween_callback(mi.queue_free)
