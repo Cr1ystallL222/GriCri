@@ -298,6 +298,8 @@ func _apply_equip_immediate(index: int, play_sfx: bool = true) -> void:
 	_draw_timer = 0.28
 	if play_sfx and combat_audio != null:
 		combat_audio.play(&"weapon_draw", -6.0, 0.06)
+	if player != null and player.has_method("notify_body_weapon_changed"):
+		player.notify_body_weapon_changed(current_weapon)
 	EventBus.weapon_changed.emit(current_weapon)
 
 
@@ -858,6 +860,9 @@ func _start_swing(is_heavy: bool, style: AttackStyle = AttackStyle.NORMAL) -> vo
 	if combat_audio != null:
 		combat_audio.play(&"swing_heavy" if (is_heavy or style in [AttackStyle.JUMP_SLAM, AttackStyle.SWEET_SPOT_HEAVY, AttackStyle.SIGNATURE_FINISHER]) else &"swing_light", -4.5, 0.1)
 
+	if player != null and player.has_method("notify_body_swing"):
+		var s_sign: float = -1.0 if (_combo_step % 2 == 1) else 1.0
+		player.notify_body_swing(s_sign, is_heavy or style in [AttackStyle.JUMP_SLAM, AttackStyle.SWEET_SPOT_HEAVY, AttackStyle.SIGNATURE_FINISHER])
 	player.add_camera_shake(0.22 if style in [AttackStyle.JUMP_SLAM, AttackStyle.SWEET_SPOT_HEAVY] else (0.14 if (is_heavy or style == AttackStyle.SIGNATURE_FINISHER) else 0.06))
 
 
@@ -937,6 +942,10 @@ func is_rapier_slowmo() -> bool:
 
 func is_inspecting() -> bool:
 	return state == CombatState.INSPECTING
+
+
+func is_swinging() -> bool:
+	return state == CombatState.SWINGING or state == CombatState.EXECUTING
 
 
 func _enter_inspect() -> void:

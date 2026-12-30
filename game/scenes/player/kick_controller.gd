@@ -46,6 +46,12 @@ func is_kicking() -> bool:
 	return _kick_timer > 0.0
 
 
+func get_kick_progress() -> float:
+	if _kick_timer <= 0.0:
+		return 0.0
+	return clampf(1.0 - (_kick_timer / maxf(0.01, kick_duration)), 0.0, 1.0)
+
+
 func _process(delta: float) -> void:
 	if player == null:
 		return
@@ -92,8 +98,9 @@ func _start_kick() -> void:
 	_kick_timer = kick_duration
 	_cooldown_timer = kick_cooldown
 	_hit_checked = false
+	# Визуал пинка теперь выполняется самой реальной правой ногой полноценной модели рыцаря (PlayerBodyAnimator)!
 	if boot_pivot != null:
-		boot_pivot.visible = true
+		boot_pivot.visible = false
 	if combat_audio != null:
 		combat_audio.play(&"kick_whoosh", -3.0, 0.08)
 	player.add_camera_shake(0.14)

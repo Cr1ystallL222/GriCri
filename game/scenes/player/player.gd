@@ -5,6 +5,7 @@ extends CharacterBody3D
 ## покачивание/тряска камеры, хитстоп, приём урона с проверкой парирования и блока).
 
 const AbilityTimingHUDScript := preload("res://scenes/player/ability_timing_hud.gd")
+const PlayerBodyAnimatorScript := preload("res://scenes/player/player_body_animator.gd")
 
 @export_group("Movement")
 @export var walk_speed: float = 6.2
@@ -62,16 +63,8 @@ var _lunge_timer: float = 0.0
 var _lunge_velocity: Vector3 = Vector3.ZERO
 var _execution_fov_offset: float = 0.0
 var _inspect_fov_offset: float = 0.0
-var _leg_left: Node3D = null
-var _leg_right: Node3D = null
-var _shin_left: Node3D = null
-var _shin_right: Node3D = null
-var _foot_left: Node3D = null
-var _foot_right: Node3D = null
-var _leg_left_rest: Vector3 = Vector3.ZERO
-var _leg_right_rest: Vector3 = Vector3.ZERO
-var _body_stride_phase: float = 0.0
-var _body_move_blend: float = 0.0
+var _body_animator: PlayerBodyAnimatorScript = null
+var _prev_vertical_vel: float = 0.0
 
 var _head_rest_y: float = 1.58
 var _headbob_time: float = 0.0
@@ -106,16 +99,12 @@ func _ready() -> void:
 	PlayerSettings.apply_to_player(self)
 
 	if player_body_fp != null:
-		_leg_left = player_body_fp.find_child("KnightLegLeft", true, false) as Node3D
-		_leg_right = player_body_fp.find_child("KnightLegRight", true, false) as Node3D
-		_shin_left = player_body_fp.find_child("KnightShinLeft", true, false) as Node3D
-		_shin_right = player_body_fp.find_child("KnightShinRight", true, false) as Node3D
-		_foot_left = player_body_fp.find_child("KnightFootLeft", true, false) as Node3D
-		_foot_right = player_body_fp.find_child("KnightFootRight", true, false) as Node3D
-		if _leg_left != null:
-			_leg_left_rest = _leg_left.position
-		if _leg_right != null:
-			_leg_right_rest = _leg_right.position
+		_body_animator = PlayerBodyAnimatorScript.new()
+		_body_animator.name = "BodyAnimator"
+		add_child(_body_animator)
+		_body_animator.bind(player_body_fp)
+		if combat != null and combat.current_weapon != null:
+			_body_animator.set_third_person_weapon(combat.current_weapon.viewmodel_scene)
 
 	EventBus.player_health_changed.emit(health_component.current_hp, health_component.max_hp)
 	EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
@@ -207,17 +196,21 @@ func _physics_process(delta: float) -> void:
 		velocity.x = lerpf(velocity.x, target_vel.x, minf(1.0, accel * delta))
 		velocity.z = lerpf(velocity.z, target_vel.z, minf(1.0, accel * delta))
 
+	var pre_move_vy: float = velocity.y
 	move_and_slide()
 	if is_on_floor():
 		if not _was_on_floor:
 			combat.add_movement_impulse(Vector3(0.0, -0.11, 0.03), Vector3(-0.14, 0.0, 0.0))
 			combat_audio.play(&"land_heavy", -5.5, 0.08)
+			if _body_animator != null:
+				_body_animator.trigger_landing(maxf(3.0, absf(_prev_vertical_vel)))
 		_air_time = 0.0
 		_jump_slam_consumed = false
 	else:
 		_air_time += delta
 		if _was_on_floor and velocity.y > 1.0:
 			combat.add_movement_impulse(Vector3(0.0, -0.05, 0.02), Vector3(0.08, 0.0, 0.0))
+	_prev_vertical_vel = pre_move_vy
 	_was_on_floor = is_on_floor()
 	combat.set_locomotion_state(Vector2(velocity.x, velocity.z).length(), is_on_floor(), input_vec)
 	_update_camera_juice(delta, input_vec)
@@ -437,89 +430,44 @@ func _update_dash_timers(delta: float) -> void:
 		_dash_elapsed += delta
 
 
+func set_third_person_visible(enabled: bool) -> void:
+	## Переключает модель рыцаря между 1-м лицом (шлем и 3P-руки только в тенях) и полноценным 3-м лицом.
+	if _body_animator != null:
+		_body_animator.set_third_person_mode(enabled)
+	if combat != null:
+		var wm: Node3D = combat.get_node_or_null("WeaponMount") as Node3D
+		if wm != null:
+			wm.visible = not enabled
+
+
+func notify_body_swing(swing_sign: float, is_heavy: bool = false) -> void:
+	if _body_animator != null:
+		_body_animator.trigger_combat_swing(swing_sign, is_heavy)
+
+
+func notify_body_weapon_changed(weapon: WeaponData) -> void:
+	if _body_animator != null:
+		_body_animator.set_third_person_weapon(weapon.viewmodel_scene if weapon != null else null)
+
+
 func _update_first_person_body(delta: float) -> void:
-	if player_body_fp == null:
+	if _body_animator == null:
 		return
+	var local_vel: Vector3 = global_basis.inverse() * velocity
 	var kicking: bool = kick_controller != null and kick_controller.is_kicking()
-	if _leg_right != null:
-		_leg_right.visible = not kicking
-
-	# Проецируем реальную скорость в локальные оси игрока (вперёд/назад и стрейф),
-	# чтобы ноги шагали строго в направлении движения с настоящим сгибанием колен!
-	var local_vel: Vector3 = global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
-	var horiz: float = Vector2(local_vel.x, local_vel.z).length()
-	var dir_sign: float = -1.0 if local_vel.z > 0.45 else 1.0
-	var moving_ground: bool = is_on_floor() and horiz > 0.35
-	_body_move_blend = lerpf(_body_move_blend, clampf(horiz / walk_speed, 0.0, 1.15) if moving_ground else 0.0, minf(1.0, delta * 9.5))
-
-	if moving_ground:
-		# Частота строго синхронизирована с шагами headbob (никакого дёргания!)
-		_body_stride_phase += delta * horiz * 1.65 * dir_sign
-
-	var k: float = minf(1.0, delta * 11.0)
-	if not is_on_floor():
-		# В прыжке: естественная сгруппированная поза ног с поджатыми коленями и носками вниз
-		if _leg_left != null:
-			_leg_left.rotation.x = lerpf(_leg_left.rotation.x, 0.42, k)
-			_leg_left.rotation.z = lerpf(_leg_left.rotation.z, 0.0, k)
-			_leg_left.position = _leg_left.position.lerp(_leg_left_rest + Vector3(0.0, 0.04, -0.02), k)
-		if _shin_left != null:
-			_shin_left.rotation.x = lerpf(_shin_left.rotation.x, -0.64, k)
-		if _foot_left != null:
-			_foot_left.rotation.x = lerpf(_foot_left.rotation.x, -0.18, k)
-		if _leg_right != null:
-			_leg_right.rotation.x = lerpf(_leg_right.rotation.x, -0.14, k)
-			_leg_right.rotation.z = lerpf(_leg_right.rotation.z, 0.0, k)
-			_leg_right.position = _leg_right.position.lerp(_leg_right_rest + Vector3(0.0, 0.02, 0.02), k)
-		if _shin_right != null:
-			_shin_right.rotation.x = lerpf(_shin_right.rotation.x, -0.44, k)
-		if _foot_right != null:
-			_foot_right.rotation.x = lerpf(_foot_right.rotation.x, -0.22, k)
-		player_body_fp.position.y = lerpf(player_body_fp.position.y, 0.0, k)
-		return
-
-	# Анатомически корректный 3-суставной цикл ходьбы (бедро + колено + компенсация голеностопа!),
-	# чтобы сабатоны плавно перекатывались с пятки на носок и никогда не «дёргались» при взгляде вниз!
-	var p_l: float = _body_stride_phase
-	var p_r: float = _body_stride_phase + PI
-	var strafe_lean: float = clampf(local_vel.x / walk_speed, -1.0, 1.0) * 0.12
-	var b: float = _body_move_blend
-
-	# Левая нога: пронос вперёд (sin > 0 -> бедро вперёд, колено согнуто назад), опора (sin < 0 -> нога прямая)
-	var swing_l: float = maxf(0.0, sin(p_l + 0.45))
-	var hip_l: float = (sin(p_l) * 0.34 + maxf(0.0, sin(p_l)) * 0.08) * b
-	var knee_l: float = -pow(swing_l, 1.35) * 0.68 * b
-	# Голеностоп компенсирует угол бедра+колена, чтобы стопа оставалась почти горизонтальной к полу!
-	var ankle_l: float = -(hip_l + knee_l) * 0.72 + cos(p_l) * 0.14 * b
-	var lift_l: float = pow(swing_l, 1.5) * 0.045 * b
-
-	var swing_r: float = maxf(0.0, sin(p_r + 0.45))
-	var hip_r: float = (sin(p_r) * 0.34 + maxf(0.0, sin(p_r)) * 0.08) * b
-	var knee_r: float = -pow(swing_r, 1.35) * 0.68 * b
-	var ankle_r: float = -(hip_r + knee_r) * 0.72 + cos(p_r) * 0.14 * b
-	var lift_r: float = pow(swing_r, 1.5) * 0.045 * b
-
-	if _leg_left != null:
-		_leg_left.rotation.x = lerpf(_leg_left.rotation.x, hip_l, k)
-		_leg_left.rotation.z = lerpf(_leg_left.rotation.z, -strafe_lean * sin(p_l) * b, k)
-		_leg_left.position = _leg_left.position.lerp(_leg_left_rest + Vector3(0.0, lift_l, 0.0), k)
-	if _shin_left != null:
-		_shin_left.rotation.x = lerpf(_shin_left.rotation.x, knee_l, k)
-	if _foot_left != null:
-		_foot_left.rotation.x = lerpf(_foot_left.rotation.x, ankle_l, k)
-
-	if _leg_right != null:
-		_leg_right.rotation.x = lerpf(_leg_right.rotation.x, hip_r, k)
-		_leg_right.rotation.z = lerpf(_leg_right.rotation.z, -strafe_lean * sin(p_r) * b, k)
-		_leg_right.position = _leg_right.position.lerp(_leg_right_rest + Vector3(0.0, lift_r, 0.0), k)
-	if _shin_right != null:
-		_shin_right.rotation.x = lerpf(_shin_right.rotation.x, knee_r, k)
-	if _foot_right != null:
-		_foot_right.rotation.x = lerpf(_foot_right.rotation.x, ankle_r, k)
-
-	# Естественное мягкое покачивание таза в такт шагу
-	var pelvis_bob: float = -absf(cos(_body_stride_phase)) * 0.022 * b
-	player_body_fp.position.y = lerpf(player_body_fp.position.y, pelvis_bob, k)
+	var kick_prog: float = kick_controller.get_kick_progress() if kick_controller != null else 0.0
+	_body_animator.update(delta, {
+		"local_vel": local_vel,
+		"walk_speed": walk_speed * move_speed_multiplier,
+		"grounded": is_on_floor(),
+		"is_dashing": _dash_timer > 0.0,
+		"is_blocking": combat != null and combat.is_blocking(),
+		"is_inspecting": combat != null and combat.is_inspecting(),
+		"is_kicking": kicking,
+		"kick_progress": kick_prog,
+		"head_pitch": head.rotation.x if head != null else 0.0,
+		"is_swinging": combat != null and combat.is_swinging(),
+	})
 
 
 func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
