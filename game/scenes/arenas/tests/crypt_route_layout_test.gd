@@ -1,0 +1,67 @@
+extends SceneTree
+## Run with godot --headless --path game --script res://scenes/arenas/tests/crypt_route_layout_test.gd.
+
+const Layout := preload("res://scenes/arenas/crypt_route_layout.gd")
+const SEEDS: Array[int] = [103, 104, 109, 120, 124, 125, 126, 130, 147, 168, 189, 210]
+
+var _failures: int = 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	for seed_value: int in SEEDS:
+		var layout := Layout.new()
+		root.add_child(layout)
+		var navigation := NavigationRegion3D.new()
+		var spawns := Node3D.new()
+		layout.add_child(navigation)
+		layout.add_child(spawns)
+		layout.build(navigation, spawns, seed_value)
+		_check(layout.passages.size() == 13, seed_value, "missing passage")
+		_check(Layout.SHRINE_EDGE not in layout.exits_from(0), seed_value, "shrine advances the main route")
+		var reached: Dictionary[Vector2i, bool] = _connected_cells(navigation.navigation_mesh)
+		for link: Layout.Passage in layout.passages:
+			_check(layout.themes[link.rooms.x] != layout.themes[link.rooms.y], seed_value,
+				"repeated theme in adjacent rooms %s" % str(link.rooms))
+			for point: Vector3 in link.waypoints:
+				var cell := Vector2i(floori(point.x), floori(point.z))
+				_check(reached.has(cell), seed_value, "unreachable cell %s in %s" % [cell, link.rooms])
+		for spawn: Marker3D in spawns.get_children():
+			_check(spawn.get_meta(&"room") != Layout.SHRINE, seed_value, "combat spawn in the shrine")
+		layout.queue_free()
+		await process_frame
+	print("Crypt route layout: %d seeds, %d failures." % [SEEDS.size(), _failures])
+	quit(0 if _failures == 0 else 1)
+
+
+func _connected_cells(mesh: NavigationMesh) -> Dictionary[Vector2i, bool]:
+	var vertices: PackedVector3Array = mesh.vertices
+	var cells: Dictionary[Vector2i, bool] = {}
+	for i: int in mesh.get_polygon_count():
+		# Each cell has one quad with its lower-left vertex first.
+		var at: Vector3 = vertices[mesh.get_polygon(i)[0]]
+		cells[Vector2i(at.x, at.z)] = true
+	var reached: Dictionary[Vector2i, bool] = {}
+	if not cells.has(Vector2i.ZERO):
+		return reached
+	reached[Vector2i.ZERO] = true
+	var pending: Array[Vector2i] = [Vector2i.ZERO]
+	var cursor: int = 0
+	while cursor < pending.size():
+		var at: Vector2i = pending[cursor]
+		cursor += 1
+		for offset: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var next: Vector2i = at + offset
+			if cells.has(next) and not reached.has(next):
+				reached[next] = true
+				pending.append(next)
+	return reached
+
+
+func _check(condition: bool, seed_value: int, issue: String) -> void:
+	if not condition:
+		_failures += 1
+		push_error("Seed %d: %s" % [seed_value, issue])

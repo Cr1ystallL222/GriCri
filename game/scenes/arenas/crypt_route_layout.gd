@@ -6,38 +6,42 @@ const Art := preload("res://scenes/arenas/crypt_route_art.gd")
 const WATER := preload("res://scenes/arenas/crypt_route_water.gdshader")
 const SCONCE := preload("res://scenes/arenas/crypt_wall_sconce.tscn")
 const BASTION := preload("res://assets/models/arenas/bastion_courtyard.glb")
+const RELICS := preload("res://assets/models/arenas/crypt_relics.glb")
 const HALF_SIZES: Array[Vector2i] = [
-	Vector2i(10, 9), Vector2i(11, 10), Vector2i(9, 9), Vector2i(12, 10),
-	Vector2i(10, 10), Vector2i(11, 9), Vector2i(12, 12)
+	Vector2i(12, 11), Vector2i(13, 12), Vector2i(11, 11), Vector2i(14, 12),
+	Vector2i(13, 12), Vector2i(13, 11), Vector2i(15, 14), Vector2i(8, 8)
 ]
 const TITLES: Array[String] = [
 	"Въездной двор", "Клуатр под открытым небом", "Архив погребений",
-	"Двор цистерн", "Королевская кузня", "Виадук", "Двор Пламенного престола"
+	"Двор цистерн", "Королевская кузня", "Виадук", "Двор Пламенного престола", "Часовня источника"
 ]
 const MAP_NAMES: Array[String] = [
-	"Двор", "Клуатр", "Архив", "Цистерны", "Кузня", "Виадук", "Тронный зал"
+	"Двор", "Клуатр", "Архив", "Цистерны", "Кузня", "Виадук", "Тронный зал", "Источник"
 ]
 const TONES: Array[Color] = [
 	Color("#66616b"), Color("#646956"), Color("#655b63"), Color("#516570"),
-	Color("#69554d"), Color("#5d6370"), Color("#716061")
+	Color("#69554d"), Color("#5d6370"), Color("#716061"), Color("#496c68")
 ]
 const HALL_WIDTH: int = 6
 const LIGHT_TONES: Array[Color] = [Color("#ffb06e"), Color("#ebc48b"), Color("#c59c96"),
-	Color("#81c5dd"), Color("#ff8b50"), Color("#8ab3e4"), Color("#f0a36d")]
-const DAMP: Array[float] = [0.28, 0.52, 0.46, 0.76, 0.08, 0.36, 0.16]
+	Color("#81c5dd"), Color("#ff8b50"), Color("#8ab3e4"), Color("#f0a36d"), Color("#82d3bf")]
+const DAMP: Array[float] = [0.28, 0.52, 0.46, 0.76, 0.08, 0.36, 0.16, 0.42]
 
 const ROOM_GRID: Array[Vector2i] = [
 	Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(1, -1),
 	Vector2i(2, -1), Vector2i(1, -2), Vector2i(2, -2),
 	Vector2i(3, -2), Vector2i(2, -3), Vector2i(3, -3)
 ]
-const GRID_SPACING: int = 39
+const MIN_GRID_SPACING: int = 42
+const MAX_GRID_SPACING: int = 49
 const EDGES: Array[Vector2i] = [
 	Vector2i(0, 1), Vector2i(0, 2), Vector2i(1, 3), Vector2i(2, 3),
 	Vector2i(3, 4), Vector2i(3, 5), Vector2i(4, 6), Vector2i(5, 6),
 	Vector2i(6, 7), Vector2i(6, 8), Vector2i(7, 9), Vector2i(8, 9)
 ]
 const THRONE: int = 9
+const SHRINE: int = 10
+const SHRINE_EDGE: int = 12
 
 class Passage:
 	var rooms: Vector2i
@@ -50,6 +54,10 @@ class Passage:
 	var waypoints: PackedVector3Array
 
 var passages: Array[Passage] = []
+var route_edges: Array[Vector2i] = []
+var shrine_marker: Marker3D
+var shrine_lamp: OmniLight3D
+var mirrored: bool = false
 var themes: Array[int] = []
 var _corridor_cells: Dictionary[Vector2i, bool] = {}
 var _route_seed: int
@@ -66,7 +74,8 @@ var _cloth: StandardMaterial3D = _material(Color("#612e2d"))
 var _water := ShaderMaterial.new()
 var _art := Art.new()
 var _coal: StandardMaterial3D = _material(Color("#732b18"))
-var _bastion_meshes: Dictionary[StringName, Mesh] = {}
+var _prop_meshes: Dictionary[StringName, Mesh] = {}
+var _grate_mesh: ArrayMesh
 var _rng := RandomNumberGenerator.new()
 
 
@@ -74,49 +83,76 @@ func build(navigation: NavigationRegion3D, spawns: Node3D, run_seed: int) -> voi
 	_route_seed = run_seed
 	_rng.seed = run_seed
 	_water.shader = WATER
-	var props: Node3D = BASTION.instantiate()
-	for child: MeshInstance3D in props.find_children("*", "MeshInstance3D", true, false):
-		_bastion_meshes[child.name] = child.mesh
-	props.free()
+	_load_props(BASTION)
+	_load_props(RELICS)
 	_coal.emission_enabled = true
 	_coal.emission = Color("#d44017")
 	_coal.emission_energy_multiplier = 1.15
-	for theme: int in [0, 1, 2, 3, 4, 5, 1, 2, 4, 6]:
-		themes.append(theme)
-	# Swap siblings independently. Their positions stay fixed and the seed
-	# determines the appearance, encounters and dressing on each side.
-	for sibling: Vector2i in [Vector2i(1, 2), Vector2i(4, 5), Vector2i(7, 8)]:
-		if _rng.randi_range(0, 1) == 1:
-			var first: int = themes[sibling.x]
-			themes[sibling.x] = themes[sibling.y]
-			themes[sibling.y] = first
+	var order: Array[int] = [1, 2, 3, 4, 5]
+	for i: int in range(order.size() - 1, 0, -1):
+		var other: int = _rng.randi_range(0, i)
+		var previous: int = order[i]
+		order[i] = order[other]
+		order[other] = previous
+	# Both consistent routes visit all five themes. Mixed routes can revisit
+	# a theme in a different wing, with a different room between visits.
+	var alternate: Array[int] = [order[2], order[4], order[0]]
+	if _rng.randi_range(0, 1) == 1:
+		alternate = [order[4], order[0], order[2]]
+	themes.assign([0, order[0], alternate[0], order[1], order[2], alternate[1],
+		order[3], order[4], alternate[2], 6, 7])
+	mirrored = (run_seed & 1) == 1
+	var sign_x: int = -1 if mirrored else 1
+	var spacing_x: PackedInt32Array = _grid_coordinates()
+	var spacing_y: PackedInt32Array = _grid_coordinates()
 	for slot: Vector2i in ROOM_GRID:
-		centers.append(slot * GRID_SPACING)
+		centers.append(Vector2i(spacing_x[slot.x] * sign_x, -spacing_y[-slot.y]))
+	if _rng.randi_range(0, 1) == 0:
+		centers.append(Vector2i(0, spacing_y[1]))
+	else:
+		centers.append(Vector2i(-spacing_x[1] * sign_x, 0))
+	route_edges = EDGES.duplicate()
+	route_edges.append(Vector2i(0, SHRINE))
 	for i: int in centers.size():
 		var extent: Vector2i = HALF_SIZES[themes[i]]
 		var rect := Rect2i(centers[i] - extent, extent * 2)
 		rooms.append(rect)
 		_floors.append(rect)
-	for edge: Vector2i in EDGES:
+	for edge: Vector2i in route_edges:
 		_link_rooms(edge)
 	for i: int in rooms.size():
 		_build_room(i, rooms[i])
-		_add_spawns(i, rooms[i], spawns)
+		if i != SHRINE:
+			_add_spawns(i, rooms[i], spawns)
 	_build_corridor_walls()
 	navigation.navigation_mesh = _make_navigation()
 
 
+func _grid_coordinates() -> PackedInt32Array:
+	var result := PackedInt32Array([0])
+	for i: int in 3:
+		result.append(result[i] + _rng.randi_range(MIN_GRID_SPACING, MAX_GRID_SPACING))
+	return result
+
+
+func _load_props(pack: PackedScene) -> void:
+	var props: Node3D = pack.instantiate()
+	for child: MeshInstance3D in props.find_children("*", "MeshInstance3D", true, false):
+		_prop_meshes[child.name] = child.mesh
+	props.free()
+
+
 func title_for(room: int, short: bool = false) -> String:
 	var name: String = MAP_NAMES[themes[room]] if short else TITLES[themes[room]]
-	if room in [6, 7] and themes[room] in [1, 2]:
-		return ("Южный " if room == 6 else "Нижний ") + name.to_lower()
+	if not short and room in [2, 5, 8]:
+		return name + " · боковое крыло"
 	return name
 
 
 func exits_from(room: int) -> Array[int]:
 	var exits: Array[int] = []
 	for i: int in passages.size():
-		if passages[i].rooms.x == room:
+		if passages[i].rooms.x == room and i != SHRINE_EDGE:
 			exits.append(i)
 	return exits
 
@@ -176,7 +212,7 @@ static func _side_coordinate(point: Vector2i, side: Vector2i) -> int:
 func _build_room(id: int, rect: Rect2i) -> void:
 	var index: int = themes[id]
 	var room := Node3D.new()
-	room.name = "%s%d" % [["Arrival", "Cloister", "Archive", "Cistern", "Forge", "Viaduct", "CrownCourt"][index], id]
+	room.name = "%s%d" % [["Arrival", "Cloister", "Archive", "Cistern", "Forge", "Viaduct", "CrownCourt", "Shrine"][index], id]
 	room.position = Vector3(centers[id].x, 0.0, centers[id].y)
 	add_child(room)
 	_stone = _masonry(TONES[index], Vector2(1.48, 0.55), DAMP[index])
@@ -217,8 +253,9 @@ func _build_room(id: int, rect: Rect2i) -> void:
 			fixture.position = light_position
 			fixture.rotation.y = -s * PI * 0.5
 	_decorate(room, id, index, width, depth)
-	_art.dress(room, index, _route_seed ^ (id * 1637))
-	_shuffle_furnishings(room, id, index)
+	_art.dress(room, index, _route_seed ^ (id * 1637), width, depth)
+	if id != SHRINE:
+		_shuffle_furnishings(room, id, index)
 	_set_dressing_colliders(room, index)
 	for i: int in 25:
 		var side: float = -1.0 if i % 2 == 0 else 1.0
@@ -235,20 +272,30 @@ func _decorate(room: Node3D, id: int, index: int, width: float, depth: float) ->
 		0: # Cart staging and a stone compass frame a broad central approach.
 			_imported(room, &"CentralMedallion", Vector3.UP * 0.007)
 			_imported(room, &"GnarledDeadTree", Vector3(3.2, 0, 3.2))
-			_box(room, Vector3(-6.2, 0.54, -5.2), Vector3(1.25, 1.08, 1.35), _stone, true)
-			_box(room, Vector3(-6.2, 1.13, -5.2), Vector3(1.44, 0.20, 1.52), _trim)
+			var cart := Vector3(-6.2, 0.0, -6.63)
+			_imported(room, &"BrokenHandcart", cart)
+			_attach_collider(room, cart + Vector3(0, 0.48, 0.40), Vector3(1.83, 0.96, 2.36), true)
 			_imported(room, &"HoodedGuardianStatue", Vector3(3.9, 0.04, -3.0))
 			for i: int in 3:
-				_crate(room, Vector3(-6.3, 0.0, 1.3 + i * 1.16), 0.87)
+				_crate(room, Vector3(-6.3, 0.0, 5.85 + i * 1.14), 0.87)
 			for side: int in [-1, 1]:
 				_brazier(room, Vector3(side * 5.9, 0, -5.7))
+				var plinth := Vector3(side * 8.73, 0.0, -depth * 0.5 + 2.45)
+				_box(room, plinth + Vector3.UP * 0.29, Vector3(1.38, 0.58, 1.32), _stone, true)
+				_box(room, plinth + Vector3.UP * 0.64, Vector3(1.57, 0.15, 1.49), _trim)
+				var guardian: MeshInstance3D = _imported(room, &"HoodedGuardianStatue", plinth + Vector3.UP * 0.72)
+				guardian.scale = Vector3.ONE * 0.74
+				guardian.rotation.y = side * -0.78
 		1: # Two roofed arcades surround the open, mossy garden.
 			for side: int in [-1, 1]:
 				for z: int in [-6, -2, 2, 6]:
 					if _away_from_side_door(id, side, z):
 						_pier(room, Vector3(side * 7.3, 0, z), 3.8, 0.94)
-				_box(room, Vector3(side * 8.8, 3.98, 0), Vector3(3.7, 0.27, 16.0), _stone, true, false)
+				_box(room, Vector3(side * 9.0, 3.98, 0), Vector3(4.0, 0.27, depth - 3.8), _stone, true, false)
 			var earth := _masonry(Color("#4b5437"), Vector2(0.54, 0.44))
+			var votive := Vector3(3.0, 0.38, -3.3)
+			_imported(room, &"CloisterVotive", votive)
+			_attach_collider(room, votive + Vector3.UP * 0.43, Vector3(0.93, 0.86, 0.58), true)
 			for z: float in [-3.3, 3.3]:
 				for side: int in [-1, 1]:
 					_box(room, Vector3(side * 3.0, 0.19, z), Vector3(2.6, 0.38, 1.2), earth, true)
@@ -265,19 +312,23 @@ func _decorate(room: Node3D, id: int, index: int, width: float, depth: float) ->
 		2: # Low roof and stone ribs frame the burial archive's separate aisles.
 			_box(room, Vector3(0, 5.57, 0), Vector3(9.8, 0.30, depth), _stone, true, false)
 			for z: float in [-8.9, -3.0, 3.0, 8.9]:
-				_box(room, Vector3(0, 5.31, z), Vector3(10, 0.28, 0.38), _trim)
+				_box(room, Vector3(0, 5.31, z), Vector3(width * 0.55, 0.28, 0.38), _trim)
 			_light(room, Vector3(0, 4.65, 0), Color("#aaa6c1"), 1.5, 9.0)
 			for z: float in [-5.8, 0.0, 5.8]:
 				_arch(room, Vector3(0, 0, z), 5.0, 3.35)
 			for side: int in [-1, 1]:
-				for z: float in [-4.8, 4.8]:
+				for z: float in [-3.65, 3.65]:
 					_box(room, Vector3(side * 5.4, 0.40, z), Vector3(1.18, 0.8, 2.35), _stone, true)
 					_box(room, Vector3(side * 5.4, 0.87, z), Vector3(1.32, 0.19, 2.55), _trim, true)
-					_box(room, Vector3(side * 5.4, 1.0, z), Vector3(0.68, 0.07, 1.6), _stone)
+					var lid: MeshInstance3D = _imported(room, &"EffigyLid", Vector3(side * 5.4, 0.96, z))
+					lid.rotation.y = PI if (side > 0) != (z > 0) else 0.0
 		3: # Twin cisterns and a dry central strip with side crossings.
 			for side: int in [-1, 1]:
 				for z: float in [-5.65, 5.65]:
 					var pool := Vector3(side * 7.6, 0, z)
+					var mouth: MeshInstance3D = _imported(room, &"CisternSpout",
+						pool + Vector3(side * 1.56, 1.65, -1.60))
+					mouth.rotation.y = 0.0 if side > 0 else PI
 					_box(room, pool + Vector3.UP * 0.18, Vector3(3.8, 0.36, 4.0), _stone, true)
 					_box(room, pool + Vector3.UP * 0.365, Vector3(3.53, 0.025, 3.73), _water)
 					for lip: int in [-1, 1]:
@@ -296,13 +347,15 @@ func _decorate(room: Node3D, id: int, index: int, width: float, depth: float) ->
 				var bench := Vector3(side * 4.45, 0, 2.0)
 				_box(room, bench + Vector3.UP * 0.41, Vector3(1.2, 0.82, 2.75), _oak, true)
 				_box(room, bench + Vector3.UP * 0.87, Vector3(1.5, 0.18, 2.98), _iron)
+				var anvil: MeshInstance3D = _imported(room, &"ForgedAnvil", bench + Vector3(0, 0.96, 0.41))
+				anvil.rotation.y = side * PI * 0.5
 				for j: int in 3:
 					_box(room, bench + Vector3(0, 1.0, -0.85 + j * 0.55), Vector3(0.76, 0.10, 0.13), _iron)
 		5: # Low parapets, tall buttresses and a clear view over the ravine.
 			_imported(room, &"BastionCliffBase", Vector3(0, -0.5, 0)).scale = Vector3(0.99, 1.0, 0.88)
-			_imported(room, &"DistantViaducts", Vector3(-93.0 - room.position.x, 3.8, -8.0))
-			_imported(room, &"DistantViaductArches", Vector3(-43.0, -2.0, -4.0))
-			_imported(room, &"BastionCliffBase", Vector3(151.0 - room.position.x, -3.9, -4.4)).scale = Vector3(0.67, 1.05, 0.81)
+			_imported(room, &"DistantViaducts", Vector3(-214.0 - room.position.x, 3.8, -8.0))
+			_imported(room, &"DistantViaductArches", Vector3(-214.0 - room.position.x, 3.8, -8.0))
+			_imported(room, &"BastionCliffBase", Vector3(182.0 - room.position.x, -3.9, -4.4)).scale = Vector3(0.67, 1.05, 0.81)
 			for s: int in [-1, 1]:
 				for z: int in [-6, -2, 2, 6]:
 					if _away_from_side_door(id, s, z):
@@ -310,22 +363,75 @@ func _decorate(room: Node3D, id: int, index: int, width: float, depth: float) ->
 					_box(room, Vector3(s * 10.8, -3.1, z), Vector3(1.48, 5.9, 1.35), _stone)
 				for z: float in [-5.0, 5.0]:
 					_brazier(room, Vector3(s * 6.1, 0, z))
+				var marker := Vector3(s * 10.1, 0, 8.8)
+				var waystone: MeshInstance3D = _imported(room, &"ViaductMilepost", marker)
+				waystone.rotation.y = s * -0.84
+				_attach_collider(room, marker + Vector3.UP * 0.48, Vector3(0.94, 0.96, 0.94), true)
 			_inlay(room, Vector3.ZERO, 3.25, 0.11)
+			var vista: float = -1.0 if mirrored else 1.0
+			for i: int in 3:
+				var distant := Vector3(vista * (20.2 + i * 6.1), -0.8 - i * 1.3, -11.0 - i * 3.7)
+				_distant_watchtower(room, distant, 10.4 - i * 1.25, 3.4 - i * 0.32)
 		6: # A central court with a clear boss footprint and a recessed ceremonial end.
-			_inlay(room, Vector3(0, 0, -1.0), 4.9, 0.13)
-			_inlay(room, Vector3(0, 0, -1.0), 4.48, 0.06)
+			_inlay(room, Vector3(0, 0, -0.5), 6.3, 0.13)
+			_inlay(room, Vector3(0, 0, -0.5), 5.85, 0.06)
 			_box(room, Vector3(0, 0.13, -9.83), Vector3(5.4, 0.26, 3.78), _masonry(Color("#4b3944"), Vector2(0.86, 0.48), 0.08), true)
 			_box(room, Vector3(0, 0.37, -10.09), Vector3(4.65, 0.22, 3.18), _stone, true)
 			_box(room, Vector3(0, 0.565, -10.39), Vector3(4.0, 0.17, 2.54), _trim, true)
 			_arch(room, Vector3(0, 0, -10.37), 3.86, 5.55)
-			_box(room, Vector3(0.0, 3.92, -11.53), Vector3(1.72, 3.28, 0.13), _cloth)
+			for side: int in [-1, 1]:
+				var foot := Vector3(side * 4.12, 0, -11.38)
+				_pier(room, foot, 6.35, 1.30)
+				_box(room, foot + Vector3.UP * 6.46, Vector3(1.56, 0.23, 1.50), _trim)
+			_light(room, Vector3(0, 3.5, 1.6), Color("#f0a371"), 1.62, 14.0)
+			_box(room, Vector3(0.0, 3.92, -depth * 0.5 + 0.50), Vector3(1.72, 3.28, 0.13), _cloth)
+			_imported(room, &"AshenThrone", Vector3(0, 0.65, -10.56))
 			_light(room, Vector3(0.0, 3.2, -10.65), Color("#e96a4a"), 4.1, 8.6)
 			for side: int in [-1, 1]:
 				for z: float in [-6.4, 7.2]:
 					_pier(room, Vector3(side * 8.05, 0, z), 5.4, 1.5)
 					_brazier(room, Vector3(side * 6.2, 0, z))
-				_box(room, Vector3(side * 5.1, 3.38, -11.54), Vector3(1.55, 2.7, 0.12), _cloth)
-				_box(room, Vector3(side * 5.1, 4.78, -11.52), Vector3(1.82, 0.11, 0.13), _trim)
+
+
+		7:
+			_build_shrine(room)
+
+
+func _distant_watchtower(room: Node3D, at: Vector3, height: float, width: float) -> void:
+	_box(room, at + Vector3.UP * height * 0.37, Vector3(width, height * 0.74, width), _stone)
+	_box(room, at + Vector3.UP * height * 0.72, Vector3(width * 1.21, 0.29, width * 1.21), _trim)
+	_box(room, at + Vector3.UP * height * 0.80, Vector3(width * 1.16, height * 0.14, width * 1.16), _stone)
+	for side: int in [-1, 1]:
+		for offset: int in [-1, 0, 1]:
+			var crenel := Vector3(offset * width * 0.48, height * 0.88, side * width * 0.50)
+			_box(room, at + crenel, Vector3(width * 0.20, 0.67, width * 0.18), _stone)
+		_box(room, at + Vector3(width * 0.502 * side, height * 0.60, 0), Vector3(0.06, 0.98, 0.30), _coal)
+		_box(room, at + Vector3(0, height * 0.60, width * 0.502 * side), Vector3(0.30, 0.98, 0.06), _coal)
+
+
+func _build_shrine(room: Node3D) -> void:
+	var altar := Vector3(0, 0, 2.85)
+	_inlay(room, altar, 2.48, 0.13)
+	_inlay(room, altar, 2.13, 0.052)
+	_box(room, altar + Vector3.UP * 0.14, Vector3(2.4, 0.28, 1.65), _stone, true)
+	_box(room, altar + Vector3.UP * 0.49, Vector3(1.45, 0.65, 1.1), _stone, true)
+	_box(room, altar + Vector3.UP * 0.84, Vector3(1.65, 0.13, 1.27), _trim)
+	_arch(room, Vector3(0, 0, 5.8), 3.35, 3.55)
+	_imported(room, &"BronzeFont", altar + Vector3.UP * 0.905)
+	for side: int in [-1, 1]:
+		var lantern: MeshInstance3D = _imported(room, &"ChapelLantern", altar + Vector3(side * 0.60, 0.905, -0.32))
+		lantern.scale = Vector3.ONE * 0.77
+	shrine_marker = Marker3D.new()
+	shrine_marker.position = altar
+	room.add_child(shrine_marker)
+	shrine_lamp = OmniLight3D.new()
+	shrine_lamp.light_color = Color("#91e6ba")
+	shrine_lamp.light_energy = 4.5
+	shrine_lamp.omni_range = 9.0
+	room.add_child(shrine_lamp)
+	shrine_lamp.position = altar + Vector3.UP * 1.32
+	for side: int in [-1, 1]:
+		_light(room, Vector3(side * 5.6, 2.9, -1.0), Color("#477e88"), 2.5, 8.2)
 
 
 func _away_from_side_door(room: int, side: int, z: float) -> bool:
@@ -358,8 +464,8 @@ func _shuffle_furnishings(room: Node3D, id: int, theme: int) -> void:
 				approach = link.direction
 			else:
 				continue
-			var size := Vector2(6.6, 6.6)
-			var mouth := Rect2(Vector2(door + approach * 2) - size * 0.5, size)
+			var size := Vector2(5.4, 5.4) + Vector2(absi(approach.x), absi(approach.y)) * 4.0
+			var mouth := Rect2(Vector2(door + approach * 4) - size * 0.5, size)
 			if footprint.intersects(mouth):
 				clear = false
 				break
@@ -385,7 +491,7 @@ func _set_dressing_colliders(room: Node3D, index: int) -> void:
 			_attach_collider(room, Vector3(side * 8.1, 0.46, 7.45), Vector3(0.86, 0.92, 0.86), true)
 			_attach_collider(room, Vector3(side * 8.54, 0.375, 6.54), Vector3(0.72, 0.75, 0.72), true)
 	elif index == 6:
-		_attach_collider(room, Vector3(0, 1.74, -10.56), Vector3(2.0, 2.4, 1.43), true)
+		_attach_collider(room, Vector3(0, 2.23, -10.56), Vector3(1.81, 3.16, 1.32), true)
 
 
 func _link_rooms(edge: Vector2i) -> void:
@@ -423,9 +529,10 @@ func _link_rooms(edge: Vector2i) -> void:
 		entry.rotation.y = angle
 		_gatehouse(entry, Vector3.ZERO)
 		link.gates.append(_gate(entry))
-		_light(entry, Vector3(0, 3.60, -1.6 if gate_index == 0 else 1.6), Color("#e6a76c"), 2.25, 7.6)
+		var gate_tint := Color("#91d8b8") if edge.y == SHRINE else Color("#e6a76c")
+		_light(entry, Vector3(0, 3.60, -1.6 if gate_index == 0 else 1.6), gate_tint, 2.25, 7.6)
 	var signpost := Label3D.new()
-	signpost.text = title_for(edge.y)
+	signpost.text = title_for(edge.y, true)
 	signpost.pixel_size = 0.007
 	signpost.font_size = 49
 	signpost.outline_size = 11
@@ -434,6 +541,30 @@ func _link_rooms(edge: Vector2i) -> void:
 	signpost.rotation.y = angle
 	add_child(signpost)
 	link.signpost = signpost
+	var near: float = (from_along + turn) * 0.5
+	var far: float = (to_along + turn) * 0.5
+	_corridor_lantern(Vector2(axis) * near + Vector2(tangent * cross_a), angle, edge.y == SHRINE)
+	_corridor_lantern(Vector2(axis) * far + Vector2(tangent * cross_b), angle, edge.y == SHRINE)
+
+
+func _corridor_lantern(mid: Vector2, angle: float, sacred: bool) -> void:
+	var beam := Node3D.new()
+	add_child(beam)
+	beam.position = Vector3(mid.x, 0, mid.y)
+	beam.rotation.y = angle
+	_box(beam, Vector3(0, 3.98, 0), Vector3(6.38, 0.31, 0.42), _oak, true, false)
+	for side: int in [-1, 1]:
+		_box(beam, Vector3(side * 2.70, 3.74, 0), Vector3(0.65, 0.33, 0.60), _stone)
+		_box(beam, Vector3(side * 0.16, 3.44, 0), Vector3(0.039, 0.94, 0.035), _iron)
+	var frame := Vector3(0, 3.06, 0)
+	_box(beam, frame, Vector3(0.47, 0.07, 0.44), _iron)
+	_box(beam, frame + Vector3.DOWN * 0.13, Vector3(0.29, 0.18, 0.26), _coal)
+	for side: int in [-1, 1]:
+		for z: float in [-0.16, 0.16]:
+			_box(beam, frame + Vector3(side * 0.19, -0.15, z), Vector3(0.046, 0.24, 0.046), _iron)
+	_box(beam, frame + Vector3.DOWN * 0.28, Vector3(0.43, 0.058, 0.40), _iron)
+	var tint := Color("#75cdc0") if sacred else Color("#e8a267")
+	_light(beam, frame + Vector3.DOWN * 0.30, tint, 1.65, 7.5)
 
 
 func _axis_extent(room: int, axis: Vector2i) -> int:
@@ -484,10 +615,19 @@ func _gate(parent: Node3D) -> StaticBody3D:
 	collision.shape = shape
 	collision.position.y = 1.9
 	gate.add_child(collision)
-	for x: int in range(-13, 14):
-		_box(gate, Vector3(x * 0.207, 1.84, 0), Vector3(0.068, 3.60, 0.074), _iron)
-	for y: float in [0.35, 1.34, 2.37, 3.55]:
-		_box(gate, Vector3(0, y, 0), Vector3(HALL_WIDTH, 0.12, 0.17), _iron)
+	if _grate_mesh == null:
+		var grate := SurfaceTool.new()
+		grate.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var bar := BoxMesh.new()
+		bar.size = Vector3(0.068, 3.60, 0.074)
+		for x: int in range(-13, 14):
+			grate.append_from(bar, 0, Transform3D(Basis.IDENTITY, Vector3(x * 0.207, 1.84, 0)))
+		var brace := BoxMesh.new()
+		brace.size = Vector3(HALL_WIDTH, 0.12, 0.17)
+		for y: float in [0.35, 1.34, 2.37, 3.55]:
+			grate.append_from(brace, 0, Transform3D(Basis.IDENTITY, Vector3(0, y, 0)))
+		_grate_mesh = grate.commit()
+	_mesh(gate, Vector3.ZERO, _grate_mesh, _iron)
 	return gate
 
 
@@ -546,8 +686,10 @@ func _corridor_wall(axis: Vector2i, start: int, end: int) -> void:
 
 func _add_spawns(index: int, room: Rect2i, root: Node3D) -> void:
 	var center := Vector2(room.get_center())
-	for z: float in [-5.2, -0.25, 5.75]:
-		for x: float in [-4.0, 0.0, 4.0]:
+	var reach_x: float = minf(room.size.x * 0.27, 6.5)
+	var reach_z: float = minf(room.size.y * 0.29, 7.0)
+	for z: float in [-reach_z, -0.25, reach_z]:
+		for x: float in [-reach_x, -3.0, 0.0, 3.0, reach_x]:
 			var p := center + Vector2(x, z)
 			if not _walkable(p):
 				continue
@@ -664,7 +806,7 @@ func _attach_collider(parent: Node3D, at: Vector3, size: Vector3, obstructs: boo
 
 
 func _imported(parent: Node3D, piece: StringName, at: Vector3) -> MeshInstance3D:
-	return _mesh(parent, at, _bastion_meshes[piece], null)
+	return _mesh(parent, at, _prop_meshes[piece], null)
 
 
 func _block_path(parent: Node3D, at: Vector3, size: Vector3) -> void:

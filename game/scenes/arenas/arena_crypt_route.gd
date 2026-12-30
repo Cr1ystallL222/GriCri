@@ -20,6 +20,9 @@ var _map_room: int = -1
 var _current_room: int = ENTRY
 var _waiting_for_room: bool = true
 var _boss: EmberKing
+var _shrine_open: bool = false
+var _shrine_seen: bool = false
+var _shrine_used: bool = false
 
 
 func _ready() -> void:
@@ -34,7 +37,7 @@ func _ready() -> void:
 	var corridors: Array[PackedVector3Array] = []
 	for link: Layout.Passage in _layout.passages:
 		corridors.append(link.waypoints)
-	_route_map.setup(_layout.rooms, Layout.EDGES, corridors)
+	_route_map.setup(_layout.rooms, _layout.route_edges, corridors, Layout.THRONE, Layout.SHRINE)
 	_place_king()
 	super._ready()
 
@@ -46,7 +49,7 @@ func _place_king() -> void:
 	_boss.emerge_on_spawn = false
 	var center: Vector2i = _layout.rooms[Layout.THRONE].get_center()
 	_boss.position = Vector3(center.x, 0.04, center.y - 5.7)
-	_boss.rotation.y = 0.75 * PI
+	_boss.rotation.y = (-0.75 if _layout.mirrored else 0.75) * PI
 	_actors.add_child(_boss)
 	_boss.wait_on_throne()
 
@@ -57,6 +60,9 @@ func _start_wave() -> void:
 	if _wave_slot == 0:
 		_enter_room(ENTRY)
 	else:
+		if _current_room == ENTRY:
+			_shrine_open = true
+			_layout.set_passage_open(Layout.SHRINE_EDGE, true)
 		_exits = _layout.exits_from(_current_room)
 		for edge: int in _exits:
 			_layout.set_passage_open(edge, true)
@@ -91,8 +97,14 @@ func _update_room_display(room: int) -> void:
 	_map_room = room
 	var title: String = _layout.title_for(room)
 	var step: int = _visited.find(room) + 1
-	_room_caption.text = "%d / %d   %s" % [step, waves.size(), title]
-	_route_map.enter_room(room, title, _visited, _cleared.keys())
+	_room_caption.text = title if room == Layout.SHRINE else "%d / %d   %s" % [step, waves.size(), title]
+	var known: Array[int] = _visited.duplicate()
+	var completed: Array[int] = _cleared.keys()
+	if _shrine_seen:
+		known.append(Layout.SHRINE)
+	if _shrine_used:
+		completed.append(Layout.SHRINE)
+	_route_map.enter_room(room, _room_caption.text, known, completed)
 	var back_name: String = ""
 	var traversable: Array[int] = []
 	for edge: int in _walked_edges:
@@ -107,7 +119,45 @@ func _update_room_display(room: int) -> void:
 		for edge: int in _exits:
 			var link: Layout.Passage = _layout.passages[edge]
 			forward_names.append("%s %s" % [_arrow(link.direction), _layout.title_for(link.rooms.y, true)])
-	_route_map.show_passages(_exits, traversable, forward_names, back_name)
+	var shrine: Layout.Passage = _layout.passages[Layout.SHRINE_EDGE]
+	var available: Array[int] = _exits.duplicate()
+	if _shrine_open:
+		if _shrine_seen:
+			traversable.append(Layout.SHRINE_EDGE)
+		else:
+			available.append(Layout.SHRINE_EDGE)
+		if room == ENTRY:
+			forward_names.append("%s %s" % [_arrow(shrine.direction), _layout.title_for(Layout.SHRINE, true)])
+		elif room == Layout.SHRINE:
+			back_name = "%s %s" % [_arrow(-shrine.direction), _layout.title_for(ENTRY, true)]
+	_route_map.show_passages(available, traversable, forward_names, back_name)
+
+
+func _update_shrine(floor_point: Vector2) -> void:
+	if not _shrine_open:
+		return
+	if Rect2(_layout.rooms[Layout.SHRINE]).grow(-0.88).has_point(floor_point):
+		if _map_room != Layout.SHRINE:
+			_shrine_seen = true
+			_update_room_display(Layout.SHRINE)
+	var player := _player as PlayerController
+	var near: bool = player != null and not player.health_component.is_dead \
+		and player.global_position.distance_squared_to(_layout.shrine_marker.global_position) <= 2.45 * 2.45
+	if not near:
+		_route_map.show_shrine_hint("")
+		return
+	if not _shrine_used and Input.is_action_just_pressed(&"interact"):
+		if player.health_component.current_hp < player.health_component.max_hp:
+			player.health_component.heal(45.0)
+			_shrine_used = true
+			_layout.shrine_lamp.light_color = Color("#628a85")
+			_layout.shrine_lamp.light_energy = 1.4
+			_update_room_display(Layout.SHRINE)
+	var hint: String = "Источник иссяк"
+	if not _shrine_used:
+		hint = "Здоровье уже полное" if player.health_component.current_hp >= player.health_component.max_hp \
+			else "E  Восстановить до 45 ОЗ"
+	_route_map.show_shrine_hint(hint)
 
 
 static func _arrow(direction: Vector2i) -> String:
@@ -123,7 +173,9 @@ func _physics_process(delta: float) -> void:
 		return
 	var at: Vector3 = to_local(_player.global_position)
 	var floor_point := Vector2(at.x, at.z)
-	_route_map.set_player_position(floor_point)
+	var look: Vector3 = global_basis.inverse() * -_player.global_basis.z
+	_route_map.set_player_position(floor_point, Vector2(look.x, look.z).normalized())
+	_update_shrine(floor_point)
 	for room: int in _visited:
 		if room != _map_room and Rect2(_layout.rooms[room]).grow(-0.88).has_point(floor_point):
 			_update_room_display(room)

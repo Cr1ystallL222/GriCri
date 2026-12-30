@@ -14,6 +14,9 @@ class Diagram extends Control:
 	var cleared: Array[int] = []
 	var visited: Array[int] = []
 	var player_at := Vector2.ZERO
+	var facing := Vector2.UP
+	var boss_room: int
+	var shrine_room: int
 
 	func project_point(at: Vector2) -> Vector2:
 		var ratio: float = minf((size.x - 12) / bounds.size.x, (size.y - 12) / bounds.size.y)
@@ -47,7 +50,11 @@ class Diagram extends Control:
 			draw_rect(rect, fill)
 			draw_rect(rect, tint, false, 1.15)
 			var mark := rect.get_center()
-			if room == rooms.size() - 1:
+			if room == shrine_room:
+				var shrine_tint := Color("#95ddc3") if room not in cleared else Color("#729188")
+				draw_line(mark + Vector2(-4, 0), mark + Vector2(4, 0), shrine_tint, 1.65, true)
+				draw_line(mark + Vector2(0, -4), mark + Vector2(0, 4), shrine_tint, 1.65, true)
+			elif room == boss_room:
 				draw_colored_polygon(PackedVector2Array([mark + Vector2(0,-5), mark + Vector2(5,0),
 					mark + Vector2(0,5), mark + Vector2(-5,0)]), tint)
 			elif room in choices and room not in visited:
@@ -56,17 +63,28 @@ class Diagram extends Control:
 				draw_polyline(PackedVector2Array([mark + Vector2(-4, 0), mark + Vector2(-1, 3),
 					mark + Vector2(4, -3)]), tint, 1.15, true)
 
-		draw_circle(project_point(player_at), 3.2, Color("#201b20"))
-		draw_circle(project_point(player_at), 2.15, Color("#fff3d3"))
+		var point: Vector2 = project_point(player_at)
+		var wing: Vector2 = facing.orthogonal()
+		var marker := PackedVector2Array([point + facing * 5.4, point - facing * 3.4 + wing * 3.1,
+			point - facing * 3.4 - wing * 3.1])
+		draw_colored_polygon(marker, Color("#fff3d3"))
+		marker.append(marker[0])
+		draw_polyline(marker, Color("#211b1e"), 1.1, true)
 
 var _diagram: Diagram
 var _current: Label
 var _hint: Label
+var _shrine_hint: Label
+var _overview: Diagram
+var _overlay: Control
+var _panel: PanelContainer
 
 
 func _ready() -> void:
 	layer = 23
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	var panel := PanelContainer.new()
+	_panel = panel
 	add_child(panel)
 	panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	panel.offset_left = -241
@@ -104,33 +122,128 @@ func _ready() -> void:
 	_hint.modulate = GOLD
 	root.add_child(_hint)
 
+	_shrine_hint = Label.new()
+	_shrine_hint.modulate = Color("#baddc4")
+	_shrine_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root.add_child(_shrine_hint)
+	_shrine_hint.hide()
+	var footer := Label.new()
+	footer.text = "Tab  ·  Карта уровня"
+	footer.modulate = Color("#b8a69a")
+	footer.add_theme_font_size_override(&"font_size", 12)
+	root.add_child(footer)
 
-func setup(rooms: Array[Rect2i], edges: Array[Vector2i], corridors: Array[PackedVector3Array]) -> void:
-	_diagram.rooms = rooms
-	_diagram.edges = edges
-	_diagram.corridor_paths = corridors
+	_overlay = Control.new()
+	add_child(_overlay)
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shade := ColorRect.new()
+	shade.color = Color(0.026, 0.020, 0.028, 0.78)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var atlas := PanelContainer.new()
+	atlas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(atlas)
+	atlas.anchor_left = 0.19
+	atlas.anchor_right = 0.81
+	atlas.anchor_top = 0.10
+	atlas.anchor_bottom = 0.90
+	atlas.add_theme_stylebox_override(&"panel", style)
+	var content := VBoxContainer.new()
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_theme_constant_override(&"separation", 14)
+	atlas.add_child(content)
+	var heading := Label.new()
+	heading.text = "План крипты"
+	heading.modulate = GOLD
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override(&"font_size", 23)
+	content.add_child(heading)
+	_overview = Diagram.new()
+	_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_overview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overview.custom_minimum_size = Vector2(0, 100)
+	content.add_child(_overview)
+	var legend := Label.new()
+	legend.text = "▲  Вы здесь     ?  Новый проход     ✓  Зачищено     +  Источник     ◆  Король"
+	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	legend.modulate = GOLD
+	content.add_child(legend)
+	var close := Label.new()
+	close.text = "Отпустите Tab, чтобы закрыть"
+	close.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	close.modulate = Color("#b8a69a")
+	content.add_child(close)
+	_overlay.hide()
+
+
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or key.echo or (key.physical_keycode != KEY_TAB and key.keycode != KEY_TAB):
+		return
+	if get_tree().paused:
+		return
+	_set_atlas_visible(key.pressed)
+	get_viewport().set_input_as_handled()
+
+
+func _process(_delta: float) -> void:
+	if _overlay.visible and get_tree().paused:
+		_set_atlas_visible(false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_instance_valid(_overlay):
+		_set_atlas_visible(false)
+
+
+func _set_atlas_visible(showing: bool) -> void:
+	if showing == _overlay.visible:
+		return
+	_overlay.visible = showing
+	_panel.visible = not showing
+	if showing:
+		_overview.queue_redraw()
+
+
+func show_shrine_hint(hint: String) -> void:
+	if _shrine_hint.text != hint:
+		_shrine_hint.text = hint
+		_shrine_hint.visible = not hint.is_empty()
+
+
+func setup(rooms: Array[Rect2i], edges: Array[Vector2i], corridors: Array[PackedVector3Array], boss: int, shrine: int) -> void:
 	var bounds := Rect2(rooms[0])
 	for room: Rect2i in rooms:
 		bounds = bounds.merge(Rect2(room))
-	_diagram.bounds = bounds.grow(2.0)
-	_diagram.queue_redraw()
+	for diagram: Diagram in [_diagram, _overview]:
+		diagram.rooms = rooms
+		diagram.edges = edges
+		diagram.corridor_paths = corridors
+		diagram.bounds = bounds.grow(2.0)
+		diagram.boss_room = boss
+		diagram.shrine_room = shrine
+		diagram.queue_redraw()
 
 
 func enter_room(room: int, title: String, visited: Array[int], cleared: Array[int]) -> void:
-	_current.text = "◆ %d/7  %s" % [visited.size(), title]
-	_diagram.current = room
-	_diagram.visited = visited.duplicate()
-	_diagram.cleared = cleared.duplicate()
-	_diagram.opened.clear()
-	_diagram.queue_redraw()
+	_current.text = title
+	for diagram: Diagram in [_diagram, _overview]:
+		diagram.current = room
+		diagram.visited = visited
+		diagram.cleared = cleared
+		diagram.queue_redraw()
 	_hint.text = ""
 	_hint.hide()
 
 
 func show_passages(exits: Array[int], explored: Array[int], names: Array[String], back_name: String) -> void:
-	_diagram.opened = exits.duplicate()
-	_diagram.explored = explored.duplicate()
-	_diagram.queue_redraw()
+	for diagram: Diagram in [_diagram, _overview]:
+		diagram.opened = exits.duplicate()
+		diagram.explored = explored
+		diagram.queue_redraw()
 	var lines := PackedStringArray(names)
 	if not back_name.is_empty():
 		lines.append("Назад  %s" % back_name)
@@ -138,7 +251,12 @@ func show_passages(exits: Array[int], explored: Array[int], names: Array[String]
 	_hint.visible = not lines.is_empty()
 
 
-func set_player_position(at: Vector2) -> void:
-	if _diagram.player_at.distance_squared_to(at) >= 0.04:
+func set_player_position(at: Vector2, facing: Vector2) -> void:
+	if _diagram.player_at.distance_squared_to(at) >= 0.04 or _diagram.facing.dot(facing) < 0.998:
 		_diagram.player_at = at
+		_diagram.facing = facing
 		_diagram.queue_redraw()
+		_overview.player_at = at
+		_overview.facing = facing
+		if _overlay.visible:
+			_overview.queue_redraw()

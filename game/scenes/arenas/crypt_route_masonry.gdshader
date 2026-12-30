@@ -40,8 +40,12 @@ void fragment() {
 	vec2 g = fract(surface * vec2(15.3, 8.6));
 	float pits = smoothstep(0.15, 0.48, length(g - 0.5)) * (grain - 0.5);
 	float wash = noise_wash(surface);
-	float wet = dampness * wash;
-	vec3 patina = mix(stone, stone * vec3(0.61, 0.73, 0.69), wet);
+	float wall = 1.0 - smoothstep(0.20, 0.65, axis.y);
+	float tide = (1.0 - smoothstep(0.13, 1.18, world_position.y + (wash - 0.5) * 1.1)) * wall;
+	float wet = dampness * clamp(wash + tide * 0.76, 0.0, 1.0);
+	float seam = (1.0 - smoothstep(0.02, 0.10, edge)) * wet;
+	vec3 patina = mix(stone, stone * vec3(0.51, 0.71, 0.61), wet);
+	patina = mix(patina, stone * vec3(0.50, 0.64, 0.45), tide * dampness * 0.28 + seam * 0.21);
 	vec3 bed = patina * (mix(0.39, color_shift, face) + chamfer + pits * 0.14);
 	ALBEDO = bed * mix(0.87, 1.11, mineral);
 	ROUGHNESS = mix(0.91, 0.56, wet) + pits * 0.12;
