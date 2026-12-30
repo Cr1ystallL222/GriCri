@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://scenes/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://scenes/core/health_component.gd" id="2_health"]
@@ -13,6 +13,8 @@
 [ext_resource type="PackedScene" path="res://scenes/player/gauntlet_left_mesh.tscn" id="11_left_gauntlet"]
 [ext_resource type="Script" path="res://scenes/player/kick_controller.gd" id="12_kick"]
 [ext_resource type="PackedScene" path="res://scenes/player/player_boot_mesh.tscn" id="13_boot"]
+[ext_resource type="PackedScene" path="res://scenes/player/player_body_fp.tscn" id="14_body"]
+[ext_resource type="PackedScene" path="res://scenes/player/ability_timing_hud.tscn" id="15_ability_hud"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.4
@@ -92,6 +94,9 @@ visible = false
 
 [node name="PlayerBootMesh" parent="KickController/BootPivot" instance=ExtResource("13_boot")]
 
+[node name="PlayerBodyFP" parent="." instance=ExtResource("14_body")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.06)
+
 [node name="GibSpawner" type="Node" parent="."]
 script = ExtResource("6_gibs")
 
@@ -99,3 +104,5 @@ script = ExtResource("6_gibs")
 script = ExtResource("8_audio")
 
 [node name="PSXOverlay" parent="." instance=ExtResource("7_psx")]
+
+[node name="AbilityTimingHUD" parent="." instance=ExtResource("15_ability_hud")]

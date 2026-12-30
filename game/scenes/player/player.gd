@@ -4,6 +4,8 @@ extends CharacterBody3D
 ## Контроллер игрока от первого лица (движение, прыжок, dash, стамина,
 ## покачивание/тряска камеры, хитстоп, приём урона с проверкой парирования и блока).
 
+const AbilityTimingHUDScript := preload("res://scenes/player/ability_timing_hud.gd")
+
 @export_group("Movement")
 @export var walk_speed: float = 6.2
 @export var acceleration: float = 14.0
@@ -38,7 +40,10 @@ extends CharacterBody3D
 @onready var hurtbox: HurtboxComponent = $PlayerHurtbox
 @onready var gib_spawner: GibSpawner = $GibSpawner
 @onready var combat_audio: CombatAudio = $CombatAudio
+@onready var psx_overlay: CanvasLayer = $PSXOverlay
 @onready var psx_rect: ColorRect = $PSXOverlay/ColorRect
+@onready var ability_hud: AbilityTimingHUDScript = get_node_or_null("AbilityTimingHUD") as AbilityTimingHUDScript
+@onready var player_body_fp: Node3D = get_node_or_null("PlayerBodyFP") as Node3D
 
 var current_stamina: float = 100.0
 var move_speed_multiplier: float = 1.0
@@ -48,6 +53,17 @@ var _stamina_delay_timer: float = 0.0
 var _dash_timer: float = 0.0
 var _dash_cooldown_timer: float = 0.0
 var _dash_direction: Vector3 = Vector3.ZERO
+var _recent_dash_timer: float = 0.0
+var _dash_elapsed: float = 99.0
+var _dash_strike_consumed: bool = true
+var _air_time: float = 0.0
+var _jump_slam_consumed: bool = false
+var _lunge_timer: float = 0.0
+var _lunge_velocity: Vector3 = Vector3.ZERO
+var _execution_fov_offset: float = 0.0
+var _leg_left: Node3D = null
+var _leg_right: Node3D = null
+var _body_stride_phase: float = 0.0
 
 var _head_rest_y: float = 1.58
 var _headbob_time: float = 0.0
@@ -56,6 +72,7 @@ var _camera_trauma: float = 0.0
 var _flash_intensity: float = 0.0
 var _hitstop_active: bool = false
 var _was_on_floor: bool = true
+var cinematic_locked: bool = false
 
 
 func _ready() -> void:
@@ -65,6 +82,8 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 	combat.setup(self, gib_spawner, combat_audio)
+	if ability_hud != null:
+		ability_hud.setup(combat)
 	if kick_controller != null:
 		kick_controller.setup(self, gib_spawner, combat_audio)
 	hurtbox.owner_actor = self
@@ -76,12 +95,19 @@ func _ready() -> void:
 	EventBus.upgrade_selected.connect(_on_upgrade_selected)
 	EventBus.curse_applied.connect(_on_curse_applied)
 	_apply_existing_run_modifiers()
+	PlayerSettings.apply_to_player(self)
+
+	if player_body_fp != null:
+		_leg_left = player_body_fp.find_child("KnightLegLeft", true, false) as Node3D
+		_leg_right = player_body_fp.find_child("KnightLegRight", true, false) as Node3D
 
 	EventBus.player_health_changed.emit(health_component.current_hp, health_component.max_hp)
 	EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if cinematic_locked:
+		return
 	if event.is_action_pressed("pause"):
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -103,14 +129,24 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion: InputEventMouseMotion = event as InputEventMouseMotion
-		rotate_y(-motion.relative.x * mouse_sensitivity)
-		head.rotate_x(-motion.relative.y * mouse_sensitivity)
-		head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
-		combat.add_look_sway(motion.relative)
+		if combat != null and combat.is_rapier_slowmo():
+			# Естественное FPS-управление камерой (чуть точнее 0.65×), а рапира бьёт строго в прицел!
+			rotate_y(-motion.relative.x * mouse_sensitivity * 0.65)
+			head.rotate_x(-motion.relative.y * mouse_sensitivity * 0.65)
+			head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
+			combat.steer_rapier_slowmo(motion.relative)
+		else:
+			rotate_y(-motion.relative.x * mouse_sensitivity)
+			head.rotate_x(-motion.relative.y * mouse_sensitivity)
+			head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
+			combat.add_look_sway(motion.relative)
 
 
 func _physics_process(delta: float) -> void:
 	if health_component.is_dead:
+		return
+	if cinematic_locked:
+		velocity = Vector3.ZERO
 		return
 
 	_update_stamina(delta)
@@ -124,6 +160,9 @@ func _physics_process(delta: float) -> void:
 			_dash_direction = wish_dir if wish_dir.length_squared() > 0.01 else -transform.basis.z
 			_dash_timer = dash_duration
 			_dash_cooldown_timer = dash_cooldown
+			_recent_dash_timer = dash_duration + 0.28
+			_dash_elapsed = 0.0
+			_dash_strike_consumed = false
 			add_camera_shake(0.12)
 			combat_audio.play(&"dash_whoosh", -5.0, 0.08)
 
@@ -131,6 +170,12 @@ func _physics_process(delta: float) -> void:
 		velocity.x = _dash_direction.x * dash_speed
 		velocity.z = _dash_direction.z * dash_speed
 		velocity.y = 0.0
+	elif _lunge_timer > 0.0:
+		_lunge_timer = maxf(0.0, _lunge_timer - delta)
+		if not is_on_floor():
+			velocity.y -= gravity * delta
+		velocity.x = _lunge_velocity.x
+		velocity.z = _lunge_velocity.z
 	else:
 		if not is_on_floor():
 			velocity.y -= gravity * delta
@@ -144,14 +189,20 @@ func _physics_process(delta: float) -> void:
 		velocity.z = lerpf(velocity.z, target_vel.z, minf(1.0, accel * delta))
 
 	move_and_slide()
-	if is_on_floor() and not _was_on_floor:
-		combat.add_movement_impulse(Vector3(0.0, -0.11, 0.03), Vector3(-0.14, 0.0, 0.0))
-		combat_audio.play(&"land_heavy", -5.5, 0.08)
-	elif not is_on_floor() and _was_on_floor and velocity.y > 1.0:
-		combat.add_movement_impulse(Vector3(0.0, -0.05, 0.02), Vector3(0.08, 0.0, 0.0))
+	if is_on_floor():
+		if not _was_on_floor:
+			combat.add_movement_impulse(Vector3(0.0, -0.11, 0.03), Vector3(-0.14, 0.0, 0.0))
+			combat_audio.play(&"land_heavy", -5.5, 0.08)
+		_air_time = 0.0
+		_jump_slam_consumed = false
+	else:
+		_air_time += delta
+		if _was_on_floor and velocity.y > 1.0:
+			combat.add_movement_impulse(Vector3(0.0, -0.05, 0.02), Vector3(0.08, 0.0, 0.0))
 	_was_on_floor = is_on_floor()
 	combat.set_locomotion_state(Vector2(velocity.x, velocity.z).length(), is_on_floor(), input_vec)
 	_update_camera_juice(delta, input_vec)
+	_update_first_person_body(delta)
 
 
 func consume_stamina(amount: float) -> bool:
@@ -214,11 +265,173 @@ func _update_stamina(delta: float) -> void:
 		EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
 
 
+func is_dashing() -> bool:
+	return _dash_timer > 0.0
+
+
+func recently_dashed() -> bool:
+	return _dash_timer > 0.0 or _recent_dash_timer > 0.0
+
+
+func consume_recent_dash() -> void:
+	_recent_dash_timer = 0.0
+	_dash_strike_consumed = true
+
+
+func is_dash_strike_window_open() -> bool:
+	# Окно рывок-выпада открывается на выходе из дэша (0.11..0.38 с), а не при одновременном Shift+ЛКМ!
+	return not _dash_strike_consumed and _dash_elapsed >= 0.11 and _dash_elapsed <= 0.38
+
+
+func is_dash_timing_too_early() -> bool:
+	return not _dash_strike_consumed and _dash_elapsed < 0.11
+
+
+func get_dash_window_progress() -> float:
+	if _dash_strike_consumed or _dash_elapsed > 0.38:
+		return 0.0
+	if _dash_elapsed < 0.11:
+		return clampf(_dash_elapsed / 0.11, 0.0, 1.0) * 0.45
+	return 1.0 - clampf((_dash_elapsed - 0.11) / 0.27, 0.0, 1.0)
+
+
+func consume_dash_timing() -> void:
+	_dash_strike_consumed = true
+	_recent_dash_timer = 0.0
+
+
+func is_jump_slam_window_open() -> bool:
+	# Удар в падении требует дождаться пика прыжка / начала снижения (нельзя просто нажать Space+ЛКМ сразу!)
+	return not is_on_floor() and not _jump_slam_consumed and _air_time >= 0.18 and velocity.y <= 1.65
+
+
+func is_jump_timing_too_early() -> bool:
+	return not is_on_floor() and not _jump_slam_consumed and (_air_time < 0.18 or velocity.y > 1.65)
+
+
+func get_jump_window_progress() -> float:
+	if is_on_floor() or _jump_slam_consumed:
+		return 0.0
+	# 0.0 -> взлёт, 0.55..1.0 -> идеальное окно на пике и падении
+	if _air_time < 0.18 or velocity.y > 1.65:
+		return clampf(_air_time / 0.22, 0.0, 0.52)
+	return clampf(0.58 + clampf((1.65 - velocity.y) / 7.5, 0.0, 0.42), 0.58, 1.0)
+
+
+func consume_jump_timing() -> void:
+	_jump_slam_consumed = true
+
+
+func apply_lunge_impulse(dir: Vector3, speed: float, duration: float) -> void:
+	var flat: Vector3 = Vector3(dir.x, 0.0, dir.z)
+	if flat.length_squared() < 0.001:
+		flat = -transform.basis.z
+	_lunge_velocity = flat.normalized() * speed
+	_lunge_timer = maxf(_lunge_timer, duration)
+
+
+func set_execution_fov_zoom(offset_deg: float) -> void:
+	_execution_fov_offset = offset_deg
+
+
+func set_cinematic_lock(locked: bool) -> void:
+	cinematic_locked = locked
+	if locked:
+		velocity = Vector3.ZERO
+		if combat != null and combat.is_rapier_slowmo():
+			combat.cancel_rapier_slowmo(false)
+		if combat != null:
+			combat.visible = false
+			combat.set_process(false)
+			combat.set_physics_process(false)
+		if kick_controller != null:
+			kick_controller.set_process(false)
+		if ability_hud != null:
+			ability_hud.visible = false
+		if hurtbox != null:
+			hurtbox.set_deferred(&"monitorable", false)
+	else:
+		if combat != null:
+			combat.visible = true
+			combat.set_process(true)
+			combat.set_physics_process(true)
+		if kick_controller != null:
+			kick_controller.set_process(true)
+		if ability_hud != null:
+			ability_hud.visible = true
+		if hurtbox != null:
+			hurtbox.set_deferred(&"monitorable", true)
+		if camera != null:
+			camera.make_current()
+
+
+func start_boss_music(fade_time: float = 0.65) -> void:
+	if combat_audio != null:
+		combat_audio.start_boss_music(fade_time)
+
+
+func stop_boss_music(fade_time: float = 1.6) -> void:
+	if combat_audio != null:
+		combat_audio.stop_boss_music(fade_time)
+
+
+func play_boss_emerge_sfx() -> void:
+	if combat_audio != null:
+		combat_audio.play(&"boss_emerge", -1.5, 0.0)
+
+
+func apply_player_settings(settings: Dictionary) -> void:
+	if settings.has("mouse_sensitivity"):
+		mouse_sensitivity = clampf(float(settings["mouse_sensitivity"]), 0.0005, 0.008)
+	if settings.has("fov"):
+		base_fov = clampf(float(settings["fov"]), 65.0, 110.0)
+	if psx_rect != null:
+		var mat: ShaderMaterial = psx_rect.material as ShaderMaterial
+		if mat != null and settings.has("psx_pixel_size"):
+			mat.set_shader_parameter("pixel_size", clampf(float(settings["psx_pixel_size"]), 1.0, 4.0))
+	if psx_overlay != null and settings.has("psx_enabled"):
+		psx_overlay.visible = bool(settings["psx_enabled"])
+	if combat_audio != null:
+		var sfx_db: float = float(settings.get("sfx_volume_db", 0.0))
+		var amb_db: float = float(settings.get("ambient_volume_db", -14.5))
+		combat_audio.apply_audio_settings(sfx_db, amb_db)
+
+
 func _update_dash_timers(delta: float) -> void:
 	if _dash_timer > 0.0:
 		_dash_timer = maxf(0.0, _dash_timer - delta)
 	if _dash_cooldown_timer > 0.0:
 		_dash_cooldown_timer = maxf(0.0, _dash_cooldown_timer - delta)
+	if _recent_dash_timer > 0.0:
+		_recent_dash_timer = maxf(0.0, _recent_dash_timer - delta)
+	if _dash_elapsed < 10.0:
+		_dash_elapsed += delta
+
+
+func _update_first_person_body(delta: float) -> void:
+	if player_body_fp == null:
+		return
+	var kicking: bool = kick_controller != null and kick_controller.is_kicking()
+	if _leg_right != null:
+		_leg_right.visible = not kicking
+	var horiz: float = Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and horiz > 0.35:
+		_body_stride_phase += delta * horiz * 1.95
+		var swing: float = sin(_body_stride_phase) * clampf(horiz / walk_speed, 0.0, 1.2) * 0.56
+		if _leg_left != null:
+			_leg_left.rotation.x = lerpf(_leg_left.rotation.x, swing, minf(1.0, delta * 14.0))
+		if _leg_right != null:
+			_leg_right.rotation.x = lerpf(_leg_right.rotation.x, -swing, minf(1.0, delta * 14.0))
+	elif not is_on_floor():
+		if _leg_left != null:
+			_leg_left.rotation.x = lerpf(_leg_left.rotation.x, 0.34, minf(1.0, delta * 10.0))
+		if _leg_right != null:
+			_leg_right.rotation.x = lerpf(_leg_right.rotation.x, -0.22, minf(1.0, delta * 10.0))
+	else:
+		if _leg_left != null:
+			_leg_left.rotation.x = lerpf(_leg_left.rotation.x, 0.0, minf(1.0, delta * 12.0))
+		if _leg_right != null:
+			_leg_right.rotation.x = lerpf(_leg_right.rotation.x, 0.0, minf(1.0, delta * 12.0))
 
 
 func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
@@ -253,9 +466,9 @@ func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
 	camera.position = shake_offset
 	camera.rotation.z = lerpf(camera.rotation.z, target_roll + shake_roll, minf(1.0, delta * 12.0))
 
-	# Dynamic FOV on dash
-	var target_fov: float = base_fov + (dash_fov_boost if _dash_timer > 0.0 else 0.0)
-	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 12.0))
+	# Dynamic FOV on dash & cinematic execution zoom
+	var target_fov: float = base_fov + (dash_fov_boost if _dash_timer > 0.0 else 0.0) + _execution_fov_offset
+	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 14.0))
 
 	# Fade PSX flash
 	if _flash_intensity > 0.0:
@@ -266,12 +479,16 @@ func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
 
 
 func _on_hurtbox_hit_received(damage_data: DamageData, _limb_zone: StringName) -> void:
-	if health_component.is_dead:
+	if health_component.is_dead or cinematic_locked:
 		return
 
 	# 1. Проверка идеального парирования
 	if combat.try_parry_incoming(damage_data):
 		return
+
+	# Любой пропущенный или заблокированный удар немедленно прерывает слоу-мо рапиры!
+	if combat.is_rapier_slowmo():
+		combat.cancel_rapier_slowmo()
 
 	# 2. Проверка обычного блока
 	var final_damage: DamageData = damage_data.duplicate() as DamageData
@@ -300,6 +517,9 @@ func _on_health_changed(current: float, max_hp: float) -> void:
 
 
 func _on_died(_last_damage: DamageData) -> void:
+	if combat != null and combat.is_rapier_slowmo():
+		combat.cancel_rapier_slowmo(false)
+	Engine.time_scale = 1.0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	EventBus.player_died.emit()
 

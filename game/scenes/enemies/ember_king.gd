@@ -13,8 +13,9 @@ enum BossAction { NONE, LEAP_SLAM, FIRE_WAVE, ENRAGE_ROAR }
 const Pose := preload("res://scenes/enemies/ember_king_pose.gd")
 const Meter := preload("res://scenes/ui/ember_king_meter.tscn")
 const WaveScript := preload("res://scenes/enemies/ember_wave.gd")
+const IntroCinematic := preload("res://scenes/player/boss_intro_cinematic.gd")
 
-const RISE_TIME: float = 4.15
+const RISE_TIME: float = 4.55
 const BURST_RADIUS: float = 4.7
 const BURST_WINDUP: float = 1.28
 
@@ -50,6 +51,8 @@ var _wave: MeshInstance3D
 var _wave_material := StandardMaterial3D.new()
 var _ring_material := StandardMaterial3D.new()
 var _meter: CanvasLayer
+var _intro_cinematic: IntroCinematic
+var _preplaced_intro: bool = false
 
 @onready var _king: Pose = $Limbs
 @onready var _hit_shape: CollisionShape3D = $Hitbox/CollisionShape3D
@@ -88,6 +91,7 @@ func _ready() -> void:
 
 
 func wait_on_throne() -> void:
+	_preplaced_intro = true
 	set_physics_process(false)
 	_start_emergence()
 
@@ -98,7 +102,7 @@ func awaken_from_throne(challenger: Node3D, health_scale: float, damage_scale: f
 	damage_multiplier = damage_scale
 	_health.reset_health(data.max_hp * health_multiplier)
 	_hitbox.damage_data.amount = data.attack_damage * damage_multiplier
-	# The body is already in its braced pose, so only resume the intro clock.
+	_play_intro()
 	set_physics_process(true)
 
 
@@ -109,21 +113,54 @@ func _start_emergence() -> void:
 		(part as HurtboxComponent).monitorable = false
 	if is_instance_valid(target):
 		_face(target.global_position - global_position)
+	_king.position.y = 0.0 if _preplaced_intro else -2.45
 	_king.rise(0.0)
+	_king.appearance.set_heat(0.85)
+	_play_intro()
 
 
-func _advance_emergence() -> void:
-	var progress: float = minf(_elapsed / RISE_TIME, 1.0)
-	_king.rise(progress)
-	if not _emergence_cued and progress >= 0.19:
-		_emergence_cued = true
-		_sounds.play_emergence()
-	if progress < 1.0:
+func _play_intro() -> void:
+	var scene: Node = get_tree().current_scene
+	if not is_instance_valid(target) or scene == null or is_instance_valid(_intro_cinematic):
 		return
+	_intro_cinematic = IntroCinematic.new()
+	scene.add_child(_intro_cinematic)
+	_intro_cinematic.cinematic_finished.connect(_on_intro_cinematic_finished, CONNECT_ONE_SHOT)
+	_intro_cinematic.play(self, target, not _preplaced_intro)
+
+
+func _on_intro_cinematic_finished() -> void:
+	if state != State.EMERGING:
+		return
+	_king.position.y = 0.0
+	_king.rise(1.0)
 	for part: Node in _limbs.get_children():
 		(part as HurtboxComponent).set_deferred(&"monitorable", true)
 	_meter.visible = is_instance_valid(target)
 	_change_state(State.CHASE if is_instance_valid(target) else State.IDLE)
+
+
+func _advance_emergence() -> void:
+	var progress: float = minf(_elapsed / RISE_TIME, 1.0)
+	if is_instance_valid(_intro_cinematic):
+		progress = _intro_cinematic.get_emerge_progress()
+	if not _preplaced_intro:
+		var breach: float = smoothstep(0.04, 0.34, progress)
+		_king.position.y = lerpf(-2.45, 0.0, breach)
+	var rise: float = progress if _preplaced_intro else smoothstep(0.30, 0.96, progress)
+	_king.rise(rise)
+	_king.appearance.set_heat(0.35 + 0.65 * sin(clampf(progress, 0.0, 1.0) * PI))
+	_king.roar_intensity = smoothstep(0.76, 0.88, progress) * (1.0 - smoothstep(0.92, 1.0, progress))
+	if not _emergence_cued and progress >= 0.14:
+		_emergence_cued = true
+		_sounds.play_emergence()
+
+	# Если синематик активен — он сам переведёт босса в бой в момент возврата камеры игроку
+	if is_instance_valid(_intro_cinematic):
+		return
+	if progress < 1.0:
+		return
+	_on_intro_cinematic_finished()
 
 
 func _physics_process(delta: float) -> void:
@@ -514,6 +551,8 @@ func _update_attack_pose() -> void:
 
 func _on_died(damage: DamageData) -> void:
 	_boss_action = BossAction.NONE
+	if is_instance_valid(target) and target.has_method("stop_boss_music"):
+		target.call("stop_boss_music", 1.8)
 	super._on_died(damage)
 	_ring.hide()
 	_wave.hide()
