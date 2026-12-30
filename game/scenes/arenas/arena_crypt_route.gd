@@ -51,8 +51,9 @@ func _place_king() -> void:
 	_boss.data = blueprint
 	_boss.emerge_on_spawn = false
 	var center: Vector2i = _layout.rooms[Layout.THRONE].get_center()
-	_boss.position = Vector3(center.x, 0.04, center.y - 5.7)
-	_boss.rotation.y = (-0.75 if _layout.mirrored else 0.75) * PI
+	# Сажаем Короля прямо на подиум и сиденье трона AshenThrone, лицом строго на парадный южный вход!
+	_boss.position = Vector3(center.x, 0.72, center.y - 10.12)
+	_boss.rotation.y = PI
 	_actors.add_child(_boss)
 	_boss.wait_on_throne()
 
@@ -196,6 +197,11 @@ func _physics_process(delta: float) -> void:
 		if not Rect2(_layout.rooms[_current_room]).grow(-0.7).has_point(floor_point):
 			return
 		_waiting_for_room = false
+		# С грохотом цепей и железа захлопываем решётку за спиной игрока при начале боя в комнате!
+		if _entrance >= 0:
+			_layout.set_passage_open(_entrance, false, true)
+			if _player != null and _player.has_method("add_camera_shake"):
+				_player.call("add_camera_shake", 0.18)
 		super._start_wave()
 		if _current_room == Layout.THRONE:
 			_pending.clear()

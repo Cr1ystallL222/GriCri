@@ -5,10 +5,10 @@ shader_type canvas_item;
 // + rage blood pulse + low-HP heartbeat vignette, desaturation & edge chromatic aberration.
 
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_nearest;
-uniform float pixel_size : hint_range(1.0, 8.0, 0.5) = 1.5;
-uniform float color_levels : hint_range(4.0, 64.0, 1.0) = 40.0;
-uniform float dither_strength : hint_range(0.0, 1.5, 0.05) = 0.30;
-uniform float vignette_strength : hint_range(0.0, 1.0, 0.05) = 0.22;
+uniform float pixel_size : hint_range(1.0, 8.0, 0.25) = 1.0;
+uniform float color_levels : hint_range(4.0, 64.0, 1.0) = 56.0;
+uniform float dither_strength : hint_range(0.0, 1.5, 0.05) = 0.16;
+uniform float vignette_strength : hint_range(0.0, 1.0, 0.05) = 0.20;
 uniform float flash_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform vec3 flash_color : source_color = vec3(1.0, 0.85, 0.45);
 uniform float rage_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
@@ -29,20 +29,24 @@ float bayer4x4(ivec2 pos) {
 
 void fragment() {
 	vec2 viewport_size = 1.0 / SCREEN_PIXEL_SIZE;
-	vec2 low_res_size = max(vec2(1.0), floor(viewport_size / pixel_size));
-	vec2 grid_pos = floor(SCREEN_UV * low_res_size);
-	vec2 snapped_uv = (grid_pos + 0.5) / low_res_size;
+	vec2 sample_uv = SCREEN_UV;
+	vec2 grid_pos = floor(SCREEN_UV * viewport_size);
+	if (pixel_size > 1.01) {
+		vec2 low_res_size = max(vec2(1.0), floor(viewport_size / pixel_size));
+		grid_pos = floor(SCREEN_UV * low_res_size);
+		sample_uv = (grid_pos + 0.5) / low_res_size;
+	}
 
 	vec2 centered = SCREEN_UV * 2.0 - 1.0;
 	float dist2 = dot(centered, centered);
 
-	vec3 col = texture(screen_texture, snapped_uv).rgb;
+	vec3 col = texture(screen_texture, sample_uv).rgb;
 
 	// Subtle edge chromatic aberration when critically wounded
 	if (low_hp_intensity > 0.02) {
 		float ca_shift = low_hp_intensity * 0.006 * clamp(dist2, 0.0, 1.2);
-		float r = texture(screen_texture, clamp(snapped_uv + vec2(ca_shift, 0.0), vec2(0.0), vec2(1.0))).r;
-		float b = texture(screen_texture, clamp(snapped_uv - vec2(ca_shift, 0.0), vec2(0.0), vec2(1.0))).b;
+		float r = texture(screen_texture, clamp(sample_uv + vec2(ca_shift, 0.0), vec2(0.0), vec2(1.0))).r;
+		float b = texture(screen_texture, clamp(sample_uv - vec2(ca_shift, 0.0), vec2(0.0), vec2(1.0))).b;
 		col = vec3(r, col.g, b);
 	}
 

@@ -14,6 +14,8 @@ const Pose := preload("res://scenes/enemies/ember_king_pose.gd")
 const Meter := preload("res://scenes/ui/ember_king_meter.tscn")
 const WaveScript := preload("res://scenes/enemies/ember_wave.gd")
 const IntroCinematic := preload("res://scenes/player/boss_intro_cinematic.gd")
+const CHALK_SHADER: Shader = preload("res://shaders/chalk_telegraph.gdshader")
+const FIRE_SHADER: Shader = preload("res://shaders/ember_fire_wave.gdshader")
 
 const RISE_TIME: float = 4.55
 const BURST_RADIUS: float = 4.7
@@ -48,11 +50,13 @@ var _wave_fired: bool = false
 var _burst_shape := CylinderShape3D.new()
 var _ring: MeshInstance3D
 var _wave: MeshInstance3D
-var _wave_material := StandardMaterial3D.new()
-var _ring_material := StandardMaterial3D.new()
+var _wave_material := ShaderMaterial.new()
+var _ring_material := ShaderMaterial.new()
 var _meter: CanvasLayer
 var _intro_cinematic: IntroCinematic
 var _preplaced_intro: bool = false
+var _throne_seat_pos: Vector3 = Vector3.ZERO
+var _throne_stand_pos: Vector3 = Vector3.ZERO
 
 @onready var _king: Pose = $Limbs
 @onready var _hit_shape: CollisionShape3D = $Hitbox/CollisionShape3D
@@ -92,6 +96,12 @@ func _ready() -> void:
 
 func wait_on_throne() -> void:
 	_preplaced_intro = true
+	_throne_seat_pos = global_position
+	var fwd: Vector3 = -global_basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.01:
+		fwd = Vector3.BACK
+	_throne_stand_pos = Vector3(_throne_seat_pos.x, 0.04, _throne_seat_pos.z) + fwd.normalized() * 2.4
 	set_physics_process(false)
 	_start_emergence()
 
@@ -111,11 +121,14 @@ func _start_emergence() -> void:
 	_elapsed = 0.0
 	for part: Node in _limbs.get_children():
 		(part as HurtboxComponent).monitorable = false
-	if is_instance_valid(target):
+	if is_instance_valid(target) and not _preplaced_intro:
 		_face(target.global_position - global_position)
 	_king.position.y = 0.0 if _preplaced_intro else -2.45
-	_king.rise(0.0)
-	_king.appearance.set_heat(0.85)
+	if _preplaced_intro:
+		_king.throne_awaken(0.0)
+	else:
+		_king.rise(0.0)
+	_king.appearance.set_heat(0.32 if _preplaced_intro else 0.85)
 	_play_intro()
 
 
@@ -132,6 +145,8 @@ func _play_intro() -> void:
 func _on_intro_cinematic_finished() -> void:
 	if state != State.EMERGING:
 		return
+	if _preplaced_intro and _throne_stand_pos != Vector3.ZERO:
+		global_position = _throne_stand_pos
 	_king.position.y = 0.0
 	_king.rise(1.0)
 	for part: Node in _limbs.get_children():
@@ -144,14 +159,21 @@ func _advance_emergence() -> void:
 	var progress: float = minf(_elapsed / RISE_TIME, 1.0)
 	if is_instance_valid(_intro_cinematic):
 		progress = _intro_cinematic.get_emerge_progress()
-	if not _preplaced_intro:
+	if _preplaced_intro:
+		var step_fwd: float = smoothstep(0.46, 0.82, progress)
+		global_position = _throne_seat_pos.lerp(_throne_stand_pos, step_fwd)
+		_king.position.y = 0.0
+		_king.throne_awaken(progress)
+		_king.appearance.set_heat(0.28 + 0.72 * smoothstep(0.18, 0.85, progress))
+		_king.update_cloak(0.016, step_fwd * 0.6, 0.0, 0.0)
+	else:
 		var breach: float = smoothstep(0.04, 0.34, progress)
 		_king.position.y = lerpf(-2.45, 0.0, breach)
-	var rise: float = progress if _preplaced_intro else smoothstep(0.30, 0.96, progress)
-	_king.rise(rise)
-	_king.appearance.set_heat(0.35 + 0.65 * sin(clampf(progress, 0.0, 1.0) * PI))
-	_king.roar_intensity = smoothstep(0.76, 0.88, progress) * (1.0 - smoothstep(0.92, 1.0, progress))
-	if not _emergence_cued and progress >= 0.14:
+		var rise: float = smoothstep(0.30, 0.96, progress)
+		_king.rise(rise)
+		_king.appearance.set_heat(0.35 + 0.65 * sin(clampf(progress, 0.0, 1.0) * PI))
+		_king.roar_intensity = smoothstep(0.76, 0.88, progress) * (1.0 - smoothstep(0.92, 1.0, progress))
+	if not _emergence_cued and progress >= 0.20:
 		_emergence_cued = true
 		_sounds.play_emergence()
 
@@ -218,12 +240,14 @@ func _physics_process(delta: float) -> void:
 		var fade: float = 1.0 - smoothstep(0.0, 0.36, _elapsed - _contact_time()) if landed else 1.0
 		var charge: float = smoothstep(0.0, BURST_WINDUP, _elapsed) if state == State.WINDUP else 1.0
 		_ring.visible = fade > 0.0
-		_ring_material.albedo_color.a = (0.36 + charge * 0.48) * fade
-		_ring_material.emission_energy_multiplier = 0.8 + charge * 1.6 + (2.5 * fade if landed else 0.0)
+		_ring_material.set_shader_parameter("fill_progress", clampf(charge * 1.15, 0.05, 1.0))
+		_ring_material.set_shader_parameter("heat_mix", 0.20 + charge * 0.45)
+		_ring_material.set_shader_parameter("alpha_scale", (0.52 + charge * 0.30) * fade)
 		var wave_progress: float = smoothstep(0.0, 0.28, _elapsed - _contact_time()) if landed else 0.0
 		_wave.visible = landed and fade > 0.0
-		_wave.scale = Vector3(1, 0.75, 1) * lerpf(0.14, 1.08, wave_progress)
-		_wave_material.albedo_color.a = 0.92 * fade
+		_wave.scale = Vector3.ONE * lerpf(0.18, 1.10, wave_progress)
+		_wave_material.set_shader_parameter("alpha_scale", 0.72 * fade)
+		_wave_material.set_shader_parameter("heat_mix", 0.85)
 		_king.appearance.set_heat(maxf(charge * fade, 0.55))
 	else:
 		_ring.hide()
@@ -315,10 +339,13 @@ func _advance_boss_action(delta: float) -> void:
 				_trigger_slam_shockwave_fx(global_position, BURST_RADIUS * 1.15)
 				_deal_aoe_slam_damage(global_position, BURST_RADIUS * 0.85, data.attack_damage * 0.55)
 			_ring.visible = p >= 0.25 and p < 0.92
-			_ring_material.albedo_color.a = (1.0 - smoothstep(0.45, 0.92, p)) * 0.85
+			_ring_material.set_shader_parameter("fill_progress", smoothstep(0.25, 0.52, p))
+			_ring_material.set_shader_parameter("heat_mix", 0.55)
+			_ring_material.set_shader_parameter("alpha_scale", (1.0 - smoothstep(0.45, 0.92, p)) * 0.74)
 			_wave.visible = p >= 0.36 and p < 0.85
-			_wave.scale = Vector3(1, 0.85, 1) * lerpf(0.15, 1.25, smoothstep(0.36, 0.85, p))
-			_wave_material.albedo_color.a = (1.0 - smoothstep(0.36, 0.85, p)) * 0.95
+			_wave.scale = Vector3.ONE * lerpf(0.16, 1.25, smoothstep(0.36, 0.85, p))
+			_wave_material.set_shader_parameter("alpha_scale", (1.0 - smoothstep(0.36, 0.85, p)) * 0.76)
+			_wave_material.set_shader_parameter("heat_mix", 0.85)
 			if p >= 1.0:
 				_finish_boss_action()
 
@@ -334,9 +361,10 @@ func _advance_boss_action(delta: float) -> void:
 				_king.appearance.set_heat(0.55 + 0.45 * p0)
 				_king.update_cloak(delta, 0.35, 0.0, 0.0)
 				_ring.visible = true
-				_ring.global_position = Vector3(_leap_target.x, _leap_start.y + 0.05, _leap_target.z)
-				_ring_material.albedo_color.a = 0.25 + 0.55 * p0
-				_ring_material.emission_energy_multiplier = 1.1 + 1.4 * p0
+				_ring.global_position = Vector3(_leap_target.x, _leap_start.y + 0.04, _leap_target.z)
+				_ring_material.set_shader_parameter("fill_progress", smoothstep(0.0, 0.95, p0))
+				_ring_material.set_shader_parameter("heat_mix", 0.15 + 0.25 * p0)
+				_ring_material.set_shader_parameter("alpha_scale", 0.42 + 0.32 * p0)
 				_wave.hide()
 			elif _action_time < LEAP_TELEGRAPH + LEAP_FLIGHT:
 				var p1: float = (_action_time - LEAP_TELEGRAPH) / LEAP_FLIGHT
@@ -349,8 +377,10 @@ func _advance_boss_action(delta: float) -> void:
 				_king.appearance.set_heat(1.0)
 				_king.update_cloak(delta, 1.0, 1.0, 0.0)
 				_ring.visible = true
-				_ring.global_position = Vector3(_leap_target.x, _leap_start.y + 0.05, _leap_target.z)
-				_ring_material.albedo_color.a = 0.85
+				_ring.global_position = Vector3(_leap_target.x, _leap_start.y + 0.04, _leap_target.z)
+				_ring_material.set_shader_parameter("fill_progress", 1.0)
+				_ring_material.set_shader_parameter("heat_mix", 0.45 + 0.35 * p1)
+				_ring_material.set_shader_parameter("alpha_scale", 0.78)
 			else:
 				var p2: float = clampf((_action_time - LEAP_TELEGRAPH - LEAP_FLIGHT) / LEAP_RECOVER, 0.0, 1.0)
 				global_position = Vector3(_leap_target.x, _leap_start.y, _leap_target.z)
@@ -370,10 +400,11 @@ func _advance_boss_action(delta: float) -> void:
 				_king.update_cloak(delta, 0.2, 0.0, 0.0)
 				var fade: float = 1.0 - smoothstep(0.0, 0.72, p2)
 				_ring.visible = fade > 0.0
-				_ring_material.albedo_color.a = 0.85 * fade
+				_ring_material.set_shader_parameter("alpha_scale", 0.74 * fade)
 				_wave.visible = fade > 0.0
-				_wave.scale = Vector3(1, 0.85, 1) * lerpf(0.16, 1.15, smoothstep(0.0, 0.60, p2))
-				_wave_material.albedo_color.a = 0.95 * fade
+				_wave.scale = Vector3.ONE * lerpf(0.18, 1.18, smoothstep(0.0, 0.60, p2))
+				_wave_material.set_shader_parameter("alpha_scale", 0.76 * fade)
+				_wave_material.set_shader_parameter("heat_mix", 0.85)
 				if _action_time >= total:
 					_finish_boss_action()
 
@@ -459,7 +490,7 @@ func _deal_aoe_slam_damage(center: Vector3, radius: float, amount: float) -> voi
 	hurtbox.receive_hit(dmg)
 
 
-func _trigger_slam_shockwave_fx(center: Vector3, _radius: float = BURST_RADIUS) -> void:
+func _trigger_slam_shockwave_fx(center: Vector3, radius: float = BURST_RADIUS) -> void:
 	if is_instance_valid(target) and target.has_method("add_camera_shake"):
 		var dist: float = center.distance_to(target.global_position)
 		if dist < 16.0:
@@ -467,29 +498,127 @@ func _trigger_slam_shockwave_fx(center: Vector3, _radius: float = BURST_RADIUS) 
 	var root: Node = get_tree().current_scene
 	if root == null:
 		return
+
+	# 1. Вспышка жара на камне
+	var flash: OmniLight3D = OmniLight3D.new()
+	flash.light_color = Color(1.0, 0.44, 0.12)
+	flash.light_energy = 7.5
+	flash.omni_range = radius * 2.4
+	root.add_child(flash)
+	flash.global_position = center + Vector3(0.0, 0.7, 0.0)
+	var tw: Tween = root.create_tween()
+	tw.tween_property(flash, "light_energy", 0.0, 0.48)
+	tw.tween_callback(flash.queue_free)
+
+	# 2. Обломки камня от удара о пол
+	var rocks: CPUParticles3D = CPUParticles3D.new()
+	var rock_mesh: BoxMesh = BoxMesh.new()
+	rock_mesh.size = Vector3(0.20, 0.14, 0.18)
+	var rock_mat: StandardMaterial3D = StandardMaterial3D.new()
+	rock_mat.albedo_color = Color(0.28, 0.25, 0.26)
+	rock_mat.roughness = 0.95
+	rock_mesh.material = rock_mat
+	rocks.mesh = rock_mesh
+	rocks.amount = 26
+	rocks.one_shot = true
+	rocks.explosiveness = 0.95
+	rocks.lifetime = 0.95
+	rocks.direction = Vector3.UP
+	rocks.spread = 76.0
+	rocks.initial_velocity_min = 3.8
+	rocks.initial_velocity_max = 8.6
+	rocks.angular_velocity_min = -240.0
+	rocks.angular_velocity_max = 240.0
+	rocks.gravity = Vector3(0.0, -16.5, 0.0)
+	rocks.emitting = true
+	root.add_child(rocks)
+	rocks.global_position = center + Vector3(0.0, 0.18, 0.0)
+	get_tree().create_timer(1.4).timeout.connect(rocks.queue_free)
+
+	# 3. Кольцо густой пыли и пепла, расходящееся от удара булавы
+	var dust: CPUParticles3D = CPUParticles3D.new()
+	var dust_mesh: SphereMesh = SphereMesh.new()
+	dust_mesh.radius = 0.24
+	dust_mesh.height = 0.34
+	dust_mesh.radial_segments = 6
+	dust_mesh.rings = 4
+	var dust_mat: StandardMaterial3D = StandardMaterial3D.new()
+	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dust_mat.albedo_color = Color(0.24, 0.21, 0.20, 0.56)
+	dust_mat.roughness = 1.0
+	dust_mesh.material = dust_mat
+	dust.mesh = dust_mesh
+	dust.amount = 28
+	dust.one_shot = true
+	dust.explosiveness = 0.92
+	dust.lifetime = 0.85
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	dust.emission_ring_radius = 0.85
+	dust.emission_ring_inner_radius = 0.55
+	dust.emission_ring_height = 0.15
+	dust.direction = Vector3.UP
+	dust.spread = 88.0
+	dust.initial_velocity_min = 2.8
+	dust.initial_velocity_max = 6.2
+	dust.gravity = Vector3(0.0, -2.2, 0.0)
+	dust.scale_amount_min = 0.7
+	dust.scale_amount_max = 2.2
+	dust.emitting = true
+	root.add_child(dust)
+	dust.global_position = center + Vector3(0.0, 0.15, 0.0)
+	get_tree().create_timer(1.4).timeout.connect(dust.queue_free)
+
+	# 4. Раскалённые тонкие искры и тлеющие угли
 	var sparks: CPUParticles3D = CPUParticles3D.new()
 	var ember_mesh: BoxMesh = BoxMesh.new()
-	ember_mesh.size = Vector3(0.15, 0.15, 0.15)
+	ember_mesh.size = Vector3(0.06, 0.06, 0.12)
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.45, 0.08)
+	mat.albedo_color = Color(1.0, 0.62, 0.18)
 	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.34, 0.04)
-	mat.emission_energy_multiplier = 2.8
+	mat.emission = Color(1.0, 0.42, 0.06)
+	mat.emission_energy_multiplier = 3.2
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ember_mesh.material = mat
 	sparks.mesh = ember_mesh
-	sparks.amount = 44
+	sparks.amount = 52
 	sparks.one_shot = true
 	sparks.explosiveness = 0.96
-	sparks.lifetime = 0.72
+	sparks.lifetime = 0.78
 	sparks.direction = Vector3.UP
-	sparks.spread = 86.0
-	sparks.initial_velocity_min = 4.8
-	sparks.initial_velocity_max = 11.8
-	sparks.gravity = Vector3(0.0, -14.5, 0.0)
+	sparks.spread = 84.0
+	sparks.initial_velocity_min = 4.6
+	sparks.initial_velocity_max = 11.4
+	sparks.gravity = Vector3(0.0, -13.5, 0.0)
 	sparks.emitting = true
 	root.add_child(sparks)
-	sparks.global_position = center + Vector3(0.0, 0.25, 0.0)
-	get_tree().create_timer(1.25).timeout.connect(sparks.queue_free)
+	sparks.global_position = center + Vector3(0.0, 0.22, 0.0)
+	get_tree().create_timer(1.4).timeout.connect(sparks.queue_free)
+
+	# 5. Венец коротких языков шейдерного пламени в точке удара
+	var flare_root: Node3D = Node3D.new()
+	root.add_child(flare_root)
+	flare_root.global_position = center + Vector3(0.0, 0.04, 0.0)
+	var fmat: ShaderMaterial = ShaderMaterial.new()
+	fmat.shader = FIRE_SHADER
+	fmat.set_shader_parameter("intensity", 1.85)
+	fmat.set_shader_parameter("fade_alpha", 1.0)
+	for fi: int in 4:
+		var qm: QuadMesh = QuadMesh.new()
+		qm.size = Vector2(radius * 1.15, 1.35)
+		var fmi: MeshInstance3D = MeshInstance3D.new()
+		fmi.mesh = qm
+		fmi.material_override = fmat
+		fmi.position.y = 0.58
+		fmi.rotation.y = float(fi) * PI * 0.25
+		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flare_root.add_child(fmi)
+	var ftw: Tween = root.create_tween()
+	ftw.tween_method(func(v: float) -> void:
+		if is_instance_valid(flare_root):
+			fmat.set_shader_parameter("fade_alpha", v)
+			flare_root.scale = Vector3(1.0 + (1.0 - v) * 0.45, 0.65 + v * 0.45, 1.0 + (1.0 - v) * 0.45)
+	, 1.0, 0.0, 0.44)
+	ftw.tween_callback(flare_root.queue_free)
 
 
 func _change_state(next_state: State) -> void:
@@ -566,39 +695,38 @@ func _refresh_meter(current: float, maximum: float) -> void:
 
 
 func _build_ring() -> void:
-	var geometry := TorusMesh.new()
-	geometry.inner_radius = (BURST_RADIUS - 0.07) / scale.y
-	geometry.outer_radius = BURST_RADIUS / scale.y
-	geometry.rings = 64
-	geometry.ring_segments = 8
-	_ring_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_ring_material.albedo_color = Color(1.0, 0.29, 0.065, 0.45)
-	_ring_material.emission_enabled = true
-	_ring_material.emission = Color(1.0, 0.26, 0.036)
+	# Зернистый «меловой» круг-телеграф на полу (приглушённый, как начерченный мелом по камню!)
+	var diam: float = (BURST_RADIUS * 2.08) / scale.y
+	var disc := PlaneMesh.new()
+	disc.size = Vector2(diam, diam)
+	_ring_material.shader = CHALK_SHADER
+	_ring_material.set_shader_parameter("chalk_color", Color(0.74, 0.65, 0.54, 0.72))
+	_ring_material.set_shader_parameter("ember_tint", Color(0.72, 0.34, 0.16, 0.65))
+	_ring_material.set_shader_parameter("fill_progress", 1.0)
+	_ring_material.set_shader_parameter("heat_mix", 0.22)
+	_ring_material.set_shader_parameter("alpha_scale", 0.72)
+	_ring_material.set_shader_parameter("seed_offset", 0.17)
 	_ring = MeshInstance3D.new()
-	_ring.mesh = geometry
+	_ring.mesh = disc
 	_ring.material_override = _ring_material
-	_ring.position.y = 0.038
+	_ring.position.y = 0.032
 	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_ring)
 	_ring.hide()
 
-	var pulse := TorusMesh.new()
-	pulse.inner_radius = (BURST_RADIUS - 0.27) / scale.y
-	pulse.outer_radius = BURST_RADIUS / scale.y
-	pulse.rings = 64
-	pulse.ring_segments = 8
-	_wave_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_wave_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_wave_material.albedo_color = Color(1.0, 0.47, 0.12, 0.86)
-	_wave_material.emission_enabled = true
-	_wave_material.emission = Color(1.0, 0.28, 0.015)
-	_wave_material.emission_energy_multiplier = 1.85
+	var wave_disc := PlaneMesh.new()
+	wave_disc.size = Vector2(diam, diam)
+	_wave_material.shader = CHALK_SHADER
+	_wave_material.set_shader_parameter("chalk_color", Color(0.80, 0.56, 0.38, 0.75))
+	_wave_material.set_shader_parameter("ember_tint", Color(0.82, 0.38, 0.14, 0.75))
+	_wave_material.set_shader_parameter("fill_progress", 1.0)
+	_wave_material.set_shader_parameter("heat_mix", 0.85)
+	_wave_material.set_shader_parameter("alpha_scale", 0.76)
+	_wave_material.set_shader_parameter("seed_offset", 0.63)
 	_wave = MeshInstance3D.new()
-	_wave.mesh = pulse
+	_wave.mesh = wave_disc
 	_wave.material_override = _wave_material
-	_wave.position.y = 0.095
+	_wave.position.y = 0.052
 	_wave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_wave)
 	_wave.hide()

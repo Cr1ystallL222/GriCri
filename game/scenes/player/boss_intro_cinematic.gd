@@ -164,9 +164,16 @@ func _build_camera_and_light() -> void:
 	if right.length_squared() < 0.01:
 		right = Vector3.RIGHT
 
-	var ideal_start: Vector3 = _boss_origin + _boss_forward * 5.8 + right * 2.2 + Vector3(0.0, 1.05, 0.0)
-	var ideal_end: Vector3 = _boss_origin + _boss_forward * 6.4 - right * 1.4 + Vector3(0.0, 2.35, 0.0)
-	_cam_start_pos = _clamp_camera_to_world(_boss_origin + Vector3(0.0, 1.4, 0.0), ideal_start)
+	var ideal_start: Vector3
+	var ideal_end: Vector3
+	if _underground:
+		ideal_start = _boss_origin + _boss_forward * 5.8 + right * 2.2 + Vector3(0.0, 1.05, 0.0)
+		ideal_end = _boss_origin + _boss_forward * 6.4 - right * 1.4 + Vector3(0.0, 2.35, 0.0)
+	else:
+		# Тронный синематик: ракурс перед троном, охватывающий сидящего Короля и стоящую рядом булаву!
+		ideal_start = _boss_origin + _boss_forward * 5.2 + right * 1.8 + Vector3(0.0, 1.55, 0.0)
+		ideal_end = _boss_origin + _boss_forward * 7.6 - right * 1.1 + Vector3(0.0, 2.15, 0.0)
+	_cam_start_pos = _clamp_camera_to_world(_boss_origin + Vector3(0.0, 1.5, 0.0), ideal_start)
 	_cam_end_pos = _clamp_camera_to_world(_boss_origin + Vector3(0.0, 1.8, 0.0), ideal_end)
 	_cam.global_position = _cam_start_pos
 
@@ -306,11 +313,12 @@ func _process(delta: float) -> void:
 		var base_cam: Vector3 = _cam_start_pos.lerp(_cam_end_pos, cam_t)
 		var jitter: Vector3 = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * _shake
 		_cam.global_position = base_cam + jitter
-		var look_y: float = lerpf(0.65, 2.55, smoothstep(0.08, 0.88, ep))
-		var look_target: Vector3 = _boss_origin + Vector3(0.0, look_y, 0.0)
+		var look_y: float = lerpf(0.65, 2.55, smoothstep(0.08, 0.88, ep)) if _underground else lerpf(1.65, 2.30, smoothstep(0.25, 0.85, ep))
+		var focus_pos: Vector3 = _boss.global_position if is_instance_valid(_boss) else _boss_origin
+		var look_target: Vector3 = Vector3(focus_pos.x, _boss_origin.y + look_y, focus_pos.z)
 		if _cam.global_position.distance_squared_to(look_target) > 0.04:
 			_cam.look_at(look_target, Vector3.UP)
-		_cam.fov = lerpf(58.0, 50.0, cam_t)
+		_cam.fov = lerpf(56.0, 48.0, cam_t)
 
 		# Свет из огненного разлома вспыхивает при вырывании и мягко гаснет
 		if is_instance_valid(_breach_light):

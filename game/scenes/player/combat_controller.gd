@@ -26,7 +26,8 @@ enum AttackStyle {
 }
 
 const FALLEN_BLADE: WeaponData = preload("res://data/weapons/skeleton_blade.tres")
-const BLADE_PICKUP_RANGE: float = 3.4
+const MAX_WEAPON_SLOTS: int = 2
+const BLADE_PICKUP_RANGE: float = 3.8
 const BLADE_PICKUP_WORLD_MASK: int = 1
 const TWO_HANDED_IDS: Array[StringName] = [&"greataxe", &"warhammer"]
 const TROPHY_MAX_DURABILITY: int = 7
@@ -173,6 +174,13 @@ var _feedback_quality: StringName = &"none"
 var _feedback_timer: float = 0.0
 var _sway_offset: Vector2 = Vector2.ZERO
 var _draw_timer: float = 0.0
+var _stow_timer: float = 0.0
+var _pending_equip_slot: int = -1
+var _rhythm_missed_late_timer: float = 0.0
+var _glint_scan_timer: float = 0.0
+var _nearby_pickup_node: Node3D = null
+var _nearby_pickup_name: String = ""
+var _nearby_pickup_world_pos: Vector3 = Vector3.ZERO
 var _recoil_pos: Vector3 = Vector3.ZERO
 var _recoil_rot: Vector3 = Vector3.ZERO
 var _idle_time: float = 0.0
@@ -197,20 +205,18 @@ func _ready() -> void:
 	_apply_existing_run_modifiers()
 
 	if weapons.is_empty():
-		var default_paths: Array[String] = [
-			"res://data/weapons/short_sword.tres",
-			"res://data/weapons/greataxe.tres",
-			"res://data/weapons/rapier.tres",
-			"res://data/weapons/warhammer.tres",
-		]
-		for path: String in default_paths:
-			if ResourceLoader.exists(path):
-				var weapon_res: WeaponData = load(path) as WeaponData
-				if weapon_res != null:
-					weapons.append(weapon_res)
+		# Изначально у игрока только Короткий меч в слоте 1, слот 2 пустой (всего 2 слота!)
+		var sword_path: String = "res://data/weapons/short_sword.tres"
+		var start_sword: WeaponData = load(sword_path) as WeaponData if ResourceLoader.exists(sword_path) else null
+		weapons = [start_sword, null]
+	else:
+		while weapons.size() < MAX_WEAPON_SLOTS:
+			weapons.append(null)
+		if weapons.size() > MAX_WEAPON_SLOTS:
+			weapons.resize(MAX_WEAPON_SLOTS)
 
-	if not weapons.is_empty():
-		equip_weapon(0, false)
+	if weapons[0] != null:
+		_apply_equip_immediate(0, false)
 
 
 func setup(owner_player: PlayerController, spawner: GibSpawner, audio: CombatAudio = null) -> void:
@@ -237,13 +243,36 @@ func add_movement_impulse(pos_kick: Vector3, rot_kick: Vector3) -> void:
 
 
 func equip_weapon(index: int, play_sfx: bool = true) -> void:
-	if index < 0 or index >= weapons.size():
+	if index < 0 or index >= MAX_WEAPON_SLOTS or index >= weapons.size():
+		return
+	if weapons[index] == null:
+		return
+	if index == current_weapon_index and _pending_equip_slot < 0 and _viewmodel_instance != null:
 		return
 	if state in [CombatState.SWINGING, CombatState.EXECUTING, CombatState.RAPIER_SLOWMO]:
 		return
 
+	# Если в руке уже есть оружие — сначала с анимацией убираем его за спину, потом достаём новое!
+	if _viewmodel_instance != null and play_sfx:
+		_pending_equip_slot = index
+		_stow_timer = 0.22
+		_draw_timer = 0.0
+		_rhythm_active = false
+		_rhythm_locked = false
+		if combat_audio != null:
+			combat_audio.play(&"weapon_draw", -7.5, 0.08)
+		return
+
+	_apply_equip_immediate(index, play_sfx)
+
+
+func _apply_equip_immediate(index: int, play_sfx: bool = true) -> void:
+	if index < 0 or index >= weapons.size():
+		return
 	current_weapon_index = index
 	current_weapon = weapons[index]
+	_pending_equip_slot = -1
+	_stow_timer = 0.0
 
 	if _viewmodel_instance != null:
 		_viewmodel_instance.queue_free()
@@ -268,65 +297,161 @@ func equip_weapon(index: int, play_sfx: bool = true) -> void:
 
 
 func cycle_weapon(direction: int) -> void:
-	if weapons.size() <= 1:
-		return
-	var next_idx: int = posmod(current_weapon_index + direction, weapons.size())
-	equip_weapon(next_idx)
+	var other: int = posmod(current_weapon_index + direction, MAX_WEAPON_SLOTS)
+	if other < weapons.size() and weapons[other] != null:
+		equip_weapon(other, true)
 
 
 func recover_thrown_weapon(data: WeaponData) -> void:
 	if data == null:
 		return
-	if not weapons.has(data):
-		weapons.append(data)
-	if combat_audio != null:
-		combat_audio.play(&"weapon_draw", -4.0, 0.05)
-	if current_weapon == null:
-		equip_weapon(weapons.size() - 1, false)
+	_pickup_weapon_into_slots(data)
 
 
 func _physics_process(_delta: float) -> void:
-	if Input.is_action_just_pressed("interact") and state == CombatState.IDLE:
-		_try_pickup_fallen_enemy_weapon()
+	_scan_nearby_pickup()
+	if Input.is_action_just_pressed("interact") and state == CombatState.IDLE and _stow_timer <= 0.0:
+		_try_pickup_nearby_weapon()
 
 
-func _try_pickup_fallen_enemy_weapon() -> void:
+func _refresh_dropped_weapon_glints(delta: float) -> void:
+	_glint_scan_timer -= delta
+	if _glint_scan_timer <= 0.0:
+		_glint_scan_timer = 0.25
+		for drop: Node in get_tree().get_nodes_in_group(&"fallen_skeleton_blade"):
+			var body: Node3D = drop as Node3D
+			if body == null or body.is_queued_for_deletion() or body.has_meta(&"loot_glint_light"):
+				continue
+			var light: OmniLight3D = OmniLight3D.new()
+			light.name = "LootGlint"
+			light.light_color = Color(1.0, 0.84, 0.42)
+			light.light_energy = 1.6
+			light.omni_range = 3.2
+			body.add_child(light)
+			body.set_meta(&"loot_glint_light", light)
+			var sparks: CPUParticles3D = CPUParticles3D.new()
+			var sm: BoxMesh = BoxMesh.new()
+			sm.size = Vector3(0.032, 0.032, 0.032)
+			var smat: StandardMaterial3D = StandardMaterial3D.new()
+			smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			smat.albedo_color = Color(1.0, 0.88, 0.48)
+			smat.emission_enabled = true
+			smat.emission = Color(1.0, 0.82, 0.35)
+			smat.emission_energy_multiplier = 2.8
+			sm.material = smat
+			sparks.mesh = sm
+			sparks.amount = 8
+			sparks.lifetime = 0.95
+			sparks.direction = Vector3.UP
+			sparks.spread = 28.0
+			sparks.initial_velocity_min = 0.35
+			sparks.initial_velocity_max = 0.85
+			sparks.gravity = Vector3(0.0, 0.15, 0.0)
+			body.add_child(sparks)
+
+	var pulse: float = 1.25 + 0.85 * sin(_idle_time * 5.2)
+	for drop: Node in get_tree().get_nodes_in_group(&"fallen_skeleton_blade"):
+		var body: Node3D = drop as Node3D
+		if body != null and body.has_meta(&"loot_glint_light"):
+			var light: OmniLight3D = body.get_meta(&"loot_glint_light") as OmniLight3D
+			if is_instance_valid(light):
+				light.light_energy = pulse
+
+
+func _scan_nearby_pickup() -> void:
+	_nearby_pickup_node = null
+	_nearby_pickup_name = ""
 	var arena: Node = get_tree().current_scene
 	if arena == null or not is_instance_valid(player) or player.health_component.is_dead:
 		return
 
 	var player_pos: Vector3 = player.global_position + Vector3.UP * 0.9
 	var space: PhysicsDirectSpaceState3D = player.get_world_3d().direct_space_state
-	var best_body: RigidBody3D
 	var best_dist: float = BLADE_PICKUP_RANGE * BLADE_PICKUP_RANGE
+
 	for drop: Node in get_tree().get_nodes_in_group(&"fallen_skeleton_blade"):
-		var body: RigidBody3D = drop as RigidBody3D
+		var body: Node3D = drop as Node3D
 		if body == null or body.is_queued_for_deletion() or not arena.is_ancestor_of(body):
 			continue
-		var distance: float = player_pos.distance_squared_to(body.global_position)
-		if distance >= best_dist:
+		var d2: float = player_pos.distance_squared_to(body.global_position)
+		if d2 >= best_dist:
 			continue
-		var sight := PhysicsRayQueryParameters3D.create(player_pos, body.global_position, BLADE_PICKUP_WORLD_MASK)
+		var sight := PhysicsRayQueryParameters3D.create(player_pos, body.global_position + Vector3.UP * 0.15, BLADE_PICKUP_WORLD_MASK)
 		if not space.intersect_ray(sight).is_empty():
 			continue
-		best_body = body
-		best_dist = distance
-	if best_body == null:
+		best_dist = d2
+		_nearby_pickup_node = body
+		_nearby_pickup_name = FALLEN_BLADE.display_name
+		_nearby_pickup_world_pos = body.global_position
+
+	for drop2: Node in get_tree().get_nodes_in_group(&"dropped_player_weapon"):
+		var tw: ThrownWeapon = drop2 as ThrownWeapon
+		if tw == null or tw.is_queued_for_deletion() or tw.weapon_data == null or not arena.is_ancestor_of(tw):
+			continue
+		var d2: float = player_pos.distance_squared_to(tw.global_position)
+		if d2 >= best_dist:
+			continue
+		var sight := PhysicsRayQueryParameters3D.create(player_pos, tw.global_position + Vector3.UP * 0.15, BLADE_PICKUP_WORLD_MASK)
+		if not space.intersect_ray(sight).is_empty():
+			continue
+		best_dist = d2
+		_nearby_pickup_node = tw
+		_nearby_pickup_name = tw.weapon_data.display_name
+		_nearby_pickup_world_pos = tw.global_position
+
+
+func _try_pickup_nearby_weapon() -> void:
+	if not is_instance_valid(_nearby_pickup_node):
 		return
+	var picked_data: WeaponData = FALLEN_BLADE
+	if _nearby_pickup_node is ThrownWeapon:
+		picked_data = (_nearby_pickup_node as ThrownWeapon).weapon_data
+	elif picked_data.id == FALLEN_BLADE.id:
+		_trophy_durability = TROPHY_MAX_DURABILITY
 
-	var trophy_index: int = -1
-	for i: int in weapons.size():
-		if weapons[i] != null and weapons[i].id == FALLEN_BLADE.id:
-			trophy_index = i
-			break
-	if trophy_index < 0:
-		weapons.append(FALLEN_BLADE)
-		trophy_index = weapons.size() - 1
+	_nearby_pickup_node.queue_free()
+	_nearby_pickup_node = null
+	_pickup_weapon_into_slots(picked_data)
+	player.trigger_screen_flash(Color(0.95, 0.85, 0.55), 0.14)
 
-	_trophy_durability = TROPHY_MAX_DURABILITY
-	best_body.queue_free()
-	equip_weapon(trophy_index, true)
-	player.trigger_screen_flash(Color(0.95, 0.85, 0.55), 0.16)
+
+func _pickup_weapon_into_slots(picked_data: WeaponData) -> void:
+	if picked_data == null:
+		return
+	while weapons.size() < MAX_WEAPON_SLOTS:
+		weapons.append(null)
+
+	# 1. Если такое же оружие уже есть в одном из слотов (например, подняли свежий фальшион) — обновляем его
+	for i: int in MAX_WEAPON_SLOTS:
+		if weapons[i] != null and weapons[i].id == picked_data.id:
+			if picked_data.id == FALLEN_BLADE.id:
+				_trophy_durability = TROPHY_MAX_DURABILITY
+			equip_weapon(i, true)
+			return
+
+	# 2. Если есть пустой слот — текущее с анимацией убирается за спину, а новое кладётся в свободный слот и берётся в руку!
+	for i: int in MAX_WEAPON_SLOTS:
+		if weapons[i] == null:
+			weapons[i] = picked_data
+			equip_weapon(i, true)
+			return
+
+	# 3. Если оба слота заняты — выкидываем текущее оружие себе под ноги и берём новое в активный слот!
+	var old_weapon: WeaponData = weapons[current_weapon_index]
+	if old_weapon != null and get_tree().current_scene != null and player != null:
+		var drop: ThrownWeapon = ThrownWeapon.new()
+		get_tree().current_scene.add_child(drop)
+		var drop_pos: Vector3 = player.global_position - player.global_basis.z * 0.9 + Vector3(0.0, 0.16, 0.0)
+		drop.setup_drop(old_weapon, drop_pos, player, self)
+	weapons[current_weapon_index] = picked_data
+	if _viewmodel_instance != null:
+		_pending_equip_slot = current_weapon_index
+		_stow_timer = 0.20
+		_draw_timer = 0.0
+		if combat_audio != null:
+			combat_audio.play(&"weapon_draw", -7.5, 0.08)
+	else:
+		_apply_equip_immediate(current_weapon_index, true)
 
 
 func on_player_took_unblocked_hit() -> void:
@@ -418,6 +543,16 @@ func _process(delta: float) -> void:
 	_update_rage(delta)
 	_update_weapon_blood_decay(delta)
 	_update_ability_timers(delta)
+	_refresh_dropped_weapon_glints(delta)
+
+	if _stow_timer > 0.0:
+		_stow_timer = maxf(0.0, _stow_timer - delta)
+		if _stow_timer <= 0.0 and _pending_equip_slot >= 0:
+			_apply_equip_immediate(_pending_equip_slot, true)
+		_update_viewmodel_pose(delta)
+		_update_left_gauntlet_pose(delta)
+		return
+
 	_handle_weapon_switch_input()
 
 	if _throw_anim_timer > 0.0:
@@ -482,10 +617,6 @@ func _handle_weapon_switch_input() -> void:
 		equip_weapon(0)
 	elif Input.is_action_just_pressed("weapon_2"):
 		equip_weapon(1)
-	elif Input.is_action_just_pressed("weapon_3"):
-		equip_weapon(2)
-	elif Input.is_action_just_pressed("weapon_4"):
-		equip_weapon(3)
 
 
 func _process_recovering(delta: float) -> void:
@@ -503,7 +634,7 @@ func _process_recovering(delta: float) -> void:
 			# Спам ЛКМ до открытия ритм-окна срывает тайминг!
 			_rhythm_locked = true
 			_rhythm_active = false
-			_push_feedback("РАНО — МИМО РИТМА", &"miss")
+			_push_feedback("РАНО!", &"early")
 
 	_state_timer -= delta
 	if _state_timer <= 0.0:
@@ -526,37 +657,39 @@ func _process_idle_input() -> void:
 			elif _rhythm_elapsed < _rhythm_min:
 				_rhythm_locked = true
 				_rhythm_active = false
-				_push_feedback("РАНО — МИМО РИТМА", &"miss")
+				_push_feedback("РАНО!", &"early")
+		elif _rhythm_missed_late_timer > 0.0:
+			_rhythm_missed_late_timer = 0.0
+			_push_feedback("ПОЗДНО!", &"late")
 
 		# 2. Рывок-выпад: строго в тайминг на выходе из дэша (нельзя просто нажать Shift+ЛКМ одновременно!)
 		if player.is_dash_strike_window_open():
 			player.consume_dash_timing()
 			if _is_ability_ready(ABILITY_DASH_STRIKE):
 				_start_ability_cooldown(ABILITY_DASH_STRIKE, CD_DASH_STRIKE)
-				_push_feedback("ИДЕАЛЬНЫЙ РЫВОК-ВЫПАД!", &"perfect")
+				_push_feedback("ИДЕАЛЬНО!", &"perfect")
 				ability_triggered.emit(ABILITY_DASH_STRIKE, true)
 				_start_swing(false, AttackStyle.DASH_STRIKE)
 				return
-			else:
-				_push_feedback("РЫВОК-ВЫПАД НА КД (%.1fс)" % _get_ability_cd(ABILITY_DASH_STRIKE), &"cooldown")
 		elif player.is_dash_timing_too_early():
 			player.consume_dash_timing()
-			_push_feedback("РАНО — ЖДИ ВЫХОД ИЗ РЫВКА", &"miss")
+			_push_feedback("РАНО!", &"early")
+		elif player.is_dash_timing_too_late():
+			player.consume_dash_timing()
+			_push_feedback("ПОЗДНО!", &"late")
 
 		# 3. Удар в падении: строго на пике прыжка / при падении (нельзя просто спамить Space+ЛКМ!)
 		if player.is_jump_slam_window_open():
 			player.consume_jump_timing()
 			if _is_ability_ready(ABILITY_JUMP_SLAM):
 				_start_ability_cooldown(ABILITY_JUMP_SLAM, CD_JUMP_SLAM)
-				_push_feedback("ИДЕАЛЬНЫЙ УДАР В ПАДЕНИИ!", &"perfect")
+				_push_feedback("ИДЕАЛЬНО!", &"perfect")
 				ability_triggered.emit(ABILITY_JUMP_SLAM, true)
 				_start_swing(true, AttackStyle.JUMP_SLAM)
 				return
-			else:
-				_push_feedback("УДАР В ПАДЕНИИ НА КД (%.1fс)" % _get_ability_cd(ABILITY_JUMP_SLAM), &"cooldown")
 		elif player.is_jump_timing_too_early():
 			player.consume_jump_timing()
-			_push_feedback("РАНО — ЖДИ ПИК ПРЫЖКА", &"miss")
+			_push_feedback("РАНО!", &"early")
 			_start_swing(false, AttackStyle.NORMAL)
 			return
 
@@ -601,7 +734,7 @@ func _process_charging(delta: float) -> void:
 	# Авто-срыв при сильной передержке (чтобы нельзя было бесконечно бегать с зажатым топором)
 	if charge_ratio >= CHARGE_OVERHOLD_MAX and current_weapon.id != &"rapier":
 		if has_sweet and _is_ability_ready(sig_id):
-			_push_feedback("ПЕРЕДЕРЖАЛ — БЕЗ ВОЛНЫ", &"miss")
+			_push_feedback("ПОЗДНО!", &"late")
 		_start_swing(true, AttackStyle.NORMAL)
 		return
 
@@ -609,15 +742,15 @@ func _process_charging(delta: float) -> void:
 		if has_sweet and charge_ratio >= sweet_min and charge_ratio <= sweet_max:
 			if _is_ability_ready(sig_id):
 				_start_ability_cooldown(sig_id, float(sig.get("cooldown", 5.0)))
-				_push_feedback("ИДЕАЛЬНЫЙ ТАЙМИНГ: %s!" % str(sig.get("name", "")).to_upper(), &"perfect")
+				_push_feedback("ИДЕАЛЬНО!", &"perfect")
 				ability_triggered.emit(sig_id, true)
 				var style: AttackStyle = AttackStyle.SWEET_SPOT_HEAVY if current_weapon.id in TWO_HANDED_IDS else AttackStyle.SIGNATURE_FINISHER
 				_start_swing(true, style)
 				return
-			else:
-				_push_feedback("%s НА КД (%.1fс)" % [str(sig.get("name", "")).to_upper(), _get_ability_cd(sig_id)], &"cooldown")
 		elif has_sweet and charge_ratio > sweet_max and _is_ability_ready(sig_id):
-			_push_feedback("ПЕРЕДЕРЖАЛ — МИМО ЗОЛОТОЙ ЗОНЫ", &"miss")
+			_push_feedback("ПОЗДНО!", &"late")
+		elif has_sweet and charge_ratio >= 0.42 and charge_ratio < sweet_min and _is_ability_ready(sig_id):
+			_push_feedback("РАНО!", &"early")
 
 		var is_heavy: bool = charge_ratio >= 0.92
 		_start_swing(is_heavy, AttackStyle.NORMAL)
@@ -765,16 +898,18 @@ func _try_throw_current_weapon() -> void:
 	player.add_camera_shake(0.2)
 	_throw_anim_timer = 0.24
 
-	# Убираем брошенное оружие из инвентаря до подбора и переключаемся на следующее
-	weapons.remove_at(current_weapon_index)
+	# Освобождаем текущий слот после броска и переключаемся на второй, если он занят
+	weapons[current_weapon_index] = null
 	if _viewmodel_instance != null:
 		_viewmodel_instance.queue_free()
 		_viewmodel_instance = null
+	_vm_blood_mats.clear()
 	current_weapon = null
 
-	if not weapons.is_empty():
-		var next_idx: int = mini(current_weapon_index, weapons.size() - 1)
-		equip_weapon(next_idx, false)
+	for i: int in MAX_WEAPON_SLOTS:
+		if weapons[i] != null:
+			_apply_equip_immediate(i, true)
+			break
 
 
 func is_perfect_parry_active() -> bool:
@@ -1195,15 +1330,17 @@ func _consume_trophy_durability(hit_pos: Vector3, hurtbox: HurtboxComponent) -> 
 	melee_hitbox.set_active(false)
 	if weapon_trail != null:
 		weapon_trail.stop_trail()
-	weapons.remove_at(current_weapon_index)
+	weapons[current_weapon_index] = null
 	if _viewmodel_instance != null:
 		_viewmodel_instance.queue_free()
 		_viewmodel_instance = null
 	_vm_blood_mats.clear()
 	current_weapon = null
 	state = CombatState.IDLE
-	if not weapons.is_empty():
-		equip_weapon(0, true)
+	for i: int in MAX_WEAPON_SLOTS:
+		if weapons[i] != null:
+			_apply_equip_immediate(i, true)
+			break
 
 
 func _cache_weapon_blood_materials(root_node: Node3D) -> void:
@@ -1349,11 +1486,17 @@ func _update_viewmodel_pose(delta: float) -> void:
 	var target_pos: Vector3 = base_pos + walk_offset + Vector3(_sway_offset.x, _sway_offset.y + breathe_y, 0.0) + _recoil_pos
 	var target_rot: Vector3 = base_rot + walk_rot + Vector3(breathe_rot, _sway_offset.x * 1.4, -_sway_offset.x * 1.8) + _recoil_rot
 
-	# Анимация доставания оружия снизу
-	if _draw_timer > 0.0:
+	# Анимация убирания текущего оружия за спину (при подборе нового или переключении слота)
+	if _stow_timer > 0.0:
+		var sp: float = 1.0 - clampf(_stow_timer / 0.22, 0.0, 1.0)
+		var ease_s: float = sp * sp
+		target_pos += Vector3(0.32 * ease_s, 0.24 * ease_s, 0.34 * ease_s)
+		target_rot += Vector3(0.88 * ease_s, -0.58 * ease_s, -0.52 * ease_s)
+	# Анимация доставания нового оружия (из-за спины или с пола в руку)
+	elif _draw_timer > 0.0:
 		var dt: float = _draw_timer / 0.28
 		var ease_d: float = dt * dt
-		target_pos += Vector3(0.06 * ease_d, -0.42 * ease_d, 0.12 * ease_d)
+		target_pos += Vector3(0.08 * ease_d, -0.44 * ease_d, 0.14 * ease_d)
 		target_rot += Vector3(-0.75 * ease_d, 0.25 * ease_d, -0.3 * ease_d)
 
 	var pos_speed: float = 15.0
@@ -1597,11 +1740,15 @@ func _update_ability_timers(delta: float) -> void:
 		else:
 			_ability_cooldowns[k] = rem
 
+	if _rhythm_missed_late_timer > 0.0:
+		_rhythm_missed_late_timer = maxf(0.0, _rhythm_missed_late_timer - delta)
+
 	if _rhythm_active:
 		_rhythm_elapsed += delta
 		if _rhythm_elapsed > _rhythm_max:
 			_rhythm_active = false
 			_rhythm_locked = false
+			_rhythm_missed_late_timer = 0.28
 
 
 func _arm_rhythm_window_if_applicable() -> void:
@@ -1651,22 +1798,19 @@ func _try_trigger_rhythm_finisher() -> bool:
 			_ability_cooldowns[sig_id] = maxf(0.0, prev_cd - 1.5)
 			if float(_ability_cooldowns[sig_id]) <= 0.001:
 				_ability_cooldowns.erase(sig_id)
-			_push_feedback("ИДЕАЛЬНЫЙ ПРОКОЛ! КД -1.5с", &"perfect")
-		else:
-			_push_feedback("ИДЕАЛЬНЫЙ ПРОКОЛ!", &"perfect")
+		_push_feedback("ИДЕАЛЬНО!", &"perfect")
 		ability_triggered.emit(&"rapier_rhythm_thrust", true)
 		_start_swing(false, AttackStyle.SIGNATURE_FINISHER)
 		return true
 
 	if not _is_ability_ready(sig_id):
 		_rhythm_active = false
-		_push_feedback("%s НА КД (%.1fс)" % [str(sig.get("name", "")).to_upper(), _get_ability_cd(sig_id)], &"cooldown")
 		return false
 
 	_rhythm_active = false
 	_rhythm_locked = false
 	_start_ability_cooldown(sig_id, float(sig.get("cooldown", 4.5)))
-	_push_feedback("ИДЕАЛЬНЫЙ РИТМ: %s!" % str(sig.get("name", "")).to_upper(), &"perfect")
+	_push_feedback("ИДЕАЛЬНО!", &"perfect")
 	ability_triggered.emit(sig_id, true)
 	_start_swing(false, AttackStyle.SIGNATURE_FINISHER)
 	return true
@@ -1753,9 +1897,29 @@ func get_ability_hud_snapshot() -> Dictionary:
 		bar_in_sweet = jump_window_open
 		bar_label = "ПИК ПРЫЖКА! ЖМИ ЛКМ" if jump_window_open else "ВЗЛЁТ — ЖДИ ПИК..."
 
+	var slots_info: Array[Dictionary] = []
+	for i: int in MAX_WEAPON_SLOTS:
+		var w: WeaponData = weapons[i] if i < weapons.size() else null
+		var extra: String = ""
+		if w != null and w.id == FALLEN_BLADE.id:
+			extra = " (%d/%d)" % [_trophy_durability, TROPHY_MAX_DURABILITY]
+		slots_info.append({
+			"slot": i + 1,
+			"equipped": i == current_weapon_index and w != null,
+			"empty": w == null,
+			"id": w.id if w != null else &"",
+			"name": (w.display_name + extra) if w != null else "Пусто",
+		})
+
 	return {
 		"weapon_id": current_weapon.id if current_weapon != null else &"",
 		"weapon_name": current_weapon.display_name if current_weapon != null else "",
+		"weapon_slots": slots_info,
+		"pickup_prompt": {
+			"visible": is_instance_valid(_nearby_pickup_node) and state == CombatState.IDLE and _stow_timer <= 0.0,
+			"text": "[E] Поднять %s" % _nearby_pickup_name if not _nearby_pickup_name.is_empty() else "",
+			"world_pos": _nearby_pickup_world_pos,
+		},
 		"signature": {
 			"id": sig_id,
 			"name": str(sig.get("name", "Приём")),

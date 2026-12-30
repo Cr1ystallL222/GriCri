@@ -1,22 +1,24 @@
 class_name EmberWave
 extends Area3D
 
-## Огненная ударная волна Короля Тлеющих Углей: стелется по земле навстречу игроку,
-## не давая бесконечно кайтить босса назад. Можно перепрыгнуть, проскочить дэшем или заблокировать.
+## Стелющаяся по полу реалистичная огненная волна Короля Тлеющих Углей.
+## Низкий профиль (высота хитбокса 0.42 м) — уверенно перепрыгивается обычным прыжком (Пробел)!
 
 const WORLD_MASK: int = 1
 const PLAYER_HURTBOX_MASK: int = 1 << 4
+const FIRE_SHADER: Shader = preload("res://shaders/ember_fire_wave.gdshader")
 
 var owner_actor: Node3D
 var direction: Vector3 = Vector3.FORWARD
-var speed: float = 14.5
+var speed: float = 13.8
 var damage_amount: float = 18.0
-var lifetime: float = 2.0
+var lifetime: float = 2.1
 
 var _age: float = 0.0
 var _hit_done: bool = false
-var _crest: MeshInstance3D
-var _core: MeshInstance3D
+var _flame_root: Node3D
+var _fire_mats: Array[ShaderMaterial] = []
+var _floor_glow_mat: StandardMaterial3D
 var _light: OmniLight3D
 
 
@@ -27,11 +29,12 @@ func _ready() -> void:
 	monitorable = false
 	area_entered.connect(_on_area_entered)
 
+	# Низкий стелющийся хитбокс (верх на 0.42 м) — прыжок игрока поднимает ступни почти на 1.0 м!
 	var col: CollisionShape3D = CollisionShape3D.new()
 	var box: BoxShape3D = BoxShape3D.new()
-	box.size = Vector3(1.15, 0.92, 0.72)
+	box.size = Vector3(1.20, 0.42, 0.78)
 	col.shape = box
-	col.position = Vector3(0.0, 0.46, 0.0)
+	col.position = Vector3(0.0, 0.21, 0.0)
 	add_child(col)
 
 	_build_visuals()
@@ -40,61 +43,104 @@ func _ready() -> void:
 
 
 func _build_visuals() -> void:
-	var outer_mat: StandardMaterial3D = StandardMaterial3D.new()
-	outer_mat.albedo_color = Color(1.0, 0.34, 0.05, 0.92)
-	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	outer_mat.emission_enabled = true
-	outer_mat.emission = Color(1.0, 0.28, 0.03)
-	outer_mat.emission_energy_multiplier = 3.2
-	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flame_root = Node3D.new()
+	add_child(_flame_root)
 
-	var core_mat: StandardMaterial3D = StandardMaterial3D.new()
-	core_mat.albedo_color = Color(1.0, 0.85, 0.36, 1.0)
-	core_mat.emission_enabled = true
-	core_mat.emission = Color(1.0, 0.72, 0.22)
-	core_mat.emission_energy_multiplier = 4.5
-	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# 1. Раскалённая полоса тлеющих углей прямо на камне пола
+	_floor_glow_mat = StandardMaterial3D.new()
+	_floor_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_floor_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_floor_glow_mat.albedo_color = Color(0.95, 0.34, 0.06, 0.72)
+	_floor_glow_mat.emission_enabled = true
+	_floor_glow_mat.emission = Color(1.0, 0.30, 0.03)
+	_floor_glow_mat.emission_energy_multiplier = 2.0
+	var scorch: MeshInstance3D = MeshInstance3D.new()
+	var scorch_plane: PlaneMesh = PlaneMesh.new()
+	scorch_plane.size = Vector2(1.25, 1.35)
+	scorch.mesh = scorch_plane
+	scorch.material_override = _floor_glow_mat
+	scorch.position = Vector3(0.0, 0.03, 0.12)
+	_flame_root.add_child(scorch)
 
-	# Скошенный огненный гребень (как раскалённый серп пламени, ползущий по камням)
-	_crest = MeshInstance3D.new()
-	var prism: PrismMesh = PrismMesh.new()
-	prism.size = Vector3(1.18, 0.88, 0.42)
-	_crest.mesh = prism
-	_crest.material_override = outer_mat
-	_crest.position = Vector3(0.0, 0.42, 0.0)
-	_crest.rotation_degrees = Vector3(-16.0, 0.0, 0.0)
-	add_child(_crest)
+	# 2. Многослойный объёмный веер реалистичного шейдерного пламени (5 перекрещённых плоскостей!)
+	var configs: Array[Dictionary] = [
+		{"pos": Vector3(0.0, 0.40, 0.0),   "rot": Vector3(-14.0, 0.0, 0.0),   "size": Vector2(1.38, 0.82), "off": 0.0},
+		{"pos": Vector3(-0.34, 0.33, 0.12),"rot": Vector3(-10.0, 26.0, 6.0),  "size": Vector2(0.96, 0.68), "off": 1.7},
+		{"pos": Vector3(0.34, 0.33, 0.12), "rot": Vector3(-10.0, -26.0, -6.0),"size": Vector2(0.96, 0.68), "off": 3.1},
+		{"pos": Vector3(0.0, 0.35, 0.24),  "rot": Vector3(-8.0, 72.0, 0.0),   "size": Vector2(1.10, 0.72), "off": 4.4},
+		{"pos": Vector3(0.0, 0.35, 0.24),  "rot": Vector3(-8.0, -72.0, 0.0),  "size": Vector2(1.10, 0.72), "off": 5.9},
+	]
+	for cfg: Dictionary in configs:
+		var mat: ShaderMaterial = ShaderMaterial.new()
+		mat.shader = FIRE_SHADER
+		mat.set_shader_parameter("time_offset", float(cfg["off"]))
+		mat.set_shader_parameter("fade_alpha", 1.0)
+		mat.set_shader_parameter("intensity", 2.0)
+		_fire_mats.append(mat)
 
-	_core = MeshInstance3D.new()
-	var inner_prism: PrismMesh = PrismMesh.new()
-	inner_prism.size = Vector3(0.76, 0.54, 0.24)
-	_core.mesh = inner_prism
-	_core.material_override = core_mat
-	_core.position = Vector3(0.0, 0.30, -0.06)
-	_core.rotation_degrees = Vector3(-16.0, 0.0, 0.0)
-	add_child(_core)
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		var q: QuadMesh = QuadMesh.new()
+		q.size = cfg["size"] as Vector2
+		mi.mesh = q
+		mi.material_override = mat
+		mi.position = cfg["pos"] as Vector3
+		mi.rotation_degrees = cfg["rot"] as Vector3
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_flame_root.add_child(mi)
 
-	# Шлейф горящих угольков
+	# 3. Реалистичный тёмный пепельный дым над пламенем
+	var smoke: CPUParticles3D = CPUParticles3D.new()
+	var sm_mesh: SphereMesh = SphereMesh.new()
+	sm_mesh.radius = 0.15
+	sm_mesh.height = 0.24
+	sm_mesh.radial_segments = 6
+	sm_mesh.rings = 4
+	var sm_mat: StandardMaterial3D = StandardMaterial3D.new()
+	sm_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm_mat.albedo_color = Color(0.10, 0.08, 0.08, 0.44)
+	sm_mat.roughness = 1.0
+	sm_mesh.material = sm_mat
+	smoke.mesh = sm_mesh
+	smoke.amount = 18
+	smoke.lifetime = 0.62
+	smoke.direction = Vector3(0.0, 1.0, 0.5)
+	smoke.spread = 32.0
+	smoke.initial_velocity_min = 0.8
+	smoke.initial_velocity_max = 2.0
+	smoke.gravity = Vector3(0.0, 1.4, 0.0)
+	smoke.scale_amount_min = 0.6
+	smoke.scale_amount_max = 1.65
+	smoke.position = Vector3(0.0, 0.36, 0.22)
+	add_child(smoke)
+
+	# 4. Мелкие летящие искры и раскалённый пепел
 	var sparks: CPUParticles3D = CPUParticles3D.new()
 	var sp_mesh: BoxMesh = BoxMesh.new()
-	sp_mesh.size = Vector3(0.08, 0.08, 0.08)
-	sp_mesh.material = core_mat
+	sp_mesh.size = Vector3(0.045, 0.045, 0.085)
+	var sp_mat: StandardMaterial3D = StandardMaterial3D.new()
+	sp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sp_mat.albedo_color = Color(1.0, 0.72, 0.24)
+	sp_mat.emission_enabled = true
+	sp_mat.emission = Color(1.0, 0.55, 0.12)
+	sp_mat.emission_energy_multiplier = 3.2
+	sp_mesh.material = sp_mat
 	sparks.mesh = sp_mesh
-	sparks.amount = 22
-	sparks.lifetime = 0.42
-	sparks.direction = Vector3(0.0, 0.8, 1.0)
-	sparks.spread = 36.0
-	sparks.initial_velocity_min = 1.6
-	sparks.initial_velocity_max = 4.2
-	sparks.gravity = Vector3(0.0, -5.0, 0.0)
-	sparks.position = Vector3(0.0, 0.25, 0.0)
+	sparks.amount = 30
+	sparks.lifetime = 0.48
+	sparks.direction = Vector3(0.0, 0.9, 0.9)
+	sparks.spread = 42.0
+	sparks.initial_velocity_min = 2.0
+	sparks.initial_velocity_max = 5.0
+	sparks.gravity = Vector3(0.0, -4.5, 0.0)
+	sparks.position = Vector3(0.0, 0.22, 0.05)
 	add_child(sparks)
 
+	# 5. Тёплое мерцающее освещение камней под волной
 	_light = OmniLight3D.new()
-	_light.light_color = Color(1.0, 0.42, 0.10)
-	_light.light_energy = 3.2
-	_light.omni_range = 5.5
-	_light.position = Vector3(0.0, 0.55, 0.0)
+	_light.light_color = Color(1.0, 0.42, 0.12)
+	_light.light_energy = 2.6
+	_light.omni_range = 5.2
+	_light.position = Vector3(0.0, 0.45, 0.0)
 	add_child(_light)
 
 
@@ -106,8 +152,8 @@ func _physics_process(delta: float) -> void:
 
 	var step: Vector3 = direction.normalized() * speed * delta
 	var ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
-		global_position + Vector3.UP * 0.45,
-		global_position + Vector3.UP * 0.45 + step * 1.4,
+		global_position + Vector3.UP * 0.35,
+		global_position + Vector3.UP * 0.35 + step * 1.4,
 		WORLD_MASK
 	)
 	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
@@ -116,12 +162,15 @@ func _physics_process(delta: float) -> void:
 
 	global_position += step
 
-	# Живая пульсация высоты и затухание в конце полёта
-	var fade: float = 1.0 - smoothstep(lifetime - 0.35, lifetime, _age)
-	var pulse: float = 1.0 + 0.14 * sin(_age * 26.0)
-	_crest.scale = Vector3(1.0 + _age * 0.32, pulse * fade, 1.0)
-	_core.scale = Vector3(1.0 + _age * 0.25, pulse * fade, 1.0)
-	_light.light_energy = 3.2 * fade
+	var fade: float = 1.0 - smoothstep(lifetime - 0.38, lifetime, _age)
+	var grow: float = 1.0 + _age * 0.24
+	_flame_root.scale = Vector3(grow, clampf(0.85 + _age * 0.35, 0.85, 1.12), 1.0)
+	for mat: ShaderMaterial in _fire_mats:
+		mat.set_shader_parameter("fade_alpha", fade)
+	if _floor_glow_mat != null:
+		_floor_glow_mat.albedo_color.a = 0.72 * fade
+	if _light != null:
+		_light.light_energy = (2.4 + 0.5 * sin(_age * 28.0)) * fade
 
 
 func _on_area_entered(area: Area3D) -> void:
@@ -132,11 +181,16 @@ func _on_area_entered(area: Area3D) -> void:
 		return
 	if is_instance_valid(owner_actor) and hurtbox.owner_actor == owner_actor:
 		return
+	# Гарантированная возможность перепрыгнуть огненную волну: если ступни игрока подняты над волной — пролетает мимо!
+	if hurtbox.owner_actor is Node3D:
+		var feet_y: float = (hurtbox.owner_actor as Node3D).global_position.y
+		if feet_y >= global_position.y + 0.44:
+			return
 	_hit_done = true
 	var dmg: DamageData = DamageData.new()
 	dmg.amount = damage_amount
-	dmg.knockback_force = 6.5
-	dmg.hit_point = global_position + Vector3.UP * 0.5
+	dmg.knockback_force = 6.0
+	dmg.hit_point = global_position + Vector3.UP * 0.35
 	dmg.hit_normal = -direction.normalized()
 	dmg.is_heavy = false
 	dmg.can_dismember = false

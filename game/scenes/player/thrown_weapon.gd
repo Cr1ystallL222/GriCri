@@ -54,6 +54,31 @@ func setup_throw(
 		look_at(origin + direction.normalized(), up)
 
 
+func setup_drop(
+	data: WeaponData,
+	pos: Vector3,
+	owner_player: PlayerController,
+	controller: CombatController
+) -> void:
+	weapon_data = data
+	source_player = owner_player
+	combat_controller = controller
+	global_position = pos
+	_visual_pivot = Node3D.new()
+	add_child(_visual_pivot)
+	if weapon_data != null and weapon_data.viewmodel_scene != null:
+		var inst: Node = weapon_data.viewmodel_scene.instantiate()
+		if inst is Node3D:
+			_visual_pivot.add_child(inst as Node3D)
+			(inst as Node3D).rotation_degrees = Vector3(90.0, randf_range(-40.0, 40.0), 0.0)
+	_beacon = OmniLight3D.new()
+	_beacon.light_color = Color(1.0, 0.80, 0.38)
+	_beacon.light_energy = 1.6
+	_beacon.omni_range = 3.6
+	add_child(_beacon)
+	_lodge(pos)
+
+
 func _physics_process(delta: float) -> void:
 	_age += delta
 	if _lodged:
@@ -136,6 +161,8 @@ func _lodge(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	_lodged = true
 	_age = 0.0
+	if not is_in_group(&"dropped_player_weapon"):
+		add_to_group(&"dropped_player_weapon")
 
 
 func _check_pickup() -> void:
@@ -143,12 +170,6 @@ func _check_pickup() -> void:
 		queue_free()
 		return
 
-	# Лёгкое пульсирующее свечение, чтобы оружие было легко найти в тёмной крипте
+	# Яркое мерцающее свечение, чтобы оружие было отлично видно в тёмной крипте
 	if _beacon != null:
-		_beacon.light_energy = 1.0 + 0.5 * sin(_age * 5.0)
-
-	var dist: float = global_position.distance_to(source_player.global_position + Vector3(0.0, 0.9, 0.0))
-	var wants_interact: bool = Input.is_action_just_pressed("interact") and dist <= 3.4
-	if dist <= 1.85 or wants_interact:
-		combat_controller.recover_thrown_weapon(weapon_data)
-		queue_free()
+		_beacon.light_energy = 1.35 + 0.85 * sin(_age * 5.2)

@@ -1,25 +1,28 @@
 class_name AbilityTimingHUD
 extends CanvasLayer
 
-## Временный примитивный HUD-прототип таймингов, Sweet Spot зарядки и КД способностей оружия.
-## Читает исключительно CombatController.get_ability_hud_snapshot(), чтобы Dev 2 мог
-## позже заменить этот слой полноценным готическим интерфейсом в scenes/ui/hud.tscn.
+## Временный примитивный HUD (зона Dev 1):
+##  - Снизу по центру: 3 компактных таймера КД способностей (без центральной полоски таймингов!).
+##  - Падающие вниз и исчезающие надписи РАНО! / ПОЗДНО! / ИДЕАЛЬНО! на месте старого индикатора.
+##  - Справа внизу: 2 примитивных слота оружия ([1] и [2]).
+##  - В 3D-проекции над выпавшим оружием: прикреплённый бейджик [E] Поднять <название>.
 
 var _combat: CombatController = null
 
-var _timing_box: Control = null
-var _timing_label: Label = null
-var _timing_track: ColorRect = null
-var _timing_sweet: ColorRect = null
-var _timing_fill: ColorRect = null
-var _timing_cursor: ColorRect = null
-var _feedback_label: Label = null
-
+var _root: Control = null
 var _slot_nodes: Array[Dictionary] = []
+var _weapon_slot_nodes: Array[Dictionary] = []
+var _pickup_badge: PanelContainer = null
+var _pickup_label: Label = null
+var _falling_popups: Array[Dictionary] = []
 
 
 func setup(combat_controller: CombatController) -> void:
+	if _combat != null and is_instance_valid(_combat) and _combat.timing_feedback.is_connected(_on_timing_feedback):
+		_combat.timing_feedback.disconnect(_on_timing_feedback)
 	_combat = combat_controller
+	if _combat != null:
+		_combat.timing_feedback.connect(_on_timing_feedback)
 
 
 func _ready() -> void:
@@ -28,126 +31,92 @@ func _ready() -> void:
 
 
 func _build_ui() -> void:
-	var root: Control = Control.new()
-	root.name = "Root"
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(root)
+	_root = Control.new()
+	_root.name = "Root"
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
 
-	# 1. Центральная полоска тайминга / Sweet Spot (появляется только при зарядке или открытом окне)
-	_timing_box = Control.new()
-	_timing_box.name = "TimingBarBox"
-	_timing_box.anchor_left = 0.5
-	_timing_box.anchor_right = 0.5
-	_timing_box.anchor_top = 0.5
-	_timing_box.anchor_bottom = 0.5
-	_timing_box.offset_left = -125.0
-	_timing_box.offset_right = 125.0
-	_timing_box.offset_top = 56.0
-	_timing_box.offset_bottom = 96.0
-	_timing_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_timing_box.visible = false
-	root.add_child(_timing_box)
+	# 1. Прикреплённый в 3D-координатах бейджик подбора оружия: [E] Поднять <название>
+	_pickup_badge = PanelContainer.new()
+	_pickup_badge.name = "PickupBadge"
+	_pickup_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pickup_badge.visible = false
+	var pstyle: StyleBoxFlat = StyleBoxFlat.new()
+	pstyle.bg_color = Color(0.06, 0.05, 0.06, 0.88)
+	pstyle.border_width_left = 2
+	pstyle.border_width_right = 2
+	pstyle.border_width_top = 2
+	pstyle.border_width_bottom = 2
+	pstyle.border_color = Color(0.95, 0.78, 0.34, 0.96)
+	pstyle.content_margin_left = 10.0
+	pstyle.content_margin_right = 10.0
+	pstyle.content_margin_top = 4.0
+	pstyle.content_margin_bottom = 4.0
+	_pickup_badge.add_theme_stylebox_override("panel", pstyle)
+	_root.add_child(_pickup_badge)
 
-	_timing_label = Label.new()
-	_timing_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_timing_label.offset_bottom = 18.0
-	_timing_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_timing_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_timing_label.add_theme_font_size_override("font_size", 12)
-	_timing_label.add_theme_color_override("font_color", Color(0.95, 0.88, 0.72))
-	_timing_label.add_theme_color_override("font_outline_color", Color(0.04, 0.03, 0.03))
-	_timing_label.add_theme_constant_override("outline_size", 4)
-	_timing_box.add_child(_timing_label)
+	_pickup_label = Label.new()
+	_pickup_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pickup_label.add_theme_font_size_override("font_size", 13)
+	_pickup_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.72))
+	_pickup_label.add_theme_color_override("font_outline_color", Color(0.04, 0.03, 0.03))
+	_pickup_label.add_theme_constant_override("outline_size", 3)
+	_pickup_badge.add_child(_pickup_label)
 
-	var track_border: ColorRect = ColorRect.new()
-	track_border.position = Vector2(10.0, 20.0)
-	track_border.size = Vector2(230.0, 14.0)
-	track_border.color = Color(0.28, 0.24, 0.20, 0.92)
-	track_border.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_timing_box.add_child(track_border)
-
-	_timing_track = ColorRect.new()
-	_timing_track.position = Vector2(2.0, 2.0)
-	_timing_track.size = Vector2(226.0, 10.0)
-	_timing_track.color = Color(0.06, 0.06, 0.07, 0.95)
-	_timing_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	track_border.add_child(_timing_track)
-
-	_timing_sweet = ColorRect.new()
-	_timing_sweet.position = Vector2.ZERO
-	_timing_sweet.size = Vector2(0.0, 10.0)
-	_timing_sweet.color = Color(0.98, 0.76, 0.20, 0.52)
-	_timing_sweet.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_timing_track.add_child(_timing_sweet)
-
-	_timing_fill = ColorRect.new()
-	_timing_fill.position = Vector2.ZERO
-	_timing_fill.size = Vector2(0.0, 10.0)
-	_timing_fill.color = Color(0.76, 0.78, 0.84, 0.85)
-	_timing_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_timing_track.add_child(_timing_fill)
-
-	_timing_cursor = ColorRect.new()
-	_timing_cursor.position = Vector2(0.0, -2.0)
-	_timing_cursor.size = Vector2(3.0, 14.0)
-	_timing_cursor.color = Color(1.0, 0.98, 0.90, 1.0)
-	_timing_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_timing_track.add_child(_timing_cursor)
-
-	# 2. Короткий фидбэк тайминга под полоской
-	_feedback_label = Label.new()
-	_feedback_label.name = "TimingFeedback"
-	_feedback_label.anchor_left = 0.5
-	_feedback_label.anchor_right = 0.5
-	_feedback_label.anchor_top = 0.5
-	_feedback_label.anchor_bottom = 0.5
-	_feedback_label.offset_left = -190.0
-	_feedback_label.offset_right = 190.0
-	_feedback_label.offset_top = 98.0
-	_feedback_label.offset_bottom = 122.0
-	_feedback_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_feedback_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_feedback_label.add_theme_font_size_override("font_size", 14)
-	_feedback_label.add_theme_color_override("font_outline_color", Color(0.04, 0.03, 0.03))
-	_feedback_label.add_theme_constant_override("outline_size", 4)
-	_feedback_label.visible = false
-	root.add_child(_feedback_label)
-
-	# 3. Нижняя панель 3-х слотов КД способностей (внизу по центру — не пересекается с HUD Dev 2)
+	# 2. Нижняя панель 3-х таймеров КД способностей (внизу по центру)
 	var bar_holder: HBoxContainer = HBoxContainer.new()
 	bar_holder.name = "AbilityBar"
 	bar_holder.anchor_left = 0.5
 	bar_holder.anchor_right = 0.5
 	bar_holder.anchor_top = 1.0
 	bar_holder.anchor_bottom = 1.0
-	bar_holder.offset_left = -242.0
-	bar_holder.offset_right = 242.0
-	bar_holder.offset_top = -84.0
+	bar_holder.offset_left = -228.0
+	bar_holder.offset_right = 228.0
+	bar_holder.offset_top = -72.0
 	bar_holder.offset_bottom = -14.0
 	bar_holder.alignment = BoxContainer.ALIGNMENT_CENTER
 	bar_holder.add_theme_constant_override("separation", 8)
 	bar_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(bar_holder)
+	_root.add_child(bar_holder)
 
 	_slot_nodes.clear()
 	for i: int in 3:
 		_slot_nodes.append(_create_ability_slot(bar_holder, i))
 
+	# 3. 2 примитивных слота оружия (справа внизу)
+	var w_holder: VBoxContainer = VBoxContainer.new()
+	w_holder.name = "WeaponSlots"
+	w_holder.anchor_left = 1.0
+	w_holder.anchor_right = 1.0
+	w_holder.anchor_top = 1.0
+	w_holder.anchor_bottom = 1.0
+	w_holder.offset_left = -224.0
+	w_holder.offset_right = -20.0
+	w_holder.offset_top = -92.0
+	w_holder.offset_bottom = -14.0
+	w_holder.add_theme_constant_override("separation", 6)
+	w_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(w_holder)
+
+	_weapon_slot_nodes.clear()
+	for wi: int in 2:
+		_weapon_slot_nodes.append(_create_weapon_slot(w_holder, wi))
+
 
 func _create_ability_slot(parent: Control, index: int) -> Dictionary:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.name = "Slot%d" % index
-	panel.custom_minimum_size = Vector2(156.0, 68.0)
+	panel.custom_minimum_size = Vector2(146.0, 56.0)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.07, 0.06, 0.07, 0.86)
+	style.bg_color = Color(0.07, 0.06, 0.07, 0.84)
 	style.border_width_left = 2
 	style.border_width_right = 2
 	style.border_width_top = 2
 	style.border_width_bottom = 2
-	style.border_color = Color(0.32, 0.28, 0.24, 0.95)
+	style.border_color = Color(0.32, 0.28, 0.24, 0.92)
 	style.content_margin_left = 6.0
 	style.content_margin_right = 6.0
 	style.content_margin_top = 4.0
@@ -156,7 +125,7 @@ func _create_ability_slot(parent: Control, index: int) -> Dictionary:
 	parent.add_child(panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 2)
+	vbox.add_theme_constant_override("separation", 3)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(vbox)
 
@@ -179,24 +148,17 @@ func _create_ability_slot(parent: Control, index: int) -> Dictionary:
 	top_row.add_child(status_lbl)
 
 	var bar_bg: ColorRect = ColorRect.new()
-	bar_bg.custom_minimum_size = Vector2(140.0, 9.0)
+	bar_bg.custom_minimum_size = Vector2(130.0, 8.0)
 	bar_bg.color = Color(0.03, 0.03, 0.04, 0.95)
 	bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(bar_bg)
 
 	var bar_fill: ColorRect = ColorRect.new()
 	bar_fill.position = Vector2.ZERO
-	bar_fill.size = Vector2(140.0, 9.0)
+	bar_fill.size = Vector2(130.0, 8.0)
 	bar_fill.color = Color(0.36, 0.72, 0.42, 0.95)
 	bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar_bg.add_child(bar_fill)
-
-	var hint_lbl: Label = Label.new()
-	hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_lbl.clip_text = true
-	hint_lbl.add_theme_font_size_override("font_size", 9)
-	hint_lbl.add_theme_color_override("font_color", Color(0.66, 0.64, 0.62))
-	vbox.add_child(hint_lbl)
 
 	return {
 		"panel": panel,
@@ -205,108 +167,164 @@ func _create_ability_slot(parent: Control, index: int) -> Dictionary:
 		"status": status_lbl,
 		"bar_bg": bar_bg,
 		"bar_fill": bar_fill,
-		"hint": hint_lbl,
 	}
 
 
-func _process(_delta: float) -> void:
+func _create_weapon_slot(parent: Control, index: int) -> Dictionary:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.name = "WeaponSlot%d" % (index + 1)
+	panel.custom_minimum_size = Vector2(204.0, 34.0)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.06, 0.07, 0.84)
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.30, 0.26, 0.22, 0.90)
+	style.content_margin_left = 8.0
+	style.content_margin_right = 8.0
+	style.content_margin_top = 4.0
+	style.content_margin_bottom = 4.0
+	panel.add_theme_stylebox_override("panel", style)
+	parent.add_child(panel)
+
+	var hbox: HBoxContainer = HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 8)
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(hbox)
+
+	var key_lbl: Label = Label.new()
+	key_lbl.text = "[%d]" % (index + 1)
+	key_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	key_lbl.add_theme_font_size_override("font_size", 12)
+	key_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.36))
+	hbox.add_child(key_lbl)
+
+	var name_lbl: Label = Label.new()
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_lbl.clip_text = true
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_lbl.add_theme_font_size_override("font_size", 12)
+	name_lbl.add_theme_color_override("font_color", Color(0.92, 0.88, 0.82))
+	hbox.add_child(name_lbl)
+
+	return {
+		"style": style,
+		"key": key_lbl,
+		"name": name_lbl,
+	}
+
+
+func _on_timing_feedback(label_text: String, quality: StringName) -> void:
+	if _root == null or label_text.is_empty():
+		return
+	var lbl: Label = Label.new()
+	lbl.text = label_text
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.add_theme_font_size_override("font_size", 22 if quality == &"perfect" else 18)
+	lbl.add_theme_color_override("font_outline_color", Color(0.04, 0.02, 0.02))
+	lbl.add_theme_constant_override("outline_size", 5)
+	match quality:
+		&"perfect":
+			lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
+		&"early":
+			lbl.add_theme_color_override("font_color", Color(0.96, 0.42, 0.32))
+		&"late":
+			lbl.add_theme_color_override("font_color", Color(0.84, 0.44, 0.56))
+		_:
+			lbl.add_theme_color_override("font_color", Color(0.86, 0.82, 0.74))
+
+	var vp_size: Vector2 = get_viewport().get_visible_rect().size
+	lbl.size = Vector2(280.0, 32.0)
+	var start_pos: Vector2 = Vector2(vp_size.x * 0.5 - 140.0 + randf_range(-12.0, 12.0), vp_size.y * 0.5 + 48.0)
+	lbl.position = start_pos
+	_root.add_child(lbl)
+
+	_falling_popups.append({
+		"node": lbl,
+		"vy": -36.0 if quality == &"perfect" else -12.0,
+		"age": 0.0,
+		"life": 0.95,
+	})
+
+
+func _process(delta: float) -> void:
+	var real_dt: float = delta / maxf(Engine.time_scale, 0.05)
+	_update_falling_popups(real_dt)
+
 	if _combat == null or not is_instance_valid(_combat):
 		return
 
 	var snap: Dictionary = _combat.get_ability_hud_snapshot()
-	_update_timing_bar(snap.get("timing_bar", {}) as Dictionary)
-	_update_feedback(snap.get("feedback", {}) as Dictionary)
 
 	var slot_keys: Array[String] = ["signature", "dash_strike", "jump_slam"]
 	for i: int in range(mini(slot_keys.size(), _slot_nodes.size())):
 		var data: Dictionary = snap.get(slot_keys[i], {}) as Dictionary
-		_update_slot(_slot_nodes[i], data)
+		_update_ability_slot(_slot_nodes[i], data)
+
+	var w_slots: Array = snap.get("weapon_slots", []) as Array
+	for wi: int in range(mini(w_slots.size(), _weapon_slot_nodes.size())):
+		_update_weapon_slot(_weapon_slot_nodes[wi], w_slots[wi] as Dictionary)
+
+	_update_pickup_badge(snap.get("pickup_prompt", {}) as Dictionary)
 
 
-func _update_timing_bar(bar: Dictionary) -> void:
-	var vis: bool = bool(bar.get("visible", false))
-	_timing_box.visible = vis
-	if not vis:
+func _update_falling_popups(dt: float) -> void:
+	for i: int in range(_falling_popups.size() - 1, -1, -1):
+		var entry: Dictionary = _falling_popups[i]
+		var lbl: Label = entry["node"] as Label
+		var age: float = float(entry["age"]) + dt
+		var life: float = float(entry["life"])
+		if not is_instance_valid(lbl) or age >= life:
+			if is_instance_valid(lbl):
+				lbl.queue_free()
+			_falling_popups.remove_at(i)
+			continue
+		var vy: float = float(entry["vy"]) + 240.0 * dt
+		entry["vy"] = vy
+		entry["age"] = age
+		lbl.position.y += vy * dt
+		lbl.modulate.a = clampf(1.0 - smoothstep(life * 0.42, life, age), 0.0, 1.0)
+
+
+func _update_pickup_badge(prompt: Dictionary) -> void:
+	var vis: bool = bool(prompt.get("visible", false))
+	if not vis or _combat.player == null or _combat.player.camera == null:
+		_pickup_badge.visible = false
 		return
-
-	var track_w: float = _timing_track.size.x
-	var progress: float = clampf(float(bar.get("progress", 0.0)), 0.0, 1.0)
-	var sweet_min: float = clampf(float(bar.get("sweet_min", 0.0)), 0.0, 1.0)
-	var sweet_max: float = clampf(float(bar.get("sweet_max", 0.0)), 0.0, 1.0)
-	var in_sweet: bool = bool(bar.get("in_sweet_spot", false))
-	var overcharged: bool = bool(bar.get("overcharged", false))
-	var on_cd: bool = bool(bar.get("on_cooldown", false))
-	var mode: StringName = bar.get("mode", &"none") as StringName
-
-	_timing_label.text = str(bar.get("label", ""))
-
-	if sweet_max > sweet_min and not on_cd:
-		_timing_sweet.visible = true
-		_timing_sweet.position.x = track_w * sweet_min
-		_timing_sweet.size.x = track_w * (sweet_max - sweet_min)
-		_timing_sweet.color = Color(1.0, 0.84, 0.22, 0.85) if in_sweet else Color(0.95, 0.72, 0.18, 0.44)
-	else:
-		_timing_sweet.visible = false
-
-	_timing_fill.size.x = track_w * progress
-	_timing_cursor.position.x = clampf(track_w * progress - 1.5, 0.0, track_w - 3.0)
-
-	if mode == &"rapier_focus":
-		_timing_fill.color = Color(0.45, 0.88, 1.0, 0.95)
-		_timing_label.add_theme_color_override("font_color", Color(0.65, 0.94, 1.0))
-	elif on_cd:
-		_timing_fill.color = Color(0.45, 0.47, 0.52, 0.78)
-		_timing_label.add_theme_color_override("font_color", Color(0.68, 0.72, 0.78))
-	elif overcharged:
-		_timing_fill.color = Color(0.84, 0.24, 0.20, 0.90)
-		_timing_label.add_theme_color_override("font_color", Color(0.96, 0.42, 0.36))
-	elif in_sweet:
-		_timing_fill.color = Color(1.0, 0.84, 0.24, 0.96)
-		_timing_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.38))
-	else:
-		_timing_fill.color = Color(0.76, 0.78, 0.82, 0.82)
-		_timing_label.add_theme_color_override("font_color", Color(0.92, 0.86, 0.74))
-
-
-func _update_feedback(fb: Dictionary) -> void:
-	var txt: String = str(fb.get("text", ""))
-	var alpha: float = clampf(float(fb.get("alpha", 0.0)), 0.0, 1.0)
-	if txt.is_empty() or alpha <= 0.01:
-		_feedback_label.visible = false
+	var cam: Camera3D = _combat.player.camera
+	var wpos: Vector3 = (prompt.get("world_pos", Vector3.ZERO) as Vector3) + Vector3(0.0, 0.42, 0.0)
+	if cam.is_position_behind(wpos):
+		_pickup_badge.visible = false
 		return
-
-	_feedback_label.visible = true
-	_feedback_label.text = txt
-	_feedback_label.modulate.a = alpha
-	var quality: StringName = fb.get("quality", &"none") as StringName
-	match quality:
-		&"perfect":
-			_feedback_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.32))
-		&"miss":
-			_feedback_label.add_theme_color_override("font_color", Color(0.92, 0.42, 0.40))
-		&"cooldown":
-			_feedback_label.add_theme_color_override("font_color", Color(0.68, 0.76, 0.86))
-		_:
-			_feedback_label.add_theme_color_override("font_color", Color(0.90, 0.86, 0.78))
+	var screen_pos: Vector2 = cam.unproject_position(wpos)
+	_pickup_label.text = str(prompt.get("text", ""))
+	_pickup_badge.visible = true
+	var sz: Vector2 = _pickup_badge.get_combined_minimum_size()
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	_pickup_badge.position = Vector2(
+		clampf(screen_pos.x - sz.x * 0.5, 16.0, vp.x - sz.x - 16.0),
+		clampf(screen_pos.y - sz.y, 16.0, vp.y - sz.y - 96.0)
+	)
 
 
-func _update_slot(slot: Dictionary, data: Dictionary) -> void:
+func _update_ability_slot(slot: Dictionary, data: Dictionary) -> void:
 	var style: StyleBoxFlat = slot["style"] as StyleBoxFlat
 	var title_lbl: Label = slot["title"] as Label
 	var status_lbl: Label = slot["status"] as Label
 	var bar_bg: ColorRect = slot["bar_bg"] as ColorRect
 	var bar_fill: ColorRect = slot["bar_fill"] as ColorRect
-	var hint_lbl: Label = slot["hint"] as Label
 
 	var cd_rem: float = float(data.get("cooldown_remaining", 0.0))
 	var cd_total: float = maxf(0.01, float(data.get("cooldown_total", 1.0)))
 	var ready: bool = bool(data.get("ready", true))
-	var window_active: bool = bool(data.get("window_active", false))
 	var is_active: bool = bool(data.get("active", false))
 	var active_ratio: float = clampf(float(data.get("active_ratio", 0.0)), 0.0, 1.0)
 
 	title_lbl.text = str(data.get("name", "—"))
-	hint_lbl.text = str(data.get("hint", ""))
 
 	var bg_w: float = maxf(1.0, bar_bg.size.x)
 	if is_active:
@@ -317,20 +335,35 @@ func _update_slot(slot: Dictionary, data: Dictionary) -> void:
 		style.border_color = Color(0.45, 0.88, 1.0, 1.0)
 	elif ready:
 		bar_fill.size.x = bg_w
-		if window_active:
-			bar_fill.color = Color(1.0, 0.84, 0.24, 1.0)
-			status_lbl.text = "ЖМИ!"
-			status_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.34))
-			style.border_color = Color(1.0, 0.84, 0.24, 1.0)
-		else:
-			bar_fill.color = Color(0.36, 0.72, 0.42, 0.92)
-			status_lbl.text = "ГОТОВО"
-			status_lbl.add_theme_color_override("font_color", Color(0.64, 0.94, 0.64))
-			style.border_color = Color(0.38, 0.34, 0.28, 0.95)
+		bar_fill.color = Color(0.36, 0.72, 0.42, 0.92)
+		status_lbl.text = "ГОТОВО"
+		status_lbl.add_theme_color_override("font_color", Color(0.64, 0.94, 0.64))
+		style.border_color = Color(0.36, 0.32, 0.26, 0.92)
 	else:
 		var charge_pct: float = clampf(1.0 - (cd_rem / cd_total), 0.0, 1.0)
 		bar_fill.size.x = bg_w * charge_pct
 		bar_fill.color = Color(0.52, 0.42, 0.28, 0.86)
 		status_lbl.text = "%.1fс" % cd_rem
 		status_lbl.add_theme_color_override("font_color", Color(0.86, 0.72, 0.56))
-		style.border_color = Color(0.24, 0.20, 0.20, 0.90)
+		style.border_color = Color(0.24, 0.20, 0.20, 0.88)
+
+
+func _update_weapon_slot(slot: Dictionary, data: Dictionary) -> void:
+	var style: StyleBoxFlat = slot["style"] as StyleBoxFlat
+	var name_lbl: Label = slot["name"] as Label
+	var equipped: bool = bool(data.get("equipped", false))
+	var is_empty: bool = bool(data.get("empty", true))
+
+	name_lbl.text = str(data.get("name", "Пусто"))
+	if equipped:
+		style.border_color = Color(0.96, 0.78, 0.32, 1.0)
+		style.bg_color = Color(0.14, 0.11, 0.09, 0.92)
+		name_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.78))
+	elif is_empty:
+		style.border_color = Color(0.22, 0.20, 0.20, 0.70)
+		style.bg_color = Color(0.05, 0.05, 0.06, 0.65)
+		name_lbl.add_theme_color_override("font_color", Color(0.46, 0.45, 0.45))
+	else:
+		style.border_color = Color(0.34, 0.30, 0.26, 0.88)
+		style.bg_color = Color(0.07, 0.06, 0.07, 0.82)
+		name_lbl.add_theme_color_override("font_color", Color(0.78, 0.75, 0.70))

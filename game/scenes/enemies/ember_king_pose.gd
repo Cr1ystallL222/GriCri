@@ -180,3 +180,81 @@ func rise(progress: float) -> void:
 	_right.position = shoulder - _right.basis * SHOULDER_PIVOT
 	_sword.basis = _right.basis.inverse() * planted.slerp(carry, release)
 	_seat_hilt()
+
+
+func throne_awaken(progress: float) -> void:
+	## Величественная 3-фазная анимация пробуждения на троне:
+	##  0.00..0.38: Король СИДИТ на троне, булава стоит рядом справа -> поднимает голову и хватает булаву!
+	##  0.38..0.78: Опираясь на булаву, тяжело поднимается с трона и сходит вперёд на ступени.
+	##  0.78..1.00: Выпрямляется в полный 3.7 м рост, берёт булаву наперевес и взревывает.
+	locomotion()
+	var p: float = clampf(progress, 0.0, 1.0)
+	var head_lift: float = smoothstep(0.05, 0.30, p)
+	var grab_reach: float = smoothstep(0.14, 0.38, p)
+	var stand_up: float = smoothstep(0.38, 0.80, p)
+	var equip_mace: float = smoothstep(0.76, 1.00, p)
+	var sit_w: float = 1.0 - stand_up
+
+	# Сидячая посадка ног (бёдра вперёд, колени согнуты ~82°) -> плавное выпрямление в стойку!
+	var hip_sink: float = -0.34 * sit_w
+	_left_step.step(0.0, sit_w, 0.56, hip_sink, Vector3.FORWARD, 0.0, 1.0)
+	_right_step.step(0.0, sit_w, 0.48, hip_sink, Vector3.FORWARD, 0.0, 1.0)
+
+	var lean_fwd: float = smoothstep(0.32, 0.56, p) * (1.0 - smoothstep(0.56, 0.84, p))
+	var shift := Vector3(0.0, -0.30 * sit_w, 0.14 * sit_w - 0.18 * lean_fwd)
+	_torso.position += shift
+	_torso.rotation.x += 0.14 * sit_w - 0.42 * lean_fwd
+	_torso.rotation.y += -0.26 * grab_reach * (1.0 - equip_mace)
+	_head.position += shift + Vector3(0.0, -0.04 * sit_w, -0.05 * lean_fwd)
+	_head.rotation.x += lerpf(-0.52, 0.12, head_lift) * (1.0 - equip_mace * 0.5)
+	_head.rotation.y += -0.22 * grab_reach * (1.0 - stand_up)
+
+	# Левая рука лежит на подлокотнике трона -> отталкивается -> опускается в боевую стойку
+	_left.position += shift
+	_rotate_arm(_left, _left.rotation.lerp(Vector3(0.58 - 0.25 * lean_fwd, -0.18, -0.28), sit_w))
+
+	# Правая рука: сначала на правом подлокотнике, затем тянется вбок к стоящей рядом булаве, хватает и поднимает её!
+	_right.position += shift
+	var weapon_frame: Basis = Blade.frame(Vector3(0.05, -1.0, -0.08), Vector3.RIGHT)
+	var resting_mace: Basis = weapon_frame * Blade.frame(Blade.TIP - Blade.PIVOT, Blade.hilt_frame().z).inverse()
+	# Булава стоит вертикально справа от трона, чуть впереди подлокотника
+	var mace_tip := Vector3(0.64, 0.02, -0.26)
+	var mace_grip: Vector3 = mace_tip + resting_mace * (Blade.heel() - Blade.TIP)
+	var shoulder: Vector3 = _right.transform * SHOULDER_PIVOT
+	var wrist_target: Vector3 = mace_grip - _right.get_parent().position
+	var offset: Vector3 = wrist_target - shoulder
+	var direction: Vector3 = offset.normalized()
+	var upper: float = SHOULDER_PIVOT.length()
+	var lower: float = WRIST.length()
+	var reach: float = clampf(offset.length(), 0.05, upper + lower - 0.002)
+	var along: float = (upper * upper - lower * lower + reach * reach) / (2.0 * reach)
+	var pole: Vector3 = Vector3(0.92, -0.75, 0.12).slide(direction).normalized()
+	var joint: Vector3 = shoulder + direction * along + pole * sqrt(maxf(0.0, upper * upper - along * along))
+	var upper_grab := Basis(Quaternion(Vector3.DOWN, (joint - shoulder).normalized()))
+	var forearm_grab := Basis(Quaternion(WRIST.normalized(), (shoulder + direction * reach - joint).normalized()))
+
+	# Поза расслабленной правой руки на подлокотнике до захвата булавы
+	var rest_arm_rot := Vector3(0.46, 0.14, 0.24)
+	var rest_basis := Basis.from_euler(rest_arm_rot)
+	var hand_on_mace: float = grab_reach * (1.0 - equip_mace)
+	var idle_carry: Basis = _right.basis * _sword.basis
+
+	if grab_reach < 0.99 and equip_mace <= 0.01:
+		# До захвата: рука плавно тянется от подлокотника к стоящей рядом булаве, булава НЕПОДВИЖНО стоит у трона!
+		_right.basis = rest_basis.slerp(upper_grab, grab_reach)
+		_elbow.basis = Basis.IDENTITY.slerp(upper_grab.inverse() * forearm_grab, grab_reach)
+		_right.position = shoulder - _right.basis * SHOULDER_PIVOT
+		# Ставим булаву строго в точке опоры у трона независимо от руки!
+		_sword.basis = _right.basis.inverse() * resting_mace
+		var world_heel: Vector3 = mace_grip - _right.get_parent().position - _right.position
+		_sword.position = _right.basis.inverse() * world_heel - _sword.basis * Blade.heel()
+	else:
+		# После захвата: рука крепко держит булаву, опирается при подъёме с трона, затем срывает в боевую стойку!
+		_elbow.basis = (upper_grab.inverse() * forearm_grab).slerp(_elbow.basis, equip_mace)
+		_right.basis = upper_grab.slerp(_right.basis, equip_mace)
+		_right.position = shoulder - _right.basis * SHOULDER_PIVOT
+		_sword.basis = _right.basis.inverse() * resting_mace.slerp(idle_carry, equip_mace)
+		_seat_hilt()
+	roar_intensity = smoothstep(0.78, 0.88, p) * (1.0 - smoothstep(0.93, 1.0, p)) * 0.95
+	if hand_on_mace > 0.0:
+		pass
