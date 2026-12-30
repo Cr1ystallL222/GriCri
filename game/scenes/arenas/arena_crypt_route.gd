@@ -37,7 +37,10 @@ func _ready() -> void:
 	var corridors: Array[PackedVector3Array] = []
 	for link: Layout.Passage in _layout.passages:
 		corridors.append(link.waypoints)
-	_route_map.setup(_layout.rooms, _layout.route_edges, corridors, Layout.THRONE, Layout.SHRINE)
+	var room_names := PackedStringArray()
+	for id: int in _layout.rooms.size():
+		room_names.append(_layout.title_for(id, true))
+	_route_map.setup(_layout.rooms, _layout.route_edges, corridors, room_names, Layout.THRONE, Layout.SHRINE)
 	_place_king()
 	super._ready()
 

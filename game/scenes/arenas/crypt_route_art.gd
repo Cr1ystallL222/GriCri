@@ -2,12 +2,14 @@ extends RefCounted
 ## Detail meshes are combined per material and per room. Layout owns colliders.
 
 const SURFACE := preload("res://scenes/arenas/crypt_route_surface.gdshader")
+const BANNER := preload("res://scenes/arenas/crypt_route_banner.gdshader")
 
 var _batches: Dictionary[Material, SurfaceTool] = {}
 var _iron := _material(Color("#393632"), Vector2(5, 6), 0.67, 0.58)
 var _bronze := _material(Color("#9c7044"), Vector2(5, 6), 0.52, 0.53)
 var _timber := _material(Color("#614732"), Vector2(13, 0.42), 0.0, 0.88)
-var _red := _material(Color("#661c29"), Vector2(15, 3), 0.0, 0.96)
+var _red_fabric := _fabric(Color("#671923"))
+var _dark_fabric := _fabric(Color("#242b3a"))
 var _ink := _material(Color("#24202e"), Vector2(18, 3), 0.0, 0.96)
 var _limestone := _material(Color("#80736b"), Vector2(3.0, 4.0), 0.0, 0.78)
 var _slate := _material(Color("#384654"), Vector2(3.6, 4.0), 0.0, 0.78)
@@ -41,7 +43,7 @@ func _entry(room: Node3D, depth: float) -> void:
 		var place := Vector3(sign_x * 8.1, 0, 7.45)
 		_barrel(place, 0.43, 0.92)
 		_barrel(place + Vector3(0.44 * sign_x, 0, -0.91), 0.36, 0.75)
-		_banner(Vector3(sign_x * 8.7, 4.2, -depth * 0.5 + 0.57), 1.15, 2.50, _red)
+		_banner(room, Vector3(sign_x * 8.7, 4.2, -depth * 0.5 + 0.57), 1.15, 2.50, _red_fabric)
 		_clip_light(room, Vector3(sign_x * 5.9, 1.52, -5.7), Color("#ff823c"), 2.05, 7.3)
 	for j: int in 8:
 		_box(Vector3(0, 0.013, 6.9 - j * 1.6), Vector3(0.38, 0.025, 0.058), _bronze)
@@ -194,7 +196,8 @@ func _royal(room: Node3D, depth: float) -> void:
 	_clip_light(room, Vector3(0, 4.45, rear + 2.35), Color("#efad74"), 2.35, 12.0)
 	for side: int in [-1, 1]:
 		for x: float in [5.0, 8.55]:
-			_banner(Vector3(side * x, 5.12 if x < 6.0 else 4.4, rear), 1.36, 3.57, _red if x < 6.0 else _ink)
+			_banner(room, Vector3(side * x, 5.12 if x < 6.0 else 4.4, rear), 1.36, 3.57,
+				_red_fabric if x < 6.0 else _dark_fabric)
 		for z: float in [-6.4, 7.2]:
 			var p := Vector3(side * 8.05, 4.79, z)
 			_box(p, Vector3(1.76, 0.25, 1.74), _bronze)
@@ -263,7 +266,7 @@ func _shrine(room: Node3D) -> void:
 		for i: int in 4:
 			_candle(Vector3(side * (0.74 + 0.11 * i), 0.28, 3.13 + i * 0.11), 0.11 + 0.045 * i)
 		var upper := Vector3(side * 2.55, 2.85, 5.84)
-		_banner(upper, 0.80, 1.88, _ink)
+		_banner(room, upper, 0.80, 1.88, _dark_fabric)
 		_clip_light(room, Vector3(side * 3.1, 3.1, 4.1), Color("#ecd0a3"), 1.35, 6.1)
 		for i: int in 6:
 			_box(Vector3(side * (0.58 + 0.26 * i), 0.015, 0.18), Vector3(0.22, 0.025, 0.12), _bronze)
@@ -290,17 +293,39 @@ func _crown_relief(at: Vector3) -> void:
 		_bar(p + Vector3(-0.075, 0.31, 0), p + Vector3(0.071, 0.49 - absf(i) * 0.071, 0), 0.048, _bronze)
 
 
-func _banner(at: Vector3, width: float, length: float, textile: Material) -> void:
-	_bar(at + Vector3.LEFT * width * 0.64, at + Vector3.RIGHT * width * 0.64, 0.048, _bronze)
-	for i: int in 9:
-		var x: float = at.x + (i - 4.0) * width / 9.0
-		var drop: float = length - absf(i - 4.0) * 0.106 - _rng.randf_range(0, 0.09)
-		var billow: float = sin(i * 1.7) * 0.072
-		var p := Vector3(x, at.y - drop * 0.5, at.z + billow)
-		_box(p, Vector3(width / 9.0 + 0.012, drop, 0.038), textile)
-		if i in [0, 1, 7, 8]:
-			_box(p + Vector3(0, 0, 0.024), Vector3(0.022, drop * 0.95, 0.012), _bronze)
-	_crown_relief(at + Vector3(0, -length * 0.37, 0.125))
+func _banner(room: Node3D, at: Vector3, width: float, length: float, textile: ShaderMaterial) -> void:
+	_bar(at + Vector3.LEFT * width * 0.62, at + Vector3.RIGHT * width * 0.62, 0.048, _bronze)
+	const COLUMNS: int = 18
+	const ROWS: int = 12
+	var cloth := SurfaceTool.new()
+	cloth.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row: int in ROWS + 1:
+		for column: int in COLUMNS + 1:
+			var u: float = float(column) / COLUMNS
+			var v: float = float(row) / ROWS
+			var torn: float = smoothstep(0.68, 1.0, v) * sin(u * 39.0 + cos(u * 14.0)) * 0.077
+			var cut: float = (1.0 - absf(u - 0.5) * 0.27) * length
+			cloth.set_uv(Vector2(u, v))
+			cloth.set_normal(Vector3.BACK)
+			cloth.add_vertex(Vector3((u - 0.5) * width, -v * cut + torn, sin(u * 16.0) * 0.055))
+	for row: int in ROWS:
+		for column: int in COLUMNS:
+			var top: int = row * (COLUMNS + 1) + column
+			var bottom: int = top + COLUMNS + 1
+			for i: int in [top, top + 1, bottom, top + 1, bottom + 1, bottom]:
+				cloth.add_index(i)
+	var canvas := MeshInstance3D.new()
+	canvas.mesh = cloth.commit()
+	canvas.material_override = textile
+	canvas.position = at
+	room.add_child(canvas)
+
+
+static func _fabric(tone: Color) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = BANNER
+	material.set_shader_parameter("cloth", tone)
+	return material
 
 
 func _barrel(at: Vector3, radius: float, height: float) -> void:

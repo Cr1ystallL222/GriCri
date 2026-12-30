@@ -8,6 +8,9 @@ class Diagram extends Control:
 	var edges: Array[Vector2i]
 	var corridor_paths: Array[PackedVector3Array]
 	var bounds: Rect2
+	var room_names: PackedStringArray
+	var max_zoom: float = 1.23
+	var show_names: bool = false
 	var current: int = -1
 	var opened: Array[int] = []
 	var explored: Array[int] = []
@@ -19,8 +22,20 @@ class Diagram extends Control:
 	var shrine_room: int
 
 	func project_point(at: Vector2) -> Vector2:
-		var ratio: float = minf((size.x - 12) / bounds.size.x, (size.y - 12) / bounds.size.y)
+		var fit: float = minf((size.x - 12) / bounds.size.x, (size.y - 12) / bounds.size.y)
+		var ratio: float = minf(fit, max_zoom)
 		return (at - bounds.get_center()) * ratio + size * 0.5
+
+	func reframe() -> void:
+		if current < 0:
+			return
+		bounds = Rect2(rooms[current])
+		for room: int in visited:
+			bounds = bounds.merge(Rect2(rooms[room]))
+		for edge: int in opened:
+			bounds = bounds.merge(Rect2(rooms[edges[edge].y]))
+		bounds = bounds.grow(6.0)
+		queue_redraw()
 
 	func _draw() -> void:
 		if rooms.is_empty():
@@ -50,6 +65,14 @@ class Diagram extends Control:
 			draw_rect(rect, fill)
 			draw_rect(rect, tint, false, 1.15)
 			var mark := rect.get_center()
+			if show_names and rect.size.x >= 38 and rect.size.y >= 28:
+				var font_size: int = 10
+				var label_text: String = room_names[room]
+				var font: Font = ThemeDB.fallback_font
+				if font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= rect.size.x - 6:
+					draw_string(font, Vector2(rect.position.x + 2.0, rect.end.y - 5.0), label_text,
+						HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 4.0, font_size, tint)
+					mark.y -= 4.0
 			if room == shrine_room:
 				var shrine_tint := Color("#95ddc3") if room not in cleared else Color("#729188")
 				draw_line(mark + Vector2(-4, 0), mark + Vector2(4, 0), shrine_tint, 1.65, true)
@@ -76,6 +99,7 @@ var _current: Label
 var _hint: Label
 var _shrine_hint: Label
 var _overview: Diagram
+var _overview_paths: Label
 var _overlay: Control
 var _panel: PanelContainer
 
@@ -161,10 +185,18 @@ func _ready() -> void:
 	heading.add_theme_font_size_override(&"font_size", 23)
 	content.add_child(heading)
 	_overview = Diagram.new()
+	_overview.show_names = true
+	_overview.max_zoom = 3.70
 	_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_overview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overview.custom_minimum_size = Vector2(0, 100)
 	content.add_child(_overview)
+	_overview_paths = Label.new()
+	_overview_paths.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_overview_paths.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_overview_paths.modulate = GOLD
+	content.add_child(_overview_paths)
+	_overview_paths.hide()
 	var legend := Label.new()
 	legend.text = "▲  Вы здесь     ?  Новый проход     ✓  Зачищено     +  Источник     ◆  Король"
 	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -214,7 +246,8 @@ func show_shrine_hint(hint: String) -> void:
 		_shrine_hint.visible = not hint.is_empty()
 
 
-func setup(rooms: Array[Rect2i], edges: Array[Vector2i], corridors: Array[PackedVector3Array], boss: int, shrine: int) -> void:
+func setup(rooms: Array[Rect2i], edges: Array[Vector2i], corridors: Array[PackedVector3Array],
+		names: PackedStringArray, boss: int, shrine: int) -> void:
 	var bounds := Rect2(rooms[0])
 	for room: Rect2i in rooms:
 		bounds = bounds.merge(Rect2(room))
@@ -222,6 +255,7 @@ func setup(rooms: Array[Rect2i], edges: Array[Vector2i], corridors: Array[Packed
 		diagram.rooms = rooms
 		diagram.edges = edges
 		diagram.corridor_paths = corridors
+		diagram.room_names = names
 		diagram.bounds = bounds.grow(2.0)
 		diagram.boss_room = boss
 		diagram.shrine_room = shrine
@@ -249,6 +283,8 @@ func show_passages(exits: Array[int], explored: Array[int], names: Array[String]
 		lines.append("Назад  %s" % back_name)
 	_hint.text = "\n".join(lines)
 	_hint.visible = not lines.is_empty()
+	_overview_paths.text = "    ·    ".join(lines)
+	_overview_paths.visible = not lines.is_empty()
 
 
 func set_player_position(at: Vector2, facing: Vector2) -> void:
