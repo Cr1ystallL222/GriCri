@@ -3,16 +3,22 @@ extends BaseEnemy
 enum Archetype { EXECUTIONER, HUNTER, WARDEN }
 enum Move { CHOP, SWEEP, HOOK, BELL, TOLL }
 
+const Foley := preload("res://scenes/enemies/silence_elite_foley.gd")
 const Pose := preload("res://scenes/enemies/silence_elite_pose.gd")
 const BODY_RADII: Array[float] = [0.37, 0.27, 0.42]
 const CHALK := preload("res://shaders/chalk_telegraph.gdshader")
 const TOLL_RADIUS: float = 3.25
+const SIDESTEP_WINDOW: float = 0.24
+const SIDESTEP_CLEARANCE: float = 1.16
 
 @export var archetype: Archetype = Archetype.EXECUTIONER
 
 var _move: Move = Move.CHOP
 var _axe_swings: int = 0
-var _withdraw: float = 0.0
+var _foley: Foley
+var _release_played: bool = false
+var _impact_played: bool = false
+var _ground_impact: bool = false
 var _toll_cooldown: float = 3.4
 var _ring: MeshInstance3D
 var _ring_material: ShaderMaterial
@@ -22,6 +28,12 @@ func _ready() -> void:
 	if archetype == Archetype.WARDEN:
 		_build_warning()
 	super._ready()
+	_foley = Foley.new()
+	_foley.name = "EliteFoley"
+	add_child(_foley)
+	_limbs.foot_planted.disconnect(_sounds.play_footstep)
+	_limbs.foot_planted.connect(_on_elite_foot_plant)
+	_hitbox.hit_landed.connect(_on_elite_weapon_hit)
 	var capsule := _body_shape.shape as CapsuleShape3D
 	capsule.radius = BODY_RADII[archetype]
 	_agent.radius = capsule.radius * scale.x
@@ -31,8 +43,55 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	_toll_cooldown = maxf(0.0, _toll_cooldown - delta)
 	super._physics_process(delta)
-	if _withdraw > 0.0 and state == State.CHASE:
-		_withdraw = maxf(0.0, _withdraw - delta)
+	if not _uses_close_attack():
+		_sync_weapon_contact(delta)
+
+
+func _sync_weapon_contact(delta: float) -> void:
+	var pose := _limbs as Pose
+	if not is_instance_valid(pose.weapon):
+		return
+	var back := global_basis.z.normalized()
+	var right := global_basis.x.normalized()
+	if archetype == Archetype.EXECUTIONER:
+		var grounded: bool = false
+		if state in [State.IDLE, State.CHASE] and is_on_floor():
+			grounded = pose.fit_floor_contact(Pose.AXE_EDGE, (back + right * 0.35).normalized())
+		var travel: Vector3 = get_position_delta()
+		var speed: float = Vector2(travel.x, travel.z).length() / maxf(delta, 0.001)
+		_foley.axe_drag(grounded and speed > 0.16, pose.weapon.to_global(Pose.AXE_EDGE), speed, delta)
+	if state != State.ATTACK:
+		_ground_impact = false
+		return
+	if not _release_played and _elapsed >= _contact_time() * (0.32 if _move == Move.HOOK else 0.42):
+		_release_played = true
+		_foley.weapon_release(pose.weapon.global_position, _move == Move.HOOK)
+	if _move == Move.TOLL and _elapsed >= _contact_time() and _elapsed <= _contact_time() + 0.20:
+		pose.fit_floor_contact(Pose.BELL_LIP, (-back + right * 0.3).normalized())
+	elif _move == Move.CHOP and _elapsed >= _contact_time() and _elapsed <= _contact_time() + 0.12:
+		var hit_floor: bool = pose.fit_floor_contact(Pose.AXE_EDGE, (-back + right * 0.14).normalized())
+		if hit_floor:
+			_play_elite_contact(pose.weapon.to_global(Pose.AXE_EDGE))
+	if _ground_impact:
+		_ground_impact = false
+		var point: Vector3 = pose.weapon.to_global(Pose.BELL_LIP)
+		_play_elite_contact(Vector3(point.x, global_position.y + 0.05, point.z), true)
+
+
+func _on_elite_foot_plant(at: Vector3) -> void:
+	if is_on_floor():
+		_foley.foot_plant(at, archetype)
+
+
+func _on_elite_weapon_hit(_hurtbox: HurtboxComponent, damage: DamageData) -> void:
+	if state == State.ATTACK and not _uses_close_attack():
+		_play_elite_contact(damage.hit_point)
+
+
+func _play_elite_contact(at: Vector3, toll: bool = false) -> void:
+	if not _impact_played:
+		_impact_played = true
+		_foley.contact(at, archetype, toll)
 
 
 func _chase_target() -> void:
@@ -42,8 +101,6 @@ func _chase_target() -> void:
 	var offset: Vector3 = target.global_position - global_position
 	var flat := Vector3(offset.x, 0.0, offset.z)
 	var distance: float = flat.length()
-	if _withdraw > 0.0 and distance < 3.8 and _retreat(offset):
-		return
 
 	var wants_toll: bool = archetype == Archetype.WARDEN and _toll_cooldown <= 0.0
 	var reach: float = TOLL_RADIUS - 0.35 if wants_toll else data.attack_range
@@ -81,10 +138,37 @@ func _chase_target() -> void:
 
 
 func _try_start_post_attack_backdash() -> bool:
-	if archetype == Archetype.HUNTER and not _uses_close_attack():
-		_evade_side *= -1.0
-		_withdraw = 0.43
+	if archetype != Archetype.HUNTER or _uses_close_attack() or not is_instance_valid(target) or not is_on_floor():
+		return false
+	var away: Vector3 = global_position - target.global_position
+	away.y = 0.0
+	away = away.normalized() if not away.is_zero_approx() else global_basis.z.normalized()
+	var across: Vector3 = away.cross(Vector3.UP)
+	for side: float in [-_evade_side, _evade_side]:
+		var step: Vector3 = (across * side + away * 0.18).normalized()
+		if not _can_sidestep(step):
+			continue
+		_evade_side = side
+		_change_state(State.CHASE)
+		_combat_dodge_dir = step
+		_combat_dodge_side = signf(global_basis.x.dot(step))
+		_combat_dodge_timer = SIDESTEP_WINDOW
+		_foley.side_step(global_position)
+		return true
 	return false
+
+
+func _can_sidestep(direction: Vector3) -> bool:
+	if test_move(global_transform, direction * SIDESTEP_CLEARANCE):
+		return false
+	for distance: float in [0.56, SIDESTEP_CLEARANCE]:
+		var point: Vector3 = global_position + direction * distance
+		var ray := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 0.26,
+			point + Vector3.DOWN * 0.46, WORLD_MASK)
+		var floor_hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(ray)
+		if floor_hit.is_empty() or (floor_hit.normal as Vector3).y < 0.68:
+			return false
+	return true
 
 
 func _tracks_target() -> bool:
@@ -117,7 +201,7 @@ func _attack_duration() -> float:
 	match _move:
 		Move.CHOP: return 1.04
 		Move.SWEEP: return 0.78
-		Move.HOOK: return 0.57
+		Move.HOOK: return 0.41
 		Move.TOLL: return 1.15
 		_: return 0.81
 
@@ -130,6 +214,14 @@ func is_parryable() -> bool:
 
 
 func _change_state(next_state: State) -> void:
+	if next_state in [State.STUNNED, State.DEAD]:
+		_combat_dodge_timer = 0.0
+	if next_state == State.ATTACK:
+		_release_played = false
+		_impact_played = false
+		_ground_impact = false
+	if next_state not in [State.IDLE, State.CHASE] and _foley != null:
+		_foley.stop_drag()
 	super._change_state(next_state)
 	if _ring != null and next_state != State.WINDUP:
 		_ring.hide()
@@ -148,6 +240,7 @@ func _change_state(next_state: State) -> void:
 		_hitbox.damage_data.amount = data.attack_damage * damage_multiplier * (0.80 if _move == Move.SWEEP else 1.0)
 		_hitbox.damage_data.knockback_force = 3.0 if _move == Move.HOOK else 6.0
 	if next_state == State.ATTACK:
+		_sounds.cancel_attack()
 		_combo_chain = 1
 		_lunge_direction = Vector3.ZERO if _move == Move.TOLL else -global_basis.z
 
@@ -181,7 +274,7 @@ func _commit_attack() -> void:
 		super._commit_attack()
 		return
 	_attack_committed = true
-	_sounds.play_gear(SkeletonCombatAudio.LAND, -4.5)
+	_ground_impact = true
 	_spawn_dust.restart()
 	_spawn_dust.emitting = true
 	if not is_instance_valid(target):
@@ -202,6 +295,8 @@ func _commit_attack() -> void:
 
 
 func _configure_close_attack() -> void:
+	_combat_dodge_timer = 0.0
+	_foley.stop_drag()
 	super._configure_close_attack()
 	_attack_shape.size.z /= scale.z
 	_hitbox.position.z = -_attack_shape.size.z * 0.5

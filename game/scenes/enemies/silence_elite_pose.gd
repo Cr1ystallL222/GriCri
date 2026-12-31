@@ -7,6 +7,8 @@ const COATS: Array[StringName] = [&"ExecutionerHarness", &"HunterGambeson", &"Wa
 const FOREARMS: Array[StringName] = [&"ExecutionerVambrace", &"HunterVambrace", &"WardenVambrace"]
 const SHIN_ARMOR: Array[StringName] = [&"ExecutionerGreave", &"HunterBootwrap", &"WardenGreave"]
 const FRAME_WIDTH: Array[float] = [1.12, 0.76, 1.29]
+const AXE_EDGE := Vector3(0.295, -0.824, 0)
+const BELL_LIP := Vector3(0, -0.774, 0.035)
 const ARMS: Array[StringName] = [&"ExecutionerAxe", &"HunterHook", &"WardenBell"]
 
 static var _kit_meshes: Dictionary[StringName, Mesh] = {}
@@ -95,15 +97,68 @@ func _wear(parent: Node3D, piece: StringName) -> MeshInstance3D:
 	return mesh
 
 
-func locomotion() -> void:
-	super.locomotion()
+func _configure_gait() -> void:
+	super._configure_gait()
 	match _kind:
 		0:
-			_aim_weapon(Vector3(-0.49 + _stride * 0.12, -0.23, 0.27))
+			_burden = 1.40
+			_stride_length *= 1.05
 		1:
-			_aim_weapon(Vector3(0.94 + _stride * 0.10, -0.24, 0.32))
+			_burden = 0.74
 		2:
-			_aim_weapon(Vector3(0.23 + _stride * 0.12, 0.05, 0.30))
+			_burden = 1.73
+			_stride_length *= 1.17
+
+
+func locomotion() -> void:
+	super.locomotion()
+	if _crawl > 0.0:
+		return
+	match _kind:
+		0:
+			_rotate_arm(_right, Vector3(-0.15 - _stride * 0.10, -0.12, 0.23))
+			_torso.rotation.x -= _walk_weight * 0.12
+			_torso.rotation.y -= _walk_weight * 0.16
+			_aim_weapon(Vector3(-0.45 + _stride * 0.10, -0.23, 0.22))
+		1:
+			var sidestep: float = absf(_dodge_lean)
+			_torso.rotation.z -= _dodge_lean * 0.18
+			_torso.position.y -= sidestep * 0.065
+			_rotate_arm(_right, _walk_arm(true).lerp(Vector3(0.68, 0.13, 0.45), sidestep))
+			_aim_weapon(Vector3(0.94 + _stride * 0.10 + sidestep * 0.46, -0.24 - _dodge_lean * 0.86, 0.32))
+		2:
+			_torso.rotation.y += _stride * 0.18
+			_rotate_arm(_right, Vector3(0.16 + _stride * 0.24, -0.04, 0.27))
+			_rotate_arm(_left, _walk_arm(false) * 0.72 + Vector3(0.08, 0, -0.12))
+			_aim_weapon(Vector3(0.15 + _stride * 0.19, 0.05, 0.30 + _roll * 0.20))
+
+
+func fit_floor_contact(edge: Vector3, direction: Vector3) -> bool:
+	if not is_instance_valid(weapon) or not is_ancestor_of(weapon):
+		return false
+	var grip: Vector3 = weapon.global_position
+	var point: Vector3 = grip + direction * 0.38
+	var space := get_world_3d().direct_space_state
+	var sample := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 0.15, point + Vector3.DOWN * 1.55, 1)
+	var floor_hit: Dictionary = space.intersect_ray(sample)
+	if floor_hit.is_empty() or (floor_hit.normal as Vector3).y < 0.65:
+		return false
+	var h: float = grip.y - (floor_hit.position as Vector3).y - 0.026
+	var reach: float = (weapon.global_basis * edge).length()
+	if h <= 0.0 or h > reach + 0.035:
+		return false
+	var horizontal: float = sqrt(maxf(reach * reach - h * h, 0.0))
+	var along: Vector3 = direction * horizontal - Vector3.UP * minf(h, reach)
+	var obstruction := PhysicsRayQueryParameters3D.create(grip, grip + along, 1)
+	if not space.intersect_ray(obstruction).is_empty():
+		return false
+	var aim := Quaternion((weapon.global_basis * edge).normalized(), along.normalized())
+	weapon.global_basis = Basis(aim) * weapon.global_basis
+	var tip: Vector3 = weapon.to_global(edge)
+	var confirm := PhysicsRayQueryParameters3D.create(tip + Vector3.UP * 0.075, tip + Vector3.DOWN * 0.07, 1)
+	var below: Dictionary = space.intersect_ray(confirm)
+	return not below.is_empty() and (below.normal as Vector3).y > 0.65 \
+		and absf(tip.y - (below.position as Vector3).y) <= 0.055
 
 
 func elite_pose(move_id: int, lift: float, impact: float, settle: float) -> void:
@@ -121,7 +176,7 @@ func elite_pose(move_id: int, lift: float, impact: float, settle: float) -> void
 			lean = Vector3(0.056 * load, -0.09 * load - 0.19 * strike, 0.09 * load - 0.21 * strike)
 			hand = Vector3(2.34 * load + 0.78 * strike, -0.30 * load, 0.31 + 0.17 * load)
 			off.x += 0.59 * load
-			tool = Vector3(-0.48 - 2.45 * load + 0.95 * strike, -0.37 * load, 0.28)
+			tool = Vector3(-0.48 - 2.39 * load + 1.33 * strike, -0.37 * load, 0.21)
 		1: # Low recovery sweep.
 			twist = -0.92 * load + 0.97 * strike
 			lean = Vector3(0.08 * (load - strike), -0.11 * load - 0.16 * strike, -0.12 * strike)
@@ -136,11 +191,11 @@ func elite_pose(move_id: int, lift: float, impact: float, settle: float) -> void
 		3: # Warden swings the bell from the hip.
 			twist = 0.56 * load - 0.85 * strike
 			lean = Vector3(0.06 * (strike - load), -0.10 * (load + strike), -0.16 * strike)
-			hand = Vector3(0.53 * load + 1.43 * strike, -0.55 * load + 0.77 * strike, 0.48)
+			hand = Vector3(0.62 * load + 1.52 * strike, -0.69 * load + 0.89 * strike, 0.42)
 			tool = Vector3(0.67 + 0.66 * strike, -0.95 * load + 0.76 * strike, 0.26)
 		4: # Bell planted vertically before the shockwave.
 			twist = -0.19 * load + 0.16 * strike
-			lean = Vector3(0.02, -0.19 * strike, -0.13 * strike)
+			lean = Vector3(0.02, -0.09 * load - 0.24 * strike, -0.15 * strike)
 			hand = Vector3(2.49 * load + 0.82 * strike, -0.14, 0.36 + 0.18 * load)
 			off.x += 0.82 * load
 			tool = Vector3(-2.39 * load + 0.16 * strike, 0.13, 0.12)
