@@ -25,6 +25,8 @@ const TONES: Array[Color] = [
 	Color("#69554d"), Color("#5d6370"), Color("#716061"), Color("#496c68")
 ]
 const HALL_WIDTH: int = 6
+const CORRIDOR_WALL_HEIGHT: float = 3.9
+const CORRIDOR_WALL_THICKNESS: float = 0.55
 const LIGHT_TONES: Array[Color] = [Color("#ffb06e"), Color("#ebc48b"), Color("#c59c96"),
 	Color("#81c5dd"), Color("#ff8b50"), Color("#8ab3e4"), Color("#f0a36d"), Color("#82d3bf")]
 const DAMP: Array[float] = [0.28, 0.52, 0.46, 0.76, 0.08, 0.36, 0.16, 0.42]
@@ -295,36 +297,35 @@ func _build_room(id: int, rect: Rect2i) -> void:
 		_room_wall_end(room, id, flank, rect.size / 2, wall_height)
 		var openings: Array[int] = _wall_apertures(id, flank)
 		for z: int in range(-int(depth * 0.5) + 2, int(depth * 0.5), 4):
-			var clear: bool = true
-			for opening: int in openings:
-				if absf(z - opening) < 4.1:
-					clear = false
-					break
-			if clear:
+			if _clear_of_openings(openings, z, 4.1):
 				_pier(room, Vector3(x - side * 0.36, 0, z), wall_height - 0.2, 1.15)
 		if index in [2, 4]:
 			_box(room, Vector3(x * 0.49, 5.34, 0), Vector3(width * 0.50, 0.33, depth - 1.0), _stone, true, false)
 		else:
 			for z: int in range(-int(depth * 0.5) + 1, int(depth * 0.5), 3):
+				if not _clear_of_openings(openings, z, HALL_WIDTH * 0.5 + 0.60):
+					continue
 				_box(room, Vector3(x, wall_height + 0.37, z), Vector3(0.90, 0.75, 1.18), _stone)
 		_room_wall_end(room, id, Vector2i(0, side), rect.size / 2, 5.35)
-	for s: int in [-1, 1]:
-		for z: float in [-depth * 0.23, depth * 0.23]:
-			var fixture_z: float = z
-			for opening: int in _wall_apertures(id, Vector2i(s, 0)):
-				if absf(fixture_z - opening) < 3.6:
-					fixture_z = signf(z) * (depth * 0.5 - 1.45)
-			var light_position := Vector3(s * (width * 0.5 - 1.1), 2.45, fixture_z)
-			_light(room, light_position, LIGHT_TONES[index], 2.45 if index in [4, 6] else 3.05, 10.4)
-			var fixture: Node3D = SCONCE.instantiate()
-			room.add_child(fixture)
-			fixture.position = light_position
-			fixture.rotation.y = -s * PI * 0.5
+	for side: int in [-1, 1]:
+		var openings: Array[int] = _wall_apertures(id, Vector2i(side, 0))
+		if index == 5:
+			# The viaduct has low parapets. Its sconces attach to the taller piers.
+			for z: float in [-6.0, 6.0, -2.0, 2.0]:
+				if _clear_of_openings(openings, z, 4.0):
+					_sconce(room, Vector3(side * (10.0 - 1.42 * 0.5), 2.27, z), side, index)
+		else:
+			var wall_face: float = side * (width * 0.5 - 0.65 * 0.5)
+			for z: float in [-depth * 0.23, depth * 0.23]:
+				var mount_z: float = z if _clear_of_openings(openings, z, 3.28) else signf(z) * (depth * 0.5 - 1.45)
+				if _clear_of_openings(openings, mount_z, 3.28):
+					_sconce(room, Vector3(wall_face, 2.45, mount_z), side, index)
 	if id in TREASURY_ROOMS:
 		_build_treasury(room, id)
 	else:
 		_decorate(room, id, index, width, depth)
-		_art.dress(room, index, _route_seed ^ (id * 1637), width, depth)
+		_art.dress(room, index, _route_seed ^ (id * 1637), width, depth, _wall_apertures(id, Vector2i.UP),
+			_wall_apertures(id, Vector2i.LEFT), _wall_apertures(id, Vector2i.RIGHT))
 	if id <= THRONE:
 		_shuffle_furnishings(room, id, index)
 	_set_dressing_colliders(room, index)
@@ -336,6 +337,22 @@ func _build_room(id: int, rect: Rect2i) -> void:
 		chip.rotation.y = _rng.randf_range(0, TAU)
 	if index not in [2, 4]:
 		_light(room, Vector3(0, 8.2, 0), Color("#9cb9ec"), 2.2, 15.0)
+
+
+func _sconce(room: Node3D, mount: Vector3, side: int, theme: int) -> void:
+	var fixture := SCONCE.instantiate() as Node3D
+	fixture.position = mount
+	fixture.rotation.y = -side * PI * 0.5
+	room.add_child(fixture)
+	_light(room, mount + Vector3(-side * 0.76, 0.04, 0), LIGHT_TONES[theme],
+		2.45 if theme in [4, 6] else 3.05, 10.4)
+
+
+static func _clear_of_openings(openings: Array[int], point: float, clearance: float) -> bool:
+	for opening: int in openings:
+		if absf(point - opening) <= clearance:
+			return false
+	return true
 
 
 func _decorate(room: Node3D, id: int, index: int, width: float, depth: float) -> void:
@@ -428,7 +445,7 @@ func _decorate(room: Node3D, id: int, index: int, width: float, depth: float) ->
 				for j: int in 3:
 					_box(room, bench + Vector3(0, 1.0, -0.85 + j * 0.55), Vector3(0.76, 0.10, 0.13), _iron)
 		5: # Low parapets, tall buttresses and a clear view over the ravine.
-			_imported(room, &"BastionCliffBase", Vector3(0, -0.5, 0)).scale = Vector3(0.99, 1.0, 0.88)
+			_imported(room, &"BastionCliffBase", Vector3(0, -0.79, 0)).scale = Vector3(width / 22.65, 1.0, depth / 20.65)
 			_imported(room, &"DistantViaducts", Vector3(-214.0 - room.position.x, 3.8, -8.0))
 			_imported(room, &"DistantViaductArches", Vector3(-214.0 - room.position.x, 3.8, -8.0))
 			_imported(room, &"BastionCliffBase", Vector3(182.0 - room.position.x, -3.9, -4.4)).scale = Vector3(0.67, 1.05, 0.81)
@@ -436,7 +453,7 @@ func _decorate(room: Node3D, id: int, index: int, width: float, depth: float) ->
 				for z: int in [-6, -2, 2, 6]:
 					if _away_from_side_door(id, s, z):
 						_pier(room, Vector3(s * 10.0, 0, z), 2.65, 1.42)
-					_box(room, Vector3(s * 10.8, -3.1, z), Vector3(1.48, 5.9, 1.35), _stone)
+						_box(room, Vector3(s * 10.0, -2.95, z), Vector3(1.48, 5.9, 1.42), _stone)
 				for z: float in [-5.0, 5.0]:
 					_brazier(room, Vector3(s * 6.1, 0, z))
 				var marker := Vector3(s * 10.1, 0, 8.8)
@@ -539,10 +556,7 @@ func _build_treasury(room: Node3D, id: int) -> void:
 
 
 func _away_from_side_door(room: int, side: int, z: float) -> bool:
-	for opening: int in _wall_apertures(room, Vector2i(side, 0)):
-		if absf(z - opening) <= 4.0:
-			return false
-	return true
+	return _clear_of_openings(_wall_apertures(room, Vector2i(side, 0)), z, 4.0)
 
 
 func _shuffle_furnishings(room: Node3D, id: int, theme: int) -> void:
@@ -630,6 +644,7 @@ func _link_rooms(edge: Vector2i) -> void:
 		var point: Vector2i = link.source if gate_index == 0 else link.destination
 		var forward: float = 0.78 if gate_index == 0 else -0.78
 		var entry := Node3D.new()
+		entry.name = "Gatehouse"
 		add_child(entry)
 		entry.position = Vector3(point.x + axis.x * forward, 0, point.y + axis.y * forward)
 		entry.rotation.y = angle
@@ -639,30 +654,29 @@ func _link_rooms(edge: Vector2i) -> void:
 		if is_treasury:
 			gate_tint = Color("#c6a9ee")
 		_light(entry, Vector3(0, 3.60, -1.6 if gate_index == 0 else 1.6), gate_tint, 2.25, 7.6)
-	# Надписи названий комнат над выходами убраны — ориентирование идёт по карте Tab и визуалу проходов!
-	var near: float = (from_along + turn) * 0.5
-	var far: float = (to_along + turn) * 0.5
-	# Ставим фонарь только на прямом отрезке коридора строго от стены до стены (без левитации!)
-	if absf(near - from_along) > 2.2:
-		_corridor_lantern(Vector2(axis) * near + Vector2(tangent * cross_a), angle, is_shrine)
-	if absf(to_along - far) > 2.2:
-		_corridor_lantern(Vector2(axis) * far + Vector2(tangent * cross_b), angle, is_shrine)
+	_corridor_lantern(axis, tangent, from_along, turn - half, cross_a, angle, is_shrine)
+	_corridor_lantern(axis, tangent, turn + half, to_along, cross_b, angle, is_shrine)
 
 
-func _corridor_lantern(mid: Vector2, angle: float, sacred: bool) -> void:
+func _corridor_lantern(axis: Vector2i, tangent: Vector2i, start: int, end: int,
+		cross: int, angle: float, sacred: bool) -> void:
+	if end - start < 3:
+		return
+	var mid: Vector2 = Vector2(axis) * ((start + end) * 0.5) + Vector2(tangent * cross)
 	var beam := Node3D.new()
-	add_child(beam)
+	beam.name = "CorridorLantern"
 	beam.position = Vector3(mid.x, 0, mid.y)
 	beam.rotation.y = angle
-	# Дубовая балка опирается строго на обе стены коридора (ширина 6.45 м) на высоте стен (3.85 м)
-	_box(beam, Vector3(0, 3.84, 0), Vector3(6.48, 0.30, 0.42), _oak, true, false)
+	add_child(beam, true)
+	var span: float = HALL_WIDTH + CORRIDOR_WALL_THICKNESS
+	_box(beam, Vector3(0, CORRIDOR_WALL_HEIGHT + 0.10, 0), Vector3(span, 0.28, 0.42), _oak, true, false)
 	for side: int in [-1, 1]:
-		_box(beam, Vector3(side * 2.86, 3.60, 0), Vector3(0.56, 0.36, 0.54), _stone)
-	# Кованый фонарь из Blender крепится цепью прямо в балку (Y=3.70, свисает до Y=2.60)
+		_box(beam, Vector3(side * HALL_WIDTH * 0.5, CORRIDOR_WALL_HEIGHT - 0.09, 0),
+			Vector3(0.56, 0.32, 0.56), _stone)
 	if _prop_meshes.has(&"HangingLantern"):
-		_imported(beam, &"HangingLantern", Vector3(0, 3.72, 0))
+		_imported(beam, &"HangingLantern", Vector3(0, CORRIDOR_WALL_HEIGHT - 0.045, 0))
 	var tint := Color("#75cdc0") if sacred else Color("#f2a45c")
-	_light(beam, Vector3(0, 2.75, 0), tint, 1.85, 8.2)
+	_light(beam, Vector3(0, 2.92, 0), tint, 1.85, 8.2)
 
 
 func _axis_extent(room: int, axis: Vector2i) -> int:
@@ -693,7 +707,13 @@ func _orthogonal_floor(axis: Vector2i, tangent: Vector2i, from_along: int, to_al
 
 
 func _gatehouse(parent: Node3D, at: Vector3) -> void:
-	# The grate fits into this upper gate chamber when fully raised.
+	# Stone jambs continue all the way to the chamber that hides the raised grate.
+	for side: int in [-1, 1]:
+		var jamb := at + Vector3(side * (HALL_WIDTH * 0.5 + 0.36), 0, 0)
+		_box(parent, jamb + Vector3.UP * 2.21, Vector3(0.72, 4.42, 1.28), _stone, true, false)
+		_box(parent, jamb + Vector3.UP * 0.20, Vector3(0.82, 0.40, 1.39), _trim)
+		_box(parent, at + Vector3(side * 3.13, 3.76, 0), Vector3(0.58, 0.38, 1.37), _trim)
+	_box(parent, at + Vector3.UP * 4.18, Vector3(7.43, 0.43, 1.28), _stone)
 	_box(parent, at + Vector3.UP * 6.26, Vector3(6.78, 3.80, 1.28), _stone)
 	_box(parent, at + Vector3.UP * 8.19, Vector3(6.98, 0.28, 1.49), _trim)
 	for offset: float in [-2.7, 0.0, 2.7]:
@@ -777,9 +797,9 @@ func _corridor_wall(axis: Vector2i, start: int, end: int) -> void:
 	var length: float = end - start
 	var mid: float = (start + end) * 0.5
 	if axis.x == 0:
-		_wall(self, Vector3(axis.y, 0, mid), Vector3(0.55, 3.9, length))
+		_wall(self, Vector3(axis.y, 0, mid), Vector3(CORRIDOR_WALL_THICKNESS, CORRIDOR_WALL_HEIGHT, length))
 	else:
-		_wall(self, Vector3(mid, 0, axis.y), Vector3(length, 3.9, 0.55))
+		_wall(self, Vector3(mid, 0, axis.y), Vector3(length, CORRIDOR_WALL_HEIGHT, CORRIDOR_WALL_THICKNESS))
 
 
 func _add_spawns(index: int, room: Rect2i, root: Node3D) -> void:

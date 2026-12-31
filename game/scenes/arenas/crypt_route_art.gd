@@ -19,16 +19,17 @@ var _enamel := _material(Color("#326c71"), Vector2(8, 9), 0.18, 0.63)
 var _rng := RandomNumberGenerator.new()
 
 
-func dress(room: Node3D, index: int, run_seed: int, width: float, depth: float) -> void:
+func dress(room: Node3D, index: int, run_seed: int, width: float, depth: float,
+		north_doors: Array[int], west_doors: Array[int], east_doors: Array[int]) -> void:
 	_rng.seed = run_seed ^ (43951 + index * 821)
 	match index:
-		0: _entry(room, depth)
+		0: _entry(room, depth, north_doors)
 		1: _garden(room)
 		2: _archive(room, width)
 		3: _cistern(room, width)
 		4: _forge(room, width)
-		5: _viaduct(room)
-		6: _royal(room, depth)
+		5: _viaduct(room, width, west_doors, east_doors)
+		6: _royal(room, depth, north_doors)
 		7: _shrine(room)
 	for material: Material in _batches:
 		var mesh := MeshInstance3D.new()
@@ -38,12 +39,12 @@ func dress(room: Node3D, index: int, run_seed: int, width: float, depth: float) 
 	_batches.clear()
 
 
-func _entry(room: Node3D, depth: float) -> void:
+func _entry(room: Node3D, depth: float, north_doors: Array[int]) -> void:
 	for sign_x: int in [-1, 1]:
 		var place := Vector3(sign_x * 8.1, 0, 7.45)
 		_barrel(place, 0.43, 0.92)
 		_barrel(place + Vector3(0.44 * sign_x, 0, -0.91), 0.36, 0.75)
-		_banner(room, Vector3(sign_x * 8.7, 4.2, -depth * 0.5 + 0.57), 1.15, 2.50, _red_fabric)
+		_wall_banner(room, Vector3(sign_x * 8.7, 4.2, -depth * 0.5 + 0.325), 1.15, 2.50, _red_fabric)
 		_clip_light(room, Vector3(sign_x * 5.9, 1.52, -5.7), Color("#ff823c"), 2.05, 7.3)
 	for j: int in 8:
 		_box(Vector3(0, 0.013, 6.9 - j * 1.6), Vector3(0.38, 0.025, 0.058), _bronze)
@@ -51,7 +52,12 @@ func _entry(room: Node3D, depth: float) -> void:
 		for side: int in [-1, 1]:
 			_box(Vector3(side * (0.92 + j * 0.27), 0.013, 7.35), Vector3(0.14, 0.022, 0.14), _limestone)
 	for side: int in [-1, 1]:
-		var wall := Vector3(side * 4.2, 3.65, -depth * 0.5 + 0.49)
+		var x: float = side * 4.2
+		if not _wall_clear(north_doors, x, 0.65):
+			x = side * 7.1
+		var wall := Vector3(x, 3.65, -depth * 0.5 + 0.49)
+		for mount: float in [-0.45, 0.45]:
+			_box(wall + Vector3(mount, 0, -0.10), Vector3(0.12, 0.16, 0.25), _iron)
 		_bar(wall + Vector3.LEFT * 0.53, wall + Vector3.RIGHT * 0.53, 0.071, _iron)
 		for i: int in 4:
 			_link(wall + Vector3(0, -0.15 - i * 0.18, 0.03), i)
@@ -66,7 +72,10 @@ func _garden(room: Node3D) -> void:
 			_stem_cluster(Vector3(side * 3.0, 0.41, z), 0.92, 26)
 		for z: float in [-6.0, -2.0, 2.0, 6.0]:
 			var at := Vector3(side * 7.3, 2.42, z - 0.46)
-			_box(at, Vector3(0.71, 0.16, 0.07), _bronze)
+			for offset: float in [-0.30, 0.30]:
+				var pin: Vector3 = at + Vector3(0, 0.02, offset)
+				_bar(pin, Vector3(pin.x, 3.85, pin.z), 0.036, _iron)
+			_box(at, Vector3(0.13, 0.16, 0.71), _bronze)
 			for stem: int in 4:
 				var p: Vector3 = at + Vector3(_rng.randf_range(-0.25, 0.25), 0.28 + stem * 0.21, 0.012)
 				_bar(p, p + Vector3(_rng.randf_range(-0.25, 0.25), 0.31, -0.05), 0.022, _leaves)
@@ -131,7 +140,9 @@ func _cistern(room: Node3D, width: float) -> void:
 
 func _forge(room: Node3D, width: float) -> void:
 	for z: float in [-7.0, 0.0, 7.0]:
-		_ceiling_frame(Vector3(0, 4.23, z), width - 0.95, 1.04)
+		_ceiling_frame(Vector3(0, 4.23, z), width - 1.10, 1.04)
+		for side: int in [-1, 1]:
+			_box(Vector3(side * (width * 0.5 - 0.55), 4.78, z), Vector3(0.40, 1.03, 0.38), _timber)
 	_hanging_lamp(room, Vector3(0, 3.38, 0.0), 4.24, Color("#ffa468"), 2.84)
 	_hanging_lamp(room, Vector3(0, 3.38, 7.0), 4.24, Color("#ffb37d"), 2.42)
 	for side: int in [-1, 1]:
@@ -150,7 +161,7 @@ func _forge(room: Node3D, width: float) -> void:
 		_clip_light(room, throat + Vector3(0, 0.85, 1.1), Color("#ff7b37"), 4.3, 9.0, true)
 		_embers(room, throat + Vector3(0, 0.79, 0.28))
 		var flue := throat + Vector3(0, 4.1, -1.02)
-		_band(flue + Vector3.UP * 0.51, 0.34, 0.48, 1.12, _iron, 12)
+		_band(flue + Vector3.UP * 0.62, 0.34, 0.48, 1.34, _iron, 12)
 		for y: float in [0.12, 0.79, 1.08]:
 			_band(flue + Vector3.UP * y, 0.50, 0.50, 0.10, _bronze, 12)
 		for i: int in 4:
@@ -162,42 +173,49 @@ func _forge(room: Node3D, width: float) -> void:
 		_bar(bench + Vector3(-0.48, 0.08, 0.58), bench + Vector3(0.31, 0.08, 0.89), 0.037, _timber)
 		_box(bench + Vector3(0.32, 0.09, 0.89), Vector3(0.24, 0.12, 0.28), _iron)
 		for z: float in [-5.9, 5.9]:
-			for j: int in 9:
-				_link(Vector3(side * 8.34, 4.77 - j * 0.205, z), j)
+			_box(Vector3(side * 8.34, 5.16, z), Vector3(0.16, 0.18, 0.16), _iron)
+			for j: int in 11:
+				_link(Vector3(side * 8.34, 5.04 - j * 0.16, z), j)
 	for z: int in range(-7, 9):
 		for s: int in [-1, 1]:
 			_box(Vector3(s * 2.47, 0.013, z), Vector3(0.083, 0.032, 0.86), _iron)
 
 
-func _viaduct(room: Node3D) -> void:
+func _viaduct(room: Node3D, width: float, west_doors: Array[int], east_doors: Array[int]) -> void:
 	for side: int in [-1, 1]:
+		var doors: Array[int] = west_doors if side < 0 else east_doors
 		for z: float in [-6.0, -2.0, 2.0, 6.0]:
-			var at := Vector3(side * 9.87, 2.62, z)
-			_band(at + Vector3.UP * 0.13, 0.26, 0.51, 0.37, _limestone, 8)
-			_band(at + Vector3.UP * 0.48, 0.035, 0.28, 0.36, _bronze, 8)
+			if not _wall_clear(doors, z, 1.0):
+				continue
+			var cap := Vector3(side * 10.0, 2.65, z)
+			_band(cap + Vector3.UP * 0.18, 0.26, 0.51, 0.37, _limestone, 8)
+			_band(cap + Vector3.UP * 0.42, 0.035, 0.28, 0.15, _bronze, 8)
 			for j: int in 3:
-				_box(at + Vector3(-side * 0.70, -0.19 - j * 0.29, 0), Vector3(0.064, 0.11, 0.21), _bronze)
+				_box(cap + Vector3(-side * 0.73, -0.18 - j * 0.22, 0), Vector3(0.08, 0.11, 0.21), _bronze)
 		for z: float in [-5.0, 5.0]:
 			_clip_light(room, Vector3(side * 6.1, 1.95, z), Color("#ff9454"), 2.0, 6.8)
-	for s: int in [-1, 1]:
 		for j: int in range(-7, 8):
-			_box(Vector3(s * 1.92, 0.013, j), Vector3(0.12, 0.022, 0.65), _limestone)
-	_clip_light(room, Vector3(0, 7.2, 0), Color("#809fda"), 2.8, 15.0)
-	for side: int in [-1, 1]:
+			_box(Vector3(side * 1.92, 0.013, j), Vector3(0.12, 0.022, 0.65), _limestone)
 		for j: int in 5:
-			var at := Vector3(side * 10.8, 1.21, -6.8 + j * 3.4)
-			_bar(at, at + Vector3.UP * 0.47, 0.042, _bronze)
-			_bar(at + Vector3.UP * 0.47, at + Vector3(0, 0.39, 1.68), 0.027, _iron)
+			var z: float = -6.8 + j * 3.4
+			if not _wall_clear(doors, z, 0.92):
+				continue
+			var at := Vector3(side * width * 0.5, 1.73, z)
+			_bar(at + Vector3(0, 0.53, -0.82), at + Vector3(0, 0.53, 0.82), 0.058, _iron)
+			for offset: float in [-0.82, 0.82]:
+				_bar(at + Vector3(0, 0, offset), at + Vector3(0, 0.53, offset), 0.064, _bronze)
+	_clip_light(room, Vector3(0, 7.2, 0), Color("#809fda"), 2.8, 15.0)
 
 
-func _royal(room: Node3D, depth: float) -> void:
+func _royal(room: Node3D, depth: float, north_doors: Array[int]) -> void:
 	var rear: float = -depth * 0.5 + 0.52
 	_wall_crest(Vector3(0, 3.72, rear + 0.13))
 	_clip_light(room, Vector3(0, 4.45, rear + 2.35), Color("#efad74"), 2.35, 12.0)
 	for side: int in [-1, 1]:
 		for x: float in [5.0, 8.55]:
-			_banner(room, Vector3(side * x, 5.12 if x < 6.0 else 4.4, rear), 1.36, 3.57,
-				_red_fabric if x < 6.0 else _dark_fabric)
+			if _wall_clear(north_doors, side * x, 0.86):
+				_wall_banner(room, Vector3(side * x, 5.12 if x < 6.0 else 4.4, rear - 0.195),
+					1.36, 3.57, _red_fabric if x < 6.0 else _dark_fabric)
 		for z: float in [-6.4, 7.2]:
 			var p := Vector3(side * 8.05, 4.79, z)
 			_box(p, Vector3(1.76, 0.25, 1.74), _bronze)
@@ -265,8 +283,8 @@ func _shrine(room: Node3D) -> void:
 	for side: int in [-1, 1]:
 		for i: int in 4:
 			_candle(Vector3(side * (0.74 + 0.11 * i), 0.28, 3.13 + i * 0.11), 0.11 + 0.045 * i)
-		var upper := Vector3(side * 2.55, 2.85, 5.84)
-		_banner(room, upper, 0.80, 1.88, _dark_fabric)
+		var upper := Vector3(side * 3.35, 2.85, 6.07)
+		_wall_banner(room, upper, 0.80, 1.88, _dark_fabric)
 		_clip_light(room, Vector3(side * 3.1, 3.1, 4.1), Color("#ecd0a3"), 1.35, 6.1)
 		for i: int in 6:
 			_box(Vector3(side * (0.58 + 0.26 * i), 0.015, 0.18), Vector3(0.22, 0.025, 0.12), _bronze)
@@ -291,6 +309,22 @@ func _crown_relief(at: Vector3) -> void:
 		var p := at + Vector3(i * 0.31, -0.18, 0.067)
 		_bar(p, p + Vector3(-0.075, 0.31, 0), 0.051, _bronze)
 		_bar(p + Vector3(-0.075, 0.31, 0), p + Vector3(0.071, 0.49 - absf(i) * 0.071, 0), 0.048, _bronze)
+
+
+static func _wall_clear(doors: Array[int], point: float, margin: float) -> bool:
+	for door: int in doors:
+		if absf(door - point) <= 3.0 + margin:
+			return false
+	return true
+
+
+func _wall_banner(room: Node3D, wall: Vector3, width: float, length: float, textile: ShaderMaterial) -> void:
+	var rod: Vector3 = wall + Vector3.BACK * 0.18
+	for side: int in [-1, 1]:
+		var hook: Vector3 = wall + Vector3(side * width * 0.45, 0, 0)
+		_box(hook, Vector3(0.13, 0.21, 0.11), _iron)
+		_bar(hook, hook + Vector3.BACK * 0.18, 0.072, _bronze)
+	_banner(room, rod, width, length, textile)
 
 
 func _banner(room: Node3D, at: Vector3, width: float, length: float, textile: ShaderMaterial) -> void:

@@ -28,6 +28,7 @@ func _run() -> void:
 			var link: Layout.Passage = layout.passages[edge]
 			_check(link.rooms.y == Layout.TREASURY_ROOMS[i], seed_value, "wrong treasury destination")
 			_check(edge not in layout.exits_from(link.rooms.x), seed_value, "treasury advances the main route")
+		_check_mounts(layout, seed_value)
 		var reached: Dictionary[Vector2i, bool] = _connected_cells(navigation.navigation_mesh)
 		var side_passages: int = 0
 		for link: Layout.Passage in layout.passages:
@@ -48,6 +49,31 @@ func _run() -> void:
 		await process_frame
 	print("Crypt route layout: %d seeds, %d failures." % [SEEDS.size(), _failures])
 	quit(0 if _failures == 0 else 1)
+
+
+func _check_mounts(layout: Layout, seed_value: int) -> void:
+	for link: Layout.Passage in layout.passages:
+		for gate: StaticBody3D in link.gates:
+			var jambs: int = 0
+			for member: Node in gate.get_parent().get_children():
+				var mesh := member as MeshInstance3D
+				if mesh == null or not mesh.mesh is BoxMesh:
+					continue
+				var bounds: AABB = mesh.mesh.get_aabb()
+				if is_zero_approx(mesh.position.y + bounds.position.y) and bounds.size.y >= 4.36:
+					jambs += 1
+			_check(jambs == 2, seed_value, "gate chamber has no pair of floor supports")
+	var lanterns: Array[Node] = layout.find_children("CorridorLantern*", "Node3D", false, false)
+	_check(lanterns.size() >= layout.passages.size(), seed_value, "passages lost their corridor lighting")
+	for beam: Node3D in lanterns:
+		for side: int in [-1, 1]:
+			var edge: Vector3 = beam.position + beam.basis.x * (Layout.HALL_WIDTH * 0.5 * side)
+			var outward: Vector3 = beam.basis.x * side
+			var inside: Vector3 = edge - outward * 0.28
+			var outside: Vector3 = edge + outward * 0.28
+			_check(layout._corridor_cells.has(Vector2i(floori(inside.x), floori(inside.z)))
+				and not layout._corridor_cells.has(Vector2i(floori(outside.x), floori(outside.z))),
+				seed_value, "corridor lantern beam misses its wall")
 
 
 func _connected_cells(mesh: NavigationMesh) -> Dictionary[Vector2i, bool]:
