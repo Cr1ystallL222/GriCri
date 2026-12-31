@@ -142,6 +142,8 @@ func _ready() -> void:
 	_attack_shape.size.z = data.attack_range
 	_hitbox.position.z = -data.attack_range * 0.5
 	_standing_marker_height = _windup_marker.position.y
+	# Убираем аркадный индикатор атаки над головами мобов — атаки читаются по самой анимации!
+	_windup_marker.visible = false
 	if emerge_on_spawn:
 		_start_emergence()
 
@@ -218,7 +220,7 @@ func _physics_process(delta: float) -> void:
 							var creep: Vector3 = to_p.normalized() * (1.15 if not drags_sword else 0.75)
 							velocity.x = creep.x
 							velocity.z = creep.z
-					_windup_marker.visible = is_parryable()
+					_windup_marker.visible = false
 					if _elapsed >= _windup_time():
 						_change_state(State.ATTACK)
 			State.ATTACK:
@@ -361,7 +363,7 @@ func _advance_mob_leap(delta: float) -> void:
 
 		var est_flight: float = 0.45 if drags_sword else 0.49
 		var p1: float = clampf(_leap_stage_time / est_flight, 0.0, 1.0)
-		_windup_marker.visible = p1 >= 0.22 and p1 <= 0.85
+		_windup_marker.visible = false
 		_limbs.set_motion_feel(1.0, 0.0, true, 0.0, 0.95)
 		_limbs.advance_motion(delta, 0.0)
 		_limbs.leap_stage_pose(1, p1, drags_sword)
@@ -761,7 +763,7 @@ func _change_state(next_state: State) -> void:
 	_windup_cued = false
 	if state != State.WINDUP and state != State.ATTACK:
 		_sounds.cancel_attack()
-	_windup_marker.visible = state == State.ATTACK and not _uses_bow()
+	_windup_marker.visible = false
 
 	_hitbox.set_deferred(&"monitoring", false)
 	if state != State.DEAD:

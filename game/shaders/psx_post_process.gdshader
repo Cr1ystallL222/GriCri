@@ -5,9 +5,9 @@ shader_type canvas_item;
 // + rage blood pulse + low-HP heartbeat vignette, desaturation & edge chromatic aberration.
 
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_nearest;
-uniform float pixel_size : hint_range(1.0, 8.0, 0.25) = 1.0;
-uniform float color_levels : hint_range(4.0, 64.0, 1.0) = 56.0;
-uniform float dither_strength : hint_range(0.0, 1.5, 0.05) = 0.16;
+uniform float pixel_size : hint_range(1.0, 8.0, 0.05) = 1.25;
+uniform float color_levels : hint_range(4.0, 64.0, 1.0) = 48.0;
+uniform float dither_strength : hint_range(0.0, 1.5, 0.05) = 0.20;
 uniform float vignette_strength : hint_range(0.0, 1.0, 0.05) = 0.20;
 uniform float flash_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform vec3 flash_color : source_color = vec3(1.0, 0.85, 0.45);
@@ -49,6 +49,17 @@ void fragment() {
 		float b = texture(screen_texture, clamp(sample_uv - vec2(ca_shift, 0.0), vec2(0.0), vec2(1.0))).b;
 		col = vec3(r, col.g, b);
 	}
+
+	// Atmospheric Gothic color grading (cool deep dungeon shadows + warm torchlit highlights)
+	float luma_grade = dot(col, vec3(0.299, 0.587, 0.114));
+	vec3 shadow_tint = vec3(0.90, 0.94, 1.08);
+	vec3 highlight_tint = vec3(1.07, 1.00, 0.92);
+	col *= mix(shadow_tint, highlight_tint, smoothstep(0.12, 0.78, luma_grade));
+	// Gentle S-curve contrast for dramatic dark-fantasy mood
+	col = mix(col, col * col * (3.0 - 2.0 * col), 0.16);
+	// Subtle organic film grain
+	float grain = fract(sin(dot(grid_pos + vec2(TIME * 17.3, TIME * 9.1), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+	col = clamp(col + grain * 0.018, 0.0, 1.0);
 
 	// Ordered Bayer dithering + PS1-like color bit-depth quantization
 	float dither = bayer4x4(ivec2(grid_pos)) * (dither_strength / color_levels);

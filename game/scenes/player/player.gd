@@ -5,6 +5,7 @@ extends CharacterBody3D
 ## покачивание/тряска камеры, хитстоп, приём урона с проверкой парирования и блока).
 
 const AbilityTimingHUDScript := preload("res://scenes/player/ability_timing_hud.gd")
+const PlayerBodyAnimatorScript := preload("res://scenes/player/player_body_animator.gd")
 
 @export_group("Movement")
 @export var walk_speed: float = 6.2
@@ -61,12 +62,9 @@ var _jump_slam_consumed: bool = false
 var _lunge_timer: float = 0.0
 var _lunge_velocity: Vector3 = Vector3.ZERO
 var _execution_fov_offset: float = 0.0
-var _leg_left: Node3D = null
-var _leg_right: Node3D = null
-var _shin_left: Node3D = null
-var _shin_right: Node3D = null
-var _body_stride_phase: float = 0.0
-var _body_move_blend: float = 0.0
+var _inspect_fov_offset: float = 0.0
+var _body_animator: PlayerBodyAnimatorScript = null
+var _prev_vertical_vel: float = 0.0
 
 var _head_rest_y: float = 1.58
 var _headbob_time: float = 0.0
@@ -101,10 +99,12 @@ func _ready() -> void:
 	PlayerSettings.apply_to_player(self)
 
 	if player_body_fp != null:
-		_leg_left = player_body_fp.find_child("KnightLegLeft", true, false) as Node3D
-		_leg_right = player_body_fp.find_child("KnightLegRight", true, false) as Node3D
-		_shin_left = player_body_fp.find_child("KnightShinLeft", true, false) as Node3D
-		_shin_right = player_body_fp.find_child("KnightShinRight", true, false) as Node3D
+		_body_animator = PlayerBodyAnimatorScript.new()
+		_body_animator.name = "BodyAnimator"
+		add_child(_body_animator)
+		_body_animator.bind(player_body_fp)
+		if combat != null and combat.current_weapon != null:
+			_body_animator.set_third_person_weapon(combat.current_weapon.viewmodel_scene)
 
 	EventBus.player_health_changed.emit(health_component.current_hp, health_component.max_hp)
 	EventBus.player_stamina_changed.emit(current_stamina, max_stamina)
@@ -140,6 +140,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			head.rotate_x(-motion.relative.y * mouse_sensitivity * 0.65)
 			head.rotation.x = clampf(head.rotation.x, deg_to_rad(-82.0), deg_to_rad(82.0))
 			combat.steer_rapier_slowmo(motion.relative)
+		elif combat != null and combat.is_inspecting():
+			# Во время осмотра (СКМ) камера полностью фиксируется, чтобы нельзя было заглянуть за обрез руки!
+			return
 		else:
 			rotate_y(-motion.relative.x * mouse_sensitivity)
 			head.rotate_x(-motion.relative.y * mouse_sensitivity)
@@ -193,17 +196,21 @@ func _physics_process(delta: float) -> void:
 		velocity.x = lerpf(velocity.x, target_vel.x, minf(1.0, accel * delta))
 		velocity.z = lerpf(velocity.z, target_vel.z, minf(1.0, accel * delta))
 
+	var pre_move_vy: float = velocity.y
 	move_and_slide()
 	if is_on_floor():
 		if not _was_on_floor:
 			combat.add_movement_impulse(Vector3(0.0, -0.11, 0.03), Vector3(-0.14, 0.0, 0.0))
 			combat_audio.play(&"land_heavy", -5.5, 0.08)
+			if _body_animator != null:
+				_body_animator.trigger_landing(maxf(3.0, absf(_prev_vertical_vel)))
 		_air_time = 0.0
 		_jump_slam_consumed = false
 	else:
 		_air_time += delta
 		if _was_on_floor and velocity.y > 1.0:
 			combat.add_movement_impulse(Vector3(0.0, -0.05, 0.02), Vector3(0.08, 0.0, 0.0))
+	_prev_vertical_vel = pre_move_vy
 	_was_on_floor = is_on_floor()
 	combat.set_locomotion_state(Vector2(velocity.x, velocity.z).length(), is_on_floor(), input_vec)
 	_update_camera_juice(delta, input_vec)
@@ -343,12 +350,18 @@ func set_execution_fov_zoom(offset_deg: float) -> void:
 	_execution_fov_offset = offset_deg
 
 
+func set_inspect_fov_zoom(offset_deg: float) -> void:
+	_inspect_fov_offset = offset_deg
+
+
 func set_cinematic_lock(locked: bool) -> void:
 	cinematic_locked = locked
 	if locked:
 		velocity = Vector3.ZERO
 		if combat != null and combat.is_rapier_slowmo():
 			combat.cancel_rapier_slowmo(false)
+		if combat != null and combat.is_inspecting():
+			combat.cancel_inspect()
 		if combat != null:
 			combat.visible = false
 			combat.set_process(false)
@@ -417,65 +430,44 @@ func _update_dash_timers(delta: float) -> void:
 		_dash_elapsed += delta
 
 
+func set_third_person_visible(enabled: bool) -> void:
+	## Переключает модель рыцаря между 1-м лицом (шлем и 3P-руки только в тенях) и полноценным 3-м лицом.
+	if _body_animator != null:
+		_body_animator.set_third_person_mode(enabled)
+	if combat != null:
+		var wm: Node3D = combat.get_node_or_null("WeaponMount") as Node3D
+		if wm != null:
+			wm.visible = not enabled
+
+
+func notify_body_swing(swing_sign: float, is_heavy: bool = false) -> void:
+	if _body_animator != null:
+		_body_animator.trigger_combat_swing(swing_sign, is_heavy)
+
+
+func notify_body_weapon_changed(weapon: WeaponData) -> void:
+	if _body_animator != null:
+		_body_animator.set_third_person_weapon(weapon.viewmodel_scene if weapon != null else null)
+
+
 func _update_first_person_body(delta: float) -> void:
-	if player_body_fp == null:
+	if _body_animator == null:
 		return
+	var local_vel: Vector3 = global_basis.inverse() * velocity
 	var kicking: bool = kick_controller != null and kick_controller.is_kicking()
-	if _leg_right != null:
-		_leg_right.visible = not kicking
-
-	# Проецируем реальную скорость в локальные оси игрока (вперёд/назад и стрейф),
-	# чтобы ноги шагали строго в направлении движения с настоящим сгибанием колен!
-	var local_vel: Vector3 = global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
-	var horiz: float = Vector2(local_vel.x, local_vel.z).length()
-	var dir_sign: float = -1.0 if local_vel.z > 0.45 else 1.0
-	var moving_ground: bool = is_on_floor() and horiz > 0.35
-	_body_move_blend = lerpf(_body_move_blend, clampf(horiz / walk_speed, 0.0, 1.15) if moving_ground else 0.0, minf(1.0, delta * 9.5))
-
-	if moving_ground:
-		# Частота строго синхронизирована с шагами headbob (никакого дёргания!)
-		_body_stride_phase += delta * horiz * 1.65 * dir_sign
-
-	var k: float = minf(1.0, delta * 12.0)
-	if not is_on_floor():
-		# В прыжке: естественный поджатый силуэт ног с согнутыми коленями
-		if _leg_left != null:
-			_leg_left.rotation.x = lerpf(_leg_left.rotation.x, 0.44, k)
-			_leg_left.rotation.z = lerpf(_leg_left.rotation.z, 0.0, k)
-		if _shin_left != null:
-			_shin_left.rotation.x = lerpf(_shin_left.rotation.x, -0.68, k)
-		if _leg_right != null:
-			_leg_right.rotation.x = lerpf(_leg_right.rotation.x, -0.14, k)
-			_leg_right.rotation.z = lerpf(_leg_right.rotation.z, 0.0, k)
-		if _shin_right != null:
-			_shin_right.rotation.x = lerpf(_shin_right.rotation.x, -0.45, k)
-		player_body_fp.position.y = lerpf(player_body_fp.position.y, 0.0, k)
-		return
-
-	# Плавный 2-суставной цикл ходьбы (бедро + колено с фазовым сдвигом на проносе ноги!)
-	var p_l: float = _body_stride_phase
-	var p_r: float = _body_stride_phase + PI
-	var strafe_lean: float = clampf(local_vel.x / walk_speed, -1.0, 1.0) * 0.14
-
-	var hip_l: float = (sin(p_l) * 0.46 + maxf(0.0, sin(p_l)) * 0.12) * _body_move_blend
-	var knee_l: float = -maxf(0.0, cos(p_l - 0.35)) * 0.72 * _body_move_blend
-	var hip_r: float = (sin(p_r) * 0.46 + maxf(0.0, sin(p_r)) * 0.12) * _body_move_blend
-	var knee_r: float = -maxf(0.0, cos(p_r - 0.35)) * 0.72 * _body_move_blend
-
-	if _leg_left != null:
-		_leg_left.rotation.x = lerpf(_leg_left.rotation.x, hip_l, k)
-		_leg_left.rotation.z = lerpf(_leg_left.rotation.z, -strafe_lean * sin(p_l) * _body_move_blend, k)
-	if _shin_left != null:
-		_shin_left.rotation.x = lerpf(_shin_left.rotation.x, knee_l, k)
-	if _leg_right != null:
-		_leg_right.rotation.x = lerpf(_leg_right.rotation.x, hip_r, k)
-		_leg_right.rotation.z = lerpf(_leg_right.rotation.z, -strafe_lean * sin(p_r) * _body_move_blend, k)
-	if _shin_right != null:
-		_shin_right.rotation.x = lerpf(_shin_right.rotation.x, knee_r, k)
-
-	# Лёгкое вертикальное покачивание таза в такт шагу
-	var pelvis_bob: float = absf(sin(_body_stride_phase)) * 0.025 * _body_move_blend
-	player_body_fp.position.y = lerpf(player_body_fp.position.y, pelvis_bob, k)
+	var kick_prog: float = kick_controller.get_kick_progress() if kick_controller != null else 0.0
+	_body_animator.update(delta, {
+		"local_vel": local_vel,
+		"walk_speed": walk_speed * move_speed_multiplier,
+		"grounded": is_on_floor(),
+		"is_dashing": _dash_timer > 0.0,
+		"is_blocking": combat != null and combat.is_blocking(),
+		"is_inspecting": combat != null and combat.is_inspecting(),
+		"is_kicking": kicking,
+		"kick_progress": kick_prog,
+		"head_pitch": head.rotation.x if head != null else 0.0,
+		"is_swinging": combat != null and combat.is_swinging(),
+	})
 
 
 func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
@@ -510,9 +502,9 @@ func _update_camera_juice(delta: float, input_vec: Vector2) -> void:
 	camera.position = shake_offset
 	camera.rotation.z = lerpf(camera.rotation.z, target_roll + shake_roll, minf(1.0, delta * 12.0))
 
-	# Dynamic FOV on dash & cinematic execution zoom
-	var target_fov: float = base_fov + (dash_fov_boost if _dash_timer > 0.0 else 0.0) + _execution_fov_offset
-	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 14.0))
+	# Dynamic FOV on dash, inspect zoom & cinematic execution zoom
+	var target_fov: float = base_fov + (dash_fov_boost if _dash_timer > 0.0 else 0.0) + _execution_fov_offset + _inspect_fov_offset
+	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 11.0))
 
 	# Fade PSX flash
 	if _flash_intensity > 0.0:
@@ -530,9 +522,11 @@ func _on_hurtbox_hit_received(damage_data: DamageData, _limb_zone: StringName) -
 	if combat.try_parry_incoming(damage_data):
 		return
 
-	# Любой пропущенный или заблокированный удар немедленно прерывает слоу-мо рапиры!
+	# Любой пропущенный или заблокированный удар немедленно прерывает слоу-мо рапиры и осмотр оружия!
 	if combat.is_rapier_slowmo():
 		combat.cancel_rapier_slowmo()
+	if combat.is_inspecting():
+		combat.cancel_inspect()
 
 	# 2. Проверка обычного блока
 	var final_damage: DamageData = damage_data.duplicate() as DamageData
@@ -563,6 +557,8 @@ func _on_health_changed(current: float, max_hp: float) -> void:
 func _on_died(_last_damage: DamageData) -> void:
 	if combat != null and combat.is_rapier_slowmo():
 		combat.cancel_rapier_slowmo(false)
+	if combat != null and combat.is_inspecting():
+		combat.cancel_inspect()
 	Engine.time_scale = 1.0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	EventBus.player_died.emit()

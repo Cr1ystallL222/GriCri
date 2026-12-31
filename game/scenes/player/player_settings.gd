@@ -12,7 +12,7 @@ const SECTION: String = "player"
 const DEFAULTS: Dictionary = {
 	"mouse_sensitivity": 0.0024,
 	"fov": 82.0,
-	"psx_pixel_size": 1.0,
+	"psx_pixel_size": 1.25,
 	"psx_enabled": true,
 	"sfx_volume_db": 0.0,
 	"ambient_volume_db": -14.0,

@@ -36,12 +36,27 @@ process_mode = 3
 background_mode = 2
 sky = SubResource("Sky")
 ambient_light_source = 3
-ambient_light_color = Color(0.62, 0.65, 0.77, 1)
-ambient_light_energy = 0.5
+ambient_light_color = Color(0.46, 0.52, 0.68, 1)
+ambient_light_energy = 0.36
+tonemap_mode = 3
+tonemap_exposure = 1.06
+ssao_enabled = true
+ssao_radius = 1.4
+ssao_intensity = 1.35
+glow_enabled = true
+glow_normalized = true
+glow_intensity = 0.48
+glow_strength = 0.88
+glow_bloom = 0.14
+glow_hdr_threshold = 1.02
 fog_enabled = true
-fog_light_color = Color(0.25, 0.30, 0.43, 1)
-fog_density = 0.008
+fog_light_color = Color(0.18, 0.22, 0.34, 1)
+fog_light_energy = 0.85
+fog_density = 0.0115
 fog_sky_affect = 0.0
+adjustment_enabled = true
+adjustment_contrast = 1.08
+adjustment_saturation = 1.06
 
 [node name="CryptRoute" type="Node3D"]
 script = ExtResource("Arena")
@@ -54,10 +69,12 @@ curses = Array[ExtResource("CurseType")]([ExtResource("Curse1"), ExtResource("Cu
 environment = SubResource("Environment")
 
 [node name="Moon" type="DirectionalLight3D" parent="."]
-rotation = Vector3(-0.92, -0.61, 0.0)
-light_color = Color(0.71, 0.79, 0.97, 1)
-light_energy = 0.72
+rotation = Vector3(-0.88, -0.58, 0.0)
+light_color = Color(0.64, 0.75, 0.98, 1)
+light_energy = 0.62
 shadow_enabled = true
+shadow_bias = 0.04
+shadow_blur = 1.35
 
 [node name="NavigationRegion3D" type="NavigationRegion3D" parent="."]
 
