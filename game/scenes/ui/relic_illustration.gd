@@ -32,10 +32,29 @@ var _rng := RandomNumberGenerator.new()
 var _accent: Color
 var _variant: int
 var _item_id: String
+var _current_form: String
+var _capturing: bool
+var _relief: Array[Dictionary] = []
+var _transform: Transform2D
+var _mounting: bool
+var _object_depth: float
+var _surface_depth: float
 
 
 func paint(canvas: CanvasItem, id: String, frame: Transform2D) -> void:
 	_canvas = canvas
+	_build(id, frame)
+
+
+func model_parts(id: String) -> Array[Dictionary]:
+	_capturing = true
+	_relief = []
+	_build(id, Transform2D.IDENTITY)
+	_capturing = false
+	return _relief
+
+
+func _build(id: String, frame: Transform2D) -> void:
 	_rng.seed = id.hash()
 	_item_id = id
 	var entry: Dictionary = Catalog.entries[id]
@@ -52,19 +71,26 @@ func paint(canvas: CanvasItem, id: String, frame: Transform2D) -> void:
 		_accent = Color("#b65f43")
 	elif id == "pilgrim_spark":
 		_accent = Color("#9e9760")
-	_canvas.draw_set_transform_matrix(frame)
-	_canvas.draw_set_transform_matrix(frame * Transform2D(_rng.randf_range(-0.15, 0.15), Vector2(36, 36)))
+	_set_frame(frame)
+	_set_frame(frame * Transform2D(_rng.randf_range(-0.15, 0.15), Vector2(36, 36)))
 	var mounting: int = _form_variants.get(id, 0)
 	var material: Color = IRON.lerp(GOLD, float((mounting + effect) % 4) / 4.0)
-	_mount(mounting, material)
 	var object_frame: Transform2D = frame * Transform2D(_rng.randf_range(-0.15, 0.15) - PI / 13.0 * float(mounting % 3), Vector2(36, 36))
 	var proportions := Vector2(1.0 - 0.05 * float(mounting % 4), 1.0 - 0.035 * float((mounting + 1) % 4))
 	var size: Vector2 = proportions * (0.90 if mounting != 0 else 1.0)
-	_canvas.draw_set_transform_matrix(object_frame.scaled_local(size))
+	_mounting = true
+	_object_depth = 0.155
+	_surface_depth = 0.0
+	_mount(mounting, material)
+	_mounting = false
+	_set_frame(object_frame.scaled_local(size))
+	_current_form = form
+	_object_depth = _form_depth(form)
+	_surface_depth = _object_depth * 0.49
 	_draw_form(form)
 	_bindings(mounting, material)
 	_add_makers_mark(id)
-	_canvas.draw_set_transform_matrix(frame)
+	_set_frame(frame)
 
 
 func _add_makers_mark(id: String) -> void:
@@ -74,7 +100,7 @@ func _add_makers_mark(id: String) -> void:
 				_disk(Vector2(-4 + i * 4, 10), 1.55, BONE.lightened(0.35), 5)
 		"kill_shard":
 			_disk(Vector2(-6, 6), 2.3, SHADOW, 7)
-			_canvas.draw_arc(Vector2(-6, 6), 2.9, 0.1, 2.4, 8, GOLD.lightened(0.26), 0.7, true)
+			_arc(Vector2(-6, 6), 2.9, 0.1, 2.4, 8, GOLD.lightened(0.26), 0.7, true)
 		"parry_breath", "hurt_fury":
 			for i: int in 5:
 				_disk(Vector2(-9 + i * 4, 10 + i % 2), 0.85, BONE.lightened(0.34), 5)
@@ -125,15 +151,15 @@ func _medallion(form: String) -> void:
 	else:
 		var radius: float = 14.5 if form in ["wheel", "gong", "hand_clock"] else 12.0
 		_disk(Vector2(0, -1), radius, color.darkened(0.47), 12)
-		_canvas.draw_arc(Vector2(0, -1), radius, 2.9, 5.3, 14, color.lightened(0.28), 1.15, true)
+		_arc(Vector2(0, -1), radius, 2.9, 5.3, 14, color.lightened(0.28), 1.15, true)
 		if form in ["wheel", "buckle"]:
 			for i: int in 6:
 				var p: Vector2 = Vector2.from_angle(i * TAU / 6.0) * (radius + 2.0)
-				_canvas.draw_line(p, Vector2.ZERO, color.lightened(0.20), 2.6, true)
+				_stroke(p, Vector2.ZERO, color.lightened(0.20), 2.6, true)
 		elif form == "hand_clock":
 			for i: int in 12:
 				var d := Vector2.from_angle(i * TAU / 12.0)
-				_canvas.draw_line(d * 10, d * 13, BONE, 1.1, true)
+				_stroke(d * 10, d * 13, BONE, 1.1, true)
 			_line([4,-9, 0,0, -7,4], BONE, 1.5)
 		elif form == "gong":
 			_disk(Vector2(-1, -2), 5, color.lightened(0.21), 9)
@@ -184,7 +210,7 @@ func _vessel(form: String) -> void:
 		"shell", "salt":
 			for i: int in 7:
 				var x: float = float(i - 3) * 4.0
-				_canvas.draw_line(Vector2(x, -6 + absf(x) * 0.32), Vector2(x * 0.64, 15), color.lightened(0.27), 1.0, true)
+				_stroke(Vector2(x, -6 + absf(x) * 0.32), Vector2(x * 0.64, 15), color.lightened(0.27), 1.0, true)
 		_:
 			_face([-12,0, -4,-2, 11,0, 11,14, 5,19, -8,19, -13,13], _accent.darkened(0.29))
 			_line([-11,1, -3,0, 9,1], _accent.lightened(0.40), 1.1)
@@ -408,6 +434,10 @@ func _bones(form: String) -> void:
 
 func _plate(outline: Array, color: Color, wear: float) -> void:
 	var polygon: PackedVector2Array = _path(outline)
+	if _capturing:
+		var center: float = -_object_depth * 0.22 if _mounting else 0.0
+		_capture(polygon, color, center, _object_depth, true)
+		return
 	var shadow := PackedVector2Array()
 	for point: Vector2 in polygon:
 		shadow.append(point + Vector2(1.7, 2.6))
@@ -419,13 +449,13 @@ func _plate(outline: Array, color: Color, wear: float) -> void:
 	_canvas.draw_polygon(polygon, tones)
 	var closed: PackedVector2Array = polygon.duplicate()
 	closed.append(polygon[0])
-	_canvas.draw_polyline(closed, SHADOW, 1.2, true)
+	_polyline(closed, SHADOW, 1.2, true)
 	for i: int in polygon.size():
 		var a: Vector2 = polygon[i]
 		var b: Vector2 = polygon[(i + 1) % polygon.size()]
 		var mid: Vector2 = (a + b) * 0.5
 		var shade: Color = color.lightened(0.34) if mid.y + mid.x * 0.35 < 0 else color.darkened(0.35)
-		_canvas.draw_line(a.lerp(Vector2.ZERO, 0.045), b.lerp(Vector2.ZERO, 0.045), shade, 0.85, true)
+		_stroke(a.lerp(Vector2.ZERO, 0.045), b.lerp(Vector2.ZERO, 0.045), shade, 0.85, true)
 	for i: int in 150:
 		var at := Vector2(_rng.randf_range(-27, 27), _rng.randf_range(-27, 27))
 		if Geometry2D.is_point_in_polygon(at, polygon):
@@ -435,7 +465,7 @@ func _plate(outline: Array, color: Color, wear: float) -> void:
 		var at := Vector2(_rng.randf_range(-20, 20), _rng.randf_range(-20, 20))
 		var end: Vector2 = at + Vector2(_rng.randf_range(-4, 4), _rng.randf_range(-6, -1))
 		if Geometry2D.is_point_in_polygon(at, polygon) and Geometry2D.is_point_in_polygon(end, polygon):
-			_canvas.draw_line(at, end, Color(0.09, 0.07, 0.07, 0.30), 0.65, true)
+			_stroke(at, end, Color(0.09, 0.07, 0.07, 0.30), 0.65, true)
 
 
 func _stamp(at: Vector2, color: Color, size: float) -> void:
@@ -450,8 +480,8 @@ func _stamp(at: Vector2, color: Color, size: float) -> void:
 	var path: PackedVector2Array = _path(marks[_variant % marks.size()])
 	for i: int in path.size():
 		path[i] = at + path[i] * size
-	_canvas.draw_polyline(path, SHADOW, 2.2, true)
-	_canvas.draw_polyline(path, color, 0.95, true)
+	_polyline(path, SHADOW, 2.2, true)
+	_polyline(path, color, 0.95, true)
 
 
 func _rivets(color: Color) -> void:
@@ -464,15 +494,18 @@ func _disk(at: Vector2, radius: float, color: Color, sides: int) -> void:
 	var path := PackedVector2Array()
 	for i: int in sides:
 		path.append(at + Vector2.from_angle(i * TAU / sides) * radius)
-	_canvas.draw_colored_polygon(path, color)
+	if _capturing and _current_form in ["beads", "knot"] and radius >= 2.8:
+		_capture(path, color, 0.015, radius * 0.034, true)
+	else:
+		_draw_detail(path, color)
 
 
 func _face(values: Array, color: Color) -> void:
-	_canvas.draw_colored_polygon(_path(values), color)
+	_draw_detail(_path(values), color)
 
 
 func _line(values: Array, color: Color, width: float) -> void:
-	_canvas.draw_polyline(_path(values), color, width, true)
+	_polyline(_path(values), color, width, true)
 
 
 static func _path(values: Array) -> PackedVector2Array:
@@ -497,9 +530,9 @@ static func _build_variants() -> Dictionary[String, int]:
 func _mount(style: int, color: Color) -> void:
 	match style:
 		1: # Broken, curved suspension ring.
-			_canvas.draw_arc(Vector2(-15, -20), 8.0, -3.09, 1.65, 16, SHADOW, 5.2, true)
-			_canvas.draw_arc(Vector2(-15, -20), 8.0, -3.09, 1.65, 16, color, 3.2, true)
-			_canvas.draw_arc(Vector2(-15, -21), 8.0, -2.9, -0.5, 10, color.lightened(0.39), 1.0, true)
+			_arc(Vector2(-15, -20), 8.0, -3.09, 1.65, 16, SHADOW, 5.2, true)
+			_arc(Vector2(-15, -20), 8.0, -3.09, 1.65, 16, color, 3.2, true)
+			_arc(Vector2(-15, -21), 8.0, -2.9, -0.5, 10, color.lightened(0.39), 1.0, true)
 		2: # A length of torn fabric with a stitched hem.
 			_plate([-22,2, -13,5, -12,29, -18,26, -24,32, -23,17, -29,22], CLOTH.darkened(0.12), 0.13)
 			_line([-25,22, -24,16, -24,11, -22,7], BONE.darkened(0.17), 1.1)
@@ -517,8 +550,8 @@ func _mount(style: int, color: Color) -> void:
 				for step: int in 10:
 					var spin: float = step * TAU / 9.0
 					oval.append(p + Vector2(cos(spin) * 4.2, sin(spin) * 2.8).rotated((i - 2) * 0.34))
-				_canvas.draw_polyline(oval, SHADOW, 3.2, true)
-				_canvas.draw_polyline(oval, color, 1.85, true)
+				_polyline(oval, SHADOW, 3.2, true)
+				_polyline(oval, color, 1.85, true)
 		7: # Pegs through a rough strip of blackened wood.
 			_plate([-26,-6, -21,-16, 25,-15, 29,-8, 23,16, -21,18, -28,12], WOOD.darkened(0.34), 0.26)
 			for side: int in [-1, 1]:
@@ -544,3 +577,75 @@ func _bindings(style: int, color: Color) -> void:
 			_disk(Vector2(15, 12), 2.2, color, 6)
 		7:
 			_line([-14,-6, -7,-8, -2,-5, 3,-6], CLOTH.darkened(0.36), 2.2)
+
+
+func _set_frame(frame: Transform2D) -> void:
+	_transform = frame
+	if not _capturing:
+		_canvas.draw_set_transform_matrix(frame)
+
+
+func _capture(points: PackedVector2Array, color: Color, depth_at: float, thickness: float, bevel: bool) -> void:
+	var polygon := PackedVector2Array()
+	for point: Vector2 in points:
+		polygon.append(_transform * point - Vector2(36, 36))
+	_relief.append({"points": polygon, "color": color, "depth_at": depth_at, "thickness": thickness, "bevel": bevel})
+
+
+func _draw_detail(points: PackedVector2Array, color: Color) -> void:
+	if _capturing:
+		var center: float = -0.07 if _mounting else _surface_depth
+		_capture(points, color, center, 0.035, false)
+		if not _mounting:
+			_surface_depth += 0.002
+	else:
+		_canvas.draw_colored_polygon(points, color)
+
+
+func _polyline(points: PackedVector2Array, color: Color, width: float, antialias: bool) -> void:
+	if not _capturing:
+		_canvas.draw_polyline(points, color, width, antialias)
+		return
+	for i: int in points.size() - 1:
+		_stroke(points[i], points[i + 1], color, width, antialias)
+
+
+func _stroke(a: Vector2, b: Vector2, color: Color, width: float, antialias: bool) -> void:
+	if not _capturing:
+		_canvas.draw_line(a, b, color, width, antialias)
+		return
+	if a.is_equal_approx(b):
+		return
+	var edge: Vector2 = a.direction_to(b).orthogonal() * width * 0.5
+	var cord: bool = _current_form in ["beads", "knot"] and width >= 2.4 and not _mounting
+	var center: float = -0.065 if _mounting else _surface_depth + 0.017
+	if cord:
+		center = 0.0
+	var thickness: float = width * 0.0145 if cord else (0.060 if _mounting else 0.013)
+	_capture(PackedVector2Array([a - edge, b - edge, b + edge, a + edge]), color, center,
+		thickness, _mounting or cord)
+	if not _mounting and not cord:
+		_surface_depth += 0.0006
+
+
+func _arc(at: Vector2, radius: float, start: float, end: float, samples: int, color: Color,
+		width: float, antialias: bool) -> void:
+	if not _capturing:
+		_canvas.draw_arc(at, radius, start, end, samples, color, width, antialias)
+		return
+	var points := PackedVector2Array()
+	for i: int in samples:
+		points.append(at + Vector2.from_angle(lerpf(start, end, float(i) / float(samples - 1))) * radius)
+	_polyline(points, color, width, antialias)
+
+
+static func _form_depth(form: String) -> float:
+	match form:
+		"urn", "flask", "pouch", "bell", "bread", "candle", "heart", "cup", "shell", "coal":
+			return 0.42
+		"glass", "ice", "rib_ice", "frozen_joint", "flint", "joint", "sternum", "boot", "anvil", "block", "vial":
+			return 0.30
+		"long_form", "blade", "needle", "feather", "cloth", "ribbon", "shroud":
+			return 0.13
+		_:
+			return 0.21

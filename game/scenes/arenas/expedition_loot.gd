@@ -1,6 +1,7 @@
 extends Node3D
 
 const Catalog := preload("res://data/relics/relic_catalog.gd")
+const RelicDisplay := preload("res://scenes/arenas/expedition_relic_display.gd")
 const RelicEffects := preload("res://scenes/arenas/expedition_relic_effects.gd")
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const Inventory := preload("res://scenes/ui/expedition_inventory.gd")
@@ -15,6 +16,8 @@ var player: PlayerController
 var inventory: Inventory
 var _effects: RelicEffects
 var opened_chests: Dictionary[int, bool] = {}
+var claimed_chests: Dictionary[int, bool] = {}
+var _revealed_relics: Dictionary[int, RelicDisplay] = {}
 var _remains: Array[Remains] = []
 var _rng := RandomNumberGenerator.new()
 var _bone := StandardMaterial3D.new()
@@ -69,16 +72,13 @@ func _drop(at: Vector3, room: int, item: String) -> void:
 
 func update_interaction(room: int, cleared: bool, layout: Layout, footer: String) -> void:
 	if player.health_component.is_dead or player.cinematic_locked:
+		inventory.inspect_relic("")
 		inventory.set_prompt(footer)
 		return
 	var use: bool = Input.is_action_just_pressed(&"interact")
-	if room in Layout.TREASURY_ROOMS and not opened_chests.has(room):
-		var marker: Marker3D = layout.treasury_markers[room]
-		if _can_reach(marker.global_position + Vector3.UP * 1.18, 2.85):
-			inventory.set_prompt("E  ·  Открыть реликварий")
-			if use:
-				_open_chest(room, layout)
-			return
+	if room in Layout.TREASURY_ROOMS and _interact_with_treasury(room, layout, use):
+		return
+	inventory.inspect_relic("")
 	var candidate: Remains
 	var best: float = 2.55
 	if cleared:
@@ -97,6 +97,29 @@ func update_interaction(room: int, cleared: bool, layout: Layout, footer: String
 		inventory.set_prompt(footer)
 
 
+func _interact_with_treasury(room: int, layout: Layout, use: bool) -> bool:
+	var marker: Marker3D = layout.treasury_markers[room]
+	if not opened_chests.has(room):
+		if not _can_reach(marker.global_position + Vector3.UP * 1.18, 2.85):
+			return false
+		inventory.set_prompt("E  ·  Открыть реликварий")
+		if use:
+			_open_chest(room, layout)
+		return true
+	var revealed: RelicDisplay = _revealed_relics.get(room)
+	if revealed == null:
+		return false
+	var eyes: Vector3 = player.global_position + Vector3.UP * 1.48
+	var item_at: Vector3 = marker.global_position + Vector3.UP * RelicDisplay.HEIGHT
+	if eyes.distance_squared_to(item_at) > 3.0 * 3.0 or not _clear_path(eyes, item_at):
+		return false
+	inventory.set_prompt("E  ·  Забрать реликвию")
+	inventory.inspect_relic(revealed.relic_id)
+	if use:
+		_claim_relic(room, revealed)
+	return true
+
+
 func _open_chest(room: int, layout: Layout) -> void:
 	if opened_chests.has(room):
 		return
@@ -104,15 +127,40 @@ func _open_chest(room: int, layout: Layout) -> void:
 	var lid: Node3D = layout.treasury_lids[room]
 	create_tween().tween_property(lid, "rotation:x", 1.28, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var available: Array[String] = []
+	var reserved: Array[String] = []
+	for revealed: RelicDisplay in _revealed_relics.values():
+		reserved.append(revealed.relic_id)
 	for id: String in Catalog.entries:
-		if Profile.count(id) == 0:
+		if Profile.count(id) == 0 and not id in reserved:
 			available.append(id)
 	if not available.is_empty():
 		var id: String = available[_rng.randi_range(0, available.size() - 1)]
-		Profile.give(id)
-		inventory.refresh_profile()
-		inventory.announce("Реликвия  ·  %s" % Profile.title(id))
+		var display := RelicDisplay.new()
+		display.name = "RevealedRelic"
+		layout.treasury_markers[room].add_child(display)
+		display.present(id)
+		_revealed_relics[room] = display
+		inventory.inspect_relic(id)
+		inventory.set_prompt("E  ·  Забрать реликвию")
 		return
+	claimed_chests[room] = true
+	_reward_souls()
+
+
+func _claim_relic(room: int, revealed: RelicDisplay) -> void:
+	_revealed_relics.erase(room)
+	claimed_chests[room] = true
+	inventory.inspect_relic("")
+	inventory.set_prompt("")
+	if Profile.give(revealed.relic_id):
+		inventory.refresh_profile()
+		inventory.announce("Реликвия  ·  %s" % Profile.title(revealed.relic_id))
+	else:
+		_reward_souls()
+	revealed.queue_free()
+
+
+func _reward_souls() -> void:
 	SaveManager.add_souls(45)
 	EventBus.souls_changed.emit(GameManager.get_total_souls())
 	inventory.announce("Из реликвария получено 45 душ")

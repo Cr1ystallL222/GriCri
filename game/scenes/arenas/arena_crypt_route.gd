@@ -166,7 +166,7 @@ func _update_room_display(room: int) -> void:
 	if _shrine_used:
 		completed.append(Layout.SHRINE)
 	known.append_array(_optional_seen)
-	completed.append_array(_loot.opened_chests.keys() if is_instance_valid(_loot) else [])
+	completed.append_array(_loot.claimed_chests.keys() if is_instance_valid(_loot) else [])
 	_route_map.enter_room(room, _room_caption.text, known, completed)
 	var back_name: String = ""
 	var traversable: Array[int] = []
@@ -249,17 +249,18 @@ func _physics_process(delta: float) -> void:
 			_update_room_display(room)
 			break
 	_update_shrine()
-	var chests: int = _loot.opened_chests.size()
+	var chests: int = _loot.claimed_chests.size()
 	var footer: String = "B  ·  Вернуться в убежище" if _phase == Phase.FINISHED else ""
 	var at_shop: bool = _map_room == Layout.SHOP and not player.health_component.is_dead \
 		and at.distance_squared_to(to_local(_layout.shop_marker.global_position)) < 2.45 * 2.45
 	if at_shop:
+		_inventory.inspect_relic("")
 		_inventory.set_prompt("E  ·  Торговать")
 		if Input.is_action_just_pressed(&"interact") and _inventory.open_panel(true):
 			_layout.shop_merchant.greet()
 	else:
 		_loot.update_interaction(_map_room, _cleared.has(_map_room), _layout, footer)
-	if _loot.opened_chests.size() != chests:
+	if _loot.claimed_chests.size() != chests:
 		_update_room_display(_map_room)
 	if _phase != Phase.WAVES:
 		return

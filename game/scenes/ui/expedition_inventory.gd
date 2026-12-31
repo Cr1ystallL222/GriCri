@@ -19,6 +19,9 @@ var _status: Label
 var _prompt: Label
 var _toast: Label
 var _relics: VBoxContainer
+var _relic_card: PanelContainer
+var _relic_card_body: VBoxContainer
+var _inspected_relic: String
 var _close: Button
 var _shop: bool
 var _mouse_mode: Input.MouseMode
@@ -80,6 +83,20 @@ func _ready() -> void:
 	_prompt = _hud_label(hints, 16, Style.PALE)
 	var footer: Label = _hud_label(hints, 13, Style.MUTED)
 	footer.text = "I  ·  Инвентарь"
+	_relic_card = PanelContainer.new()
+	_relic_card.add_theme_stylebox_override(&"panel", Style.box(Color(0.10, 0.075, 0.07, 0.95), Style.GOLD, 14))
+	_relic_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_relic_card)
+	_relic_card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_relic_card.offset_left = -378
+	_relic_card.offset_right = -20
+	_relic_card.offset_bottom = -128
+	_relic_card.offset_top = -128
+	_relic_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_relic_card_body = VBoxContainer.new()
+	_relic_card_body.add_theme_constant_override(&"separation", 6)
+	_relic_card.add_child(_relic_card_body)
+	_relic_card.hide()
 	_shade = ColorRect.new()
 	_shade.color = Color(0.029, 0.021, 0.028, 0.85)
 	_root.add_child(_shade)
@@ -192,6 +209,25 @@ func close_panel() -> void:
 
 func set_prompt(message: String) -> void:
 	_prompt.text = message
+
+
+func inspect_relic(id: String) -> void:
+	if _inspected_relic == id:
+		return
+	_inspected_relic = id
+	_relic_card.visible = not id.is_empty()
+	if id.is_empty():
+		return
+	_clear(_relic_card_body)
+	_relic_card_body.add_child(Style.heading(Profile.title(id), 20))
+	var effect: Label = Style.label(Profile.description(id), 15)
+	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_relic_card_body.add_child(effect)
+	var lore: String = Catalog.LORE.get(id, "")
+	if not lore.is_empty():
+		var note: Label = Style.label(lore, 14, Style.MUTED)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_relic_card_body.add_child(note)
 
 
 func announce(message: String) -> void:
