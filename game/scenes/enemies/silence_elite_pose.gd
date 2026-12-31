@@ -4,6 +4,8 @@ const SURFACE := preload("res://scenes/enemies/silence_equipment_surface.gdshade
 const KIT := preload("res://assets/models/enemies/silence/silence_elites.glb")
 const HELMS: Array[StringName] = [&"ExecutionerHelm", &"HunterHood", &"WardenHelm"]
 const COATS: Array[StringName] = [&"ExecutionerHarness", &"HunterGambeson", &"WardenPlate"]
+const FOREARMS: Array[StringName] = [&"ExecutionerVambrace", &"HunterVambrace", &"WardenVambrace"]
+const SHIN_ARMOR: Array[StringName] = [&"ExecutionerGreave", &"HunterBootwrap", &"WardenGreave"]
 const FRAME_WIDTH: Array[float] = [1.12, 0.76, 1.29]
 const ARMS: Array[StringName] = [&"ExecutionerAxe", &"HunterHook", &"WardenBell"]
 
@@ -31,20 +33,30 @@ func _equip() -> void:
 	_wear(_torso, COATS[_kind]).scale.x = width
 	(ribs.get_parent() as Node3D).scale.x = width
 	if _kind != 1:
-		var pauldron: MeshInstance3D = _wear(_left if _kind == 0 else _right, &"LayeredShoulder")
+		var pauldron: MeshInstance3D = _wear(_left if _kind == 0 else _right,
+			&"LayeredShoulder" if _kind == 0 else &"WardenShoulder")
 		pauldron.position.x = -0.055 if _kind == 0 else 0.055
 	for side: int in 2:
 		var suffix: String = "Left" if side == 0 else "Right"
 		var arm: Node3D = get_node("Arm" + suffix + "/Pose/Model/arm")
 		(arm.get_node("Sleeve") as Node3D).visible = _kind != 0 or side == 0
-		(arm.get_node("Elbow/Vambrace") as Node3D).visible = _kind != 1 or side == 1
+		var elbow: Node3D = arm.get_node("Elbow")
+		(elbow.get_node("Vambrace") as Node3D).hide()
+		if _kind != 1 or side == 1:
+			_wear(elbow, FOREARMS[_kind])
 		(arm.get_node("Elbow/Gauntlet") as Node3D).visible = _kind != 1
 		var leg: Node3D = get_node("../Leg" + suffix + "/leg")
-		(leg.get_node("Tasset") as Node3D).visible = _kind != 1
-		if _kind == 1:
-			_wear(leg, &"HunterThigh")
-		(leg.get_node("Knee/Greave") as Node3D).visible = _kind == 0 or (_kind == 2 and side == 1)
-		(leg.get_node("Knee/Poleyn") as Node3D).visible = _kind != 1 or side == 0
+		(leg.get_node("Tasset") as Node3D).hide()
+		match _kind:
+			0: _wear(leg, &"ExecutionerFauld")
+			1: _wear(leg, &"HunterThigh")
+			2: _wear(leg, &"WardenFauld")
+		var knee: Node3D = leg.get_node("Knee")
+		(knee.get_node("Greave") as Node3D).hide()
+		var armored_shin: bool = _kind != 2 or side == 1
+		(knee.get_node("Poleyn") as Node3D).visible = not armored_shin or _kind == 1 and side == 0
+		if armored_shin:
+			_wear(knee, SHIN_ARMOR[_kind])
 	weapon = _wear(_elbow, ARMS[_kind])
 	weapon.name = "EliteWeapon"
 	weapon.position = BOW_WRIST

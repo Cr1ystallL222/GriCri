@@ -28,10 +28,26 @@ void fragment() {
 	float blotch = variation(p * 18.0);
 	float grain = scramble(floor(p * 215.0));
 	float score = variation(p * vec3(160.0, 27.0, 180.0));
-	float wear = smoothstep(0.57, 0.83, score) * (0.32 + grain * 0.68) * metalness;
-	float weave = sin(p.y * 530.0) * sin(p.x * 540.0 + p.z * 545.0) * (1.0 - metalness);
-	ALBEDO = pigment.rgb * (0.64 + blotch * 0.48 + grain * 0.18 + weave * 0.055);
+	float scuff = smoothstep(0.62, 0.87, score);
+	float hammered = variation(p * 85.0);
+	float wear = scuff * (0.35 + grain * 0.36) * metalness;
+	float warp = sin(p.y * 364.0 + 1.65 * hammered);
+	float weft = sin(p.x * 357.0 + p.z * 421.0);
+	float weave = warp * weft * (1.0 - metalness);
+
+	// Subtle relief uses local coordinates so the finish stays attached to animated armor.
+	float relief = mix(weave * 0.00020, (hammered - scuff * 0.23) * 0.00072, metalness);
+	vec3 x_axis = dFdx(VERTEX);
+	vec3 y_axis = dFdy(VERTEX);
+	vec3 from_x = cross(y_axis, NORMAL);
+	vec3 from_y = cross(NORMAL, x_axis);
+	float facing = dot(x_axis, from_x);
+	if (abs(facing) > 0.00000001) {
+		vec3 gradient = (from_x * dFdx(relief) + from_y * dFdy(relief)) / facing;
+		NORMAL = normalize(NORMAL - gradient * 0.54);
+	}
+	ALBEDO = pigment.rgb * (0.70 + blotch * 0.43 + grain * 0.09 + weave * 0.070);
 	ALBEDO = mix(ALBEDO, ALBEDO + vec3(0.11, 0.082, 0.052), wear);
 	METALLIC = max(metalness - (1.0 - blotch) * 0.18, 0.0);
-	ROUGHNESS = clamp(base_roughness + (blotch - 0.53) * 0.22 - wear * 0.33, 0.31, 0.98);
+	ROUGHNESS = clamp(base_roughness + (blotch - 0.53) * 0.22 + hammered * 0.08 - wear * 0.42, 0.29, 0.98);
 }
