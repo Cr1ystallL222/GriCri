@@ -1,0 +1,14 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/enemies/base_enemy.tscn" id="1_base"]
+[ext_resource type="Script" path="res://scenes/enemies/silence_elite.gd" id="2_elite"]
+[ext_resource type="Script" path="res://scenes/enemies/silence_elite_pose.gd" id="3_pose"]
+
+[node name="MuteBellWarden" instance=ExtResource("1_base")]
+scale = Vector3(1.39, 1.39, 1.39)
+script = ExtResource("2_elite")
+default_data_path = "res://data/enemies/mute_bell_warden.tres"
+archetype = 2
+
+[node name="Limbs" parent="." index="3"]
+script = ExtResource("3_pose")

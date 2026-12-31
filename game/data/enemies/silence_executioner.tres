@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/enemy_data.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/silence_executioner.tscn" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"silence_executioner"
+display_name = "Палач Тишины"
+enemy_scene = ExtResource("2")
+max_hp = 166.0
+move_speed = 1.98
+attack_damage = 25.0
+attack_range = 2.38
+windup_time = 1.12
+souls_reward = 12
