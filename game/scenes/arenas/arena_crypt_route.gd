@@ -2,6 +2,9 @@ extends "res://scenes/arenas/arena_crypt.gd"
 
 const Layout := preload("res://scenes/arenas/crypt_route_layout.gd")
 const RouteMap := preload("res://scenes/ui/crypt_route_map.gd")
+const Profile := preload("res://scenes/ui/expedition_profile.gd")
+const Inventory := preload("res://scenes/ui/expedition_inventory.gd")
+const Loot := preload("res://scenes/arenas/expedition_loot.gd")
 const ENTRY: int = 0
 
 ## A nonzero seed repeats the room assignments and furnishing.
@@ -23,6 +26,10 @@ var _boss: EmberKing
 var _shrine_open: bool = false
 var _shrine_seen: bool = false
 var _shrine_used: bool = false
+var _inventory: Inventory
+var _loot: Loot
+var _treasury_seen: Array[int] = []
+var _returning: bool = false
 
 
 func _ready() -> void:
@@ -40,9 +47,22 @@ func _ready() -> void:
 	var room_names := PackedStringArray()
 	for id: int in _layout.rooms.size():
 		room_names.append(_layout.title_for(id, true))
-	_route_map.setup(_layout.rooms, _layout.route_edges, corridors, room_names, Layout.THRONE, Layout.SHRINE)
+	_route_map.setup(_layout.rooms, _layout.route_edges, corridors, room_names, Layout.THRONE, Layout.SHRINE, Layout.TREASURY_ROOMS)
+	_actors.set_meta(&"corpse_loot", true)
 	_place_king()
 	super._ready()
+	if _player == null:
+		return
+	_inventory = Inventory.new()
+	add_child(_inventory)
+	_inventory.setup(_player as PlayerController, false)
+	_loot = Loot.new()
+	add_child(_loot)
+	_loot.setup(_player as PlayerController, _inventory, _actors, route_seed ^ 129711)
+
+
+func _configure_player(spawned_player: Node3D) -> void:
+	Profile.prepare_player(spawned_player)
 
 
 func _place_king() -> void:
@@ -66,6 +86,7 @@ func _start_wave() -> void:
 		if _current_room == ENTRY:
 			_shrine_open = true
 			_layout.set_passage_open(Layout.SHRINE_EDGE, true)
+			_layout.set_passage_open(Layout.TREASURY_EDGES[0], true)
 		_exits = _layout.exits_from(_current_room)
 		for edge: int in _exits:
 			_layout.set_passage_open(edge, true)
@@ -93,21 +114,46 @@ func _finish_wave() -> void:
 	_cleared[_current_room] = true
 	if _entrance >= 0:
 		_layout.set_passage_open(_entrance, true)
-	_update_room_display(_current_room)
-	super._finish_wave()
+	if _wave_slot + 1 >= waves.size():
+		_layout.set_passage_open(Layout.TREASURY_EDGES[1], true)
+		super._finish_wave()
+		_update_room_display(_current_room)
+		return
+	EventBus.wave_cleared.emit(waves[_wave_slot].wave_index)
+	_wave_slot += 1
+	_start_wave()
+
+
+func _on_enemy_killed(enemy: Node, execution: bool, souls: int) -> void:
+	if _live.has(enemy.get_instance_id()) and is_instance_valid(_loot):
+		_loot.register_death(enemy as Node3D, _current_room, execution)
+	super._on_enemy_killed(enemy, execution, souls)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if _phase != Phase.FINISHED or get_tree().paused or _returning or key == null or not key.pressed or key.echo:
+		return
+	if key.physical_keycode == KEY_B or key.keycode == KEY_B:
+		_returning = true
+		get_viewport().set_input_as_handled()
+		if get_tree().change_scene_to_file(Profile.HUB) != OK:
+			_returning = false
 
 
 func _update_room_display(room: int) -> void:
 	_map_room = room
 	var title: String = _layout.title_for(room)
 	var step: int = _visited.find(room) + 1
-	_room_caption.text = title if room == Layout.SHRINE else "%d / %d   %s" % [step, waves.size(), title]
+	_room_caption.text = title if room > Layout.THRONE else "%d / %d   %s" % [step, waves.size(), title]
 	var known: Array[int] = _visited.duplicate()
 	var completed: Array[int] = _cleared.keys()
 	if _shrine_seen:
 		known.append(Layout.SHRINE)
 	if _shrine_used:
 		completed.append(Layout.SHRINE)
+	known.append_array(_treasury_seen)
+	completed.append_array(_loot.opened_chests.keys() if is_instance_valid(_loot) else [])
 	_route_map.enter_room(room, _room_caption.text, known, completed)
 	var back_name: String = ""
 	var traversable: Array[int] = []
@@ -134,6 +180,18 @@ func _update_room_display(room: int) -> void:
 			forward_names.append("%s %s" % [_arrow(shrine.direction), _layout.title_for(Layout.SHRINE, true)])
 		elif room == Layout.SHRINE:
 			back_name = "%s %s" % [_arrow(-shrine.direction), _layout.title_for(ENTRY, true)]
+	for edge: int in Layout.TREASURY_EDGES:
+		var link: Layout.Passage = _layout.passages[edge]
+		if not link.is_open:
+			continue
+		if link.rooms.y in _treasury_seen:
+			traversable.append(edge)
+		else:
+			available.append(edge)
+		if room == link.rooms.x:
+			forward_names.append("%s %s" % [_arrow(link.direction), _layout.title_for(link.rooms.y, true)])
+		elif room == link.rooms.y:
+			back_name = "%s %s" % [_arrow(-link.direction), _layout.title_for(link.rooms.x, true)]
 	_route_map.show_passages(available, traversable, forward_names, back_name)
 
 
@@ -173,7 +231,7 @@ static func _arrow(direction: Vector2i) -> String:
 
 
 func _physics_process(delta: float) -> void:
-	if _phase == Phase.REWARD:
+	if _player == null or _loot == null:
 		return
 	var player := _player as PlayerController
 	_route_map.set_cinematic_lock(player != null and player.cinematic_locked)
@@ -186,6 +244,19 @@ func _physics_process(delta: float) -> void:
 		if room != _map_room and Rect2(_layout.rooms[room]).grow(-0.88).has_point(floor_point):
 			_update_room_display(room)
 			break
+	for edge: int in Layout.TREASURY_EDGES:
+		var link: Layout.Passage = _layout.passages[edge]
+		var room: int = link.rooms.y
+		if link.is_open and room != _map_room and Rect2(_layout.rooms[room]).grow(-0.88).has_point(floor_point):
+			if room not in _treasury_seen:
+				_treasury_seen.append(room)
+			_update_room_display(room)
+			break
+	var chests: int = _loot.opened_chests.size()
+	var footer: String = "B  ·  Вернуться в убежище" if _phase == Phase.FINISHED else ""
+	_loot.update_interaction(_map_room, _cleared.has(_map_room), _layout, footer)
+	if _loot.opened_chests.size() != chests:
+		_update_room_display(_map_room)
 	if _phase != Phase.WAVES:
 		return
 	if not _exits.is_empty():

@@ -1,0 +1,150 @@
+extends RefCounted
+
+const KEY := "expedition"
+const STARTER := "short_sword"
+const HUB := "res://scenes/arenas/start_hub.tscn"
+const LOADING := "res://scenes/ui/expedition_loading.tscn"
+const ROUTE := "res://scenes/arenas/arena_crypt_route.tscn"
+
+const ITEMS := {
+	"short_sword": ["Короткий меч", "weapon", 30, "Лёгкий клинок для прямых атак."],
+	"skeleton_blade": ["Погребальный фальшион", "weapon", 35, "Широкий рубящий клинок крипты."],
+	"rapier": ["Рапира дуэлянта", "weapon", 65, "Быстрые колющие атаки и ритмическая серия."],
+	"greataxe": ["Тяжёлый топор", "weapon", 78, "Широкий замах для боя с группой."],
+	"warhammer": ["Боевой молот", "weapon", 92, "Тяжёлое оружие с сильным ударом."],
+	"warden_mail": ["Кольчуга дозорного", "armor", 46, "+25 к максимальному здоровью."],
+	"pilgrim_coat": ["Куртка пилигрима", "armor", 36, "+12 к максимальному здоровью."],
+	"copper_ring": ["Медное кольцо", "jewel", 32, "+12 к максимальной выносливости."],
+	"iron_signet": ["Железная печатка", "jewel", 54, "+24 к максимальной выносливости."],
+	"bone_tonic": ["Костяной настой", "supply", 20, "Восстанавливает до 35 ОЗ. Одно применение."],
+	"ashen_heart": ["Угольное сердце", "relic", 155, "Казнь лечит и выпускает волну углей. +10 к макс. ОЗ."],
+	"hollow_tooth": ["Зубец возмездия", "relic", 145, "Парирование отражает осколок в другого врага. +10 к макс. выносливости."],
+	"pilgrim_spark": ["Искра пилигрима", "relic", 170, "Точная атака из рывка выпускает ударную волну. +8 к макс. выносливости."],
+}
+const RELICS: Array[String] = ["ashen_heart", "hollow_tooth", "pilgrim_spark"]
+const LOOT: Array[String] = ["skeleton_blade", "rapier", "greataxe", "warden_mail",
+	"pilgrim_coat", "copper_ring", "iron_signet", "bone_tonic", "bone_tonic", "bone_tonic"]
+const WEAPONS := {
+	"short_sword": preload("res://data/weapons/short_sword.tres"),
+	"skeleton_blade": preload("res://data/weapons/skeleton_blade.tres"),
+	"rapier": preload("res://data/weapons/rapier.tres"),
+	"greataxe": preload("res://data/weapons/greataxe.tres"),
+	"warhammer": preload("res://data/weapons/warhammer.tres"),
+}
+const SLOT_NAMES := {"main": "Оружие 1", "side": "Оружие 2", "armor": "Доспех", "jewel": "Украшение"}
+const KIND_NAMES := {"weapon": "Оружие", "armor": "Доспех", "jewel": "Украшение",
+	"supply": "Расходник", "relic": "Реликвия"}
+
+static func state() -> Dictionary:
+	var saved: Dictionary = SaveManager.data.meta_upgrades
+	if not saved.has(KEY):
+		saved[KEY] = {"bag": {STARTER: 1}, "slots": {"main": STARTER, "side": "", "armor": "", "jewel": ""}}
+	return saved[KEY]
+
+static func count(id: String) -> int:
+	return int(state()["bag"].get(id, 0))
+
+static func equipped(slot: String) -> String:
+	return str(state()["slots"].get(slot, ""))
+
+static func title(id: String) -> String:
+	return str(ITEMS[id][0]) if ITEMS.has(id) else "Пусто"
+
+static func kind(id: String) -> String:
+	return str(ITEMS[id][1]) if ITEMS.has(id) else ""
+
+static func mark(id: String) -> String:
+	match id:
+		"ashen_heart": return "✦"
+		"hollow_tooth": return "◇"
+		"pilgrim_spark": return "ϟ"
+	match kind(id):
+		"weapon": return "†"
+		"armor": return "▥"
+		"jewel": return "◈"
+		_: return "✚"
+
+static func give(id: String, persist: bool = true) -> bool:
+	if not ITEMS.has(id) or (kind(id) != "supply" and count(id) > 0):
+		return false
+	state()["bag"][id] = count(id) + 1
+	if persist:
+		SaveManager.save()
+	return true
+
+static func buy(id: String) -> bool:
+	if not ITEMS.has(id) or SaveManager.data.souls < int(ITEMS[id][2]) or not give(id, false):
+		return false
+	return SaveManager.spend_souls(int(ITEMS[id][2]))
+
+static func equip(id: String, slot: String) -> bool:
+	if not SLOT_NAMES.has(slot) or count(id) < 1:
+		return false
+	var slots: Dictionary = state()["slots"]
+	if slot in ["main", "side"]:
+		if kind(id) != "weapon":
+			return false
+		var other: String = "side" if slot == "main" else "main"
+		if slot == "side" and slots["main"] == id and slots["side"] == "":
+			return false
+		if slots[other] == id:
+			slots[other] = slots[slot]
+		slots[slot] = id
+	elif kind(id) == slot:
+		slots[slot] = id
+	else:
+		return false
+	SaveManager.save()
+	return true
+
+static func unequip(slot: String) -> bool:
+	if slot not in ["side", "armor", "jewel"] or equipped(slot).is_empty():
+		return false
+	state()["slots"][slot] = ""
+	SaveManager.save()
+	return true
+
+static func use_tonic(player: PlayerController) -> bool:
+	var health: HealthComponent = player.health_component
+	if count("bone_tonic") <= 0 or health.is_dead or health.current_hp >= health.max_hp:
+		return false
+	state()["bag"]["bone_tonic"] = count("bone_tonic") - 1
+	health.heal(35.0)
+	SaveManager.save()
+	return true
+
+static func apply_stats(player: PlayerController, base_hp: float, base_stamina: float) -> void:
+	var health: HealthComponent = player.health_component
+	var max_hp: float = base_hp
+	var max_stamina: float = base_stamina
+	match equipped("armor"):
+		"warden_mail": max_hp += 25.0
+		"pilgrim_coat": max_hp += 12.0
+	match equipped("jewel"):
+		"copper_ring": max_stamina += 12.0
+		"iron_signet": max_stamina += 24.0
+	max_hp += 10.0 * count("ashen_heart")
+	max_stamina += 10.0 * count("hollow_tooth") + 8.0 * count("pilgrim_spark")
+	health.current_hp = health.current_hp * max_hp / health.max_hp if not health.is_dead else 0.0
+	player.current_stamina = player.current_stamina * max_stamina / player.max_stamina
+	health.max_hp = max_hp
+	player.max_stamina = max_stamina
+	health.health_changed.emit(health.current_hp, max_hp)
+	EventBus.player_stamina_changed.emit(player.current_stamina, max_stamina)
+
+static func prepare_player(player: Node3D) -> void:
+	var combat := player.get_node("Head/Camera3D/CombatController") as CombatController
+	combat.weapons = _weapons()
+
+static func _weapons() -> Array[WeaponData]:
+	return [WEAPONS.get(equipped("main"), WEAPONS[STARTER]) as WeaponData,
+		WEAPONS.get(equipped("side")) as WeaponData]
+
+static func apply_weapons(player: PlayerController, preferred: int = 0) -> void:
+	var combat: CombatController = player.combat
+	combat.weapons = _weapons()
+	if combat.weapons[preferred] == null:
+		preferred = 0
+	if combat.current_weapon != combat.weapons[preferred]:
+		# The normal slot switch skips a refresh when replacing the active slot.
+		combat._apply_equip_immediate(preferred, false)

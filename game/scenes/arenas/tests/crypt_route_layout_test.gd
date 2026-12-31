@@ -20,12 +20,18 @@ func _run() -> void:
 		layout.add_child(navigation)
 		layout.add_child(spawns)
 		layout.build(navigation, spawns, seed_value)
-		_check(layout.passages.size() == 13, seed_value, "missing passage")
+		_check(layout.passages.size() == 15, seed_value, "missing passage")
 		_check(Layout.SHRINE_EDGE not in layout.exits_from(0), seed_value, "shrine advances the main route")
+		_check(layout.treasury_markers.size() == 2, seed_value, "treasury limit")
+		for i: int in Layout.TREASURY_EDGES.size():
+			var edge: int = Layout.TREASURY_EDGES[i]
+			var link: Layout.Passage = layout.passages[edge]
+			_check(link.rooms.y == Layout.TREASURY_ROOMS[i], seed_value, "wrong treasury destination")
+			_check(edge not in layout.exits_from(link.rooms.x), seed_value, "treasury advances the main route")
 		var reached: Dictionary[Vector2i, bool] = _connected_cells(navigation.navigation_mesh)
 		var side_passages: int = 0
 		for link: Layout.Passage in layout.passages:
-			if link.direction.x != 0 and link.rooms.y != Layout.SHRINE:
+			if link.direction.x != 0 and link.rooms.y <= Layout.THRONE:
 				side_passages += 1
 			var offset: Vector2i = link.source - layout.centers[link.rooms.x]
 			var off_center: int = offset.y if link.direction.x != 0 else offset.x
@@ -37,7 +43,7 @@ func _run() -> void:
 				_check(reached.has(cell), seed_value, "unreachable cell %s in %s" % [cell, link.rooms])
 		_check(side_passages == 6, seed_value, "main route lost its side entrances")
 		for spawn: Marker3D in spawns.get_children():
-			_check(spawn.get_meta(&"room") != Layout.SHRINE, seed_value, "combat spawn in the shrine")
+			_check(int(spawn.get_meta(&"room")) <= Layout.THRONE, seed_value, "combat spawn in an optional room")
 		layout.queue_free()
 		await process_frame
 	print("Crypt route layout: %d seeds, %d failures." % [SEEDS.size(), _failures])

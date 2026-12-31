@@ -44,6 +44,8 @@ const EDGES: Array[Vector2i] = [
 const THRONE: int = 9
 const SHRINE: int = 10
 const SHRINE_EDGE: int = 12
+const TREASURY_ROOMS: Array[int] = [11, 12]
+const TREASURY_EDGES: Array[int] = [13, 14]
 
 class Passage:
 	var rooms: Vector2i
@@ -59,6 +61,8 @@ var passages: Array[Passage] = []
 var route_edges: Array[Vector2i] = []
 var shrine_marker: Marker3D
 var shrine_lamp: OmniLight3D
+var treasury_markers: Dictionary[int, Marker3D] = {}
+var treasury_lids: Dictionary[int, Node3D] = {}
 var mirrored: bool = false
 var themes: Array[int] = []
 var _corridor_cells: Dictionary[Vector2i, bool] = {}
@@ -102,7 +106,7 @@ func build(navigation: NavigationRegion3D, spawns: Node3D, run_seed: int) -> voi
 	if _rng.randi_range(0, 1) == 1:
 		alternate = [order[4], order[0], order[2]]
 	themes.assign([0, order[0], alternate[0], order[1], order[2], alternate[1],
-		order[3], order[4], alternate[2], 6, 7])
+		order[3], order[4], alternate[2], 6, 7, 7, 7])
 	mirrored = (run_seed & 1) == 1
 	var sign_x: int = -1 if mirrored else 1
 	var spacing_x: PackedInt32Array = _grid_coordinates()
@@ -113,8 +117,13 @@ func build(navigation: NavigationRegion3D, spawns: Node3D, run_seed: int) -> voi
 		centers.append(Vector2i(0, spacing_y[1]))
 	else:
 		centers.append(Vector2i(-spacing_x[1] * sign_x, 0))
+	var other_wing: Vector2i = Vector2i(-spacing_x[1] * sign_x, 0) if centers[SHRINE].x == 0 else Vector2i(0, spacing_y[1])
+	centers.append(other_wing)
+	centers.append(centers[THRONE] + Vector2i(sign_x * _rng.randi_range(MIN_GRID_SPACING, MAX_GRID_SPACING), 0))
 	route_edges = EDGES.duplicate()
 	route_edges.append(Vector2i(0, SHRINE))
+	route_edges.append(Vector2i(0, TREASURY_ROOMS[0]))
+	route_edges.append(Vector2i(THRONE, TREASURY_ROOMS[1]))
 	for i: int in centers.size():
 		var extent: Vector2i = HALF_SIZES[themes[i]]
 		var rect := Rect2i(centers[i] - extent, extent * 2)
@@ -124,7 +133,7 @@ func build(navigation: NavigationRegion3D, spawns: Node3D, run_seed: int) -> voi
 		_link_rooms(edge)
 	for i: int in rooms.size():
 		_build_room(i, rooms[i])
-		if i != SHRINE:
+		if i <= THRONE:
 			_add_spawns(i, rooms[i], spawns)
 	_build_corridor_walls()
 	navigation.navigation_mesh = _make_navigation()
@@ -145,6 +154,8 @@ func _load_props(pack: PackedScene) -> void:
 
 
 func title_for(room: int, short: bool = false) -> String:
+	if room in TREASURY_ROOMS:
+		return "Сокровища" if short else "Сокровищница"
 	var name: String = MAP_NAMES[themes[room]] if short else TITLES[themes[room]]
 	if not short and room in [2, 5, 8]:
 		return name + " · боковое крыло"
@@ -154,7 +165,7 @@ func title_for(room: int, short: bool = false) -> String:
 func exits_from(room: int) -> Array[int]:
 	var exits: Array[int] = []
 	for i: int in passages.size():
-		if passages[i].rooms.x == room and i != SHRINE_EDGE:
+		if passages[i].rooms.x == room and i < SHRINE_EDGE:
 			exits.append(i)
 	return exits
 
@@ -268,6 +279,8 @@ func _build_room(id: int, rect: Rect2i) -> void:
 	var index: int = themes[id]
 	var room := Node3D.new()
 	room.name = "%s%d" % [["Arrival", "Cloister", "Archive", "Cistern", "Forge", "Viaduct", "CrownCourt", "Shrine"][index], id]
+	if id in TREASURY_ROOMS:
+		room.name = "Treasury%d" % id
 	room.position = Vector3(centers[id].x, 0.0, centers[id].y)
 	add_child(room)
 	_stone = _masonry(TONES[index], Vector2(1.48, 0.55), DAMP[index])
@@ -307,9 +320,12 @@ func _build_room(id: int, rect: Rect2i) -> void:
 			room.add_child(fixture)
 			fixture.position = light_position
 			fixture.rotation.y = -s * PI * 0.5
-	_decorate(room, id, index, width, depth)
-	_art.dress(room, index, _route_seed ^ (id * 1637), width, depth)
-	if id != SHRINE:
+	if id in TREASURY_ROOMS:
+		_build_treasury(room, id)
+	else:
+		_decorate(room, id, index, width, depth)
+		_art.dress(room, index, _route_seed ^ (id * 1637), width, depth)
+	if id <= THRONE:
 		_shuffle_furnishings(room, id, index)
 	_set_dressing_colliders(room, index)
 	for i: int in 25:
@@ -494,6 +510,34 @@ func _build_shrine(room: Node3D) -> void:
 		_light(room, Vector3(side * 5.6, 2.9, -1.0), Color("#477e88"), 2.5, 8.2)
 
 
+
+func _build_treasury(room: Node3D, id: int) -> void:
+	var bronze: StandardMaterial3D = _material(Color("#ad8252"), 0.62, 0.56)
+	var light_color := Color("#ceabff") if id == TREASURY_ROOMS[0] else Color("#ffb76f")
+	var point := Vector3(0, 0, 0)
+	_inlay(room, point, 2.80, 0.12)
+	_inlay(room, point, 2.48, 0.055)
+	_box(room, point + Vector3.UP * 0.10, Vector3(2.6, 0.20, 1.74), _trim, true)
+	_box(room, point + Vector3.UP * 0.47, Vector3(1.76, 0.59, 0.94), _oak, true)
+	var lid := Node3D.new()
+	lid.position = point + Vector3(0, 0.79, 0.48)
+	room.add_child(lid)
+	_box(lid, Vector3(0, 0.09, -0.46), Vector3(1.88, 0.25, 1.03), _oak)
+	for side: int in [-1, 1]:
+		_box(lid, Vector3(side * 0.64, 0.21, -0.46), Vector3(0.13, 0.084, 1.07), bronze)
+		_box(room, Vector3(side * 0.64, 0.46, -0.477), Vector3(0.13, 0.66, 0.048), bronze)
+		for z: float in [-6.0, 6.0]:
+			_pier(room, Vector3(side * 6.0, 0, z), 2.7, 0.61)
+			_brazier(room, Vector3(side * 5.6, 0, z))
+	_box(room, Vector3(0, 0.65, -0.51), Vector3(0.28, 0.26, 0.09), bronze)
+	_light(room, point + Vector3.UP * 2.4, light_color, 3.65, 8.6)
+	var marker := Marker3D.new()
+	marker.position = point
+	room.add_child(marker)
+	treasury_markers[id] = marker
+	treasury_lids[id] = lid
+
+
 func _away_from_side_door(room: int, side: int, z: float) -> bool:
 	for opening: int in _wall_apertures(room, Vector2i(side, 0)):
 		if absf(z - opening) <= 4.0:
@@ -558,6 +602,7 @@ func _link_rooms(edge: Vector2i) -> void:
 	var a: Vector2i = centers[edge.x]
 	var b: Vector2i = centers[edge.y]
 	var is_shrine: bool = edge.y == SHRINE
+	var is_treasury: bool = edge.y in TREASURY_ROOMS
 	var axis: Vector2i = (b - a).sign()
 	var tangent := Vector2i(absi(axis.y), absi(axis.x))
 	var from_along: int = _project(a, axis) + _axis_extent(edge.x, axis)
@@ -591,6 +636,8 @@ func _link_rooms(edge: Vector2i) -> void:
 		_gatehouse(entry, Vector3.ZERO)
 		link.gates.append(_gate(entry))
 		var gate_tint := Color("#91d8b8") if is_shrine else Color("#e6a76c")
+		if is_treasury:
+			gate_tint = Color("#c6a9ee")
 		_light(entry, Vector3(0, 3.60, -1.6 if gate_index == 0 else 1.6), gate_tint, 2.25, 7.6)
 	# Надписи названий комнат над выходами убраны — ориентирование идёт по карте Tab и визуалу проходов!
 	var near: float = (from_along + turn) * 0.5

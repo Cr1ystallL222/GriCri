@@ -32,7 +32,7 @@ var _spawn_points: Array[Marker3D] = []
 @onready var _actors: Node3D = $Actors
 @onready var _player_spawn: Marker3D = $PlayerSpawn
 @onready var _hud: Hud = $HUD
-@onready var _reward_panel: WaveRewardsPanel = $WaveRewards
+@onready var _reward_panel := get_node_or_null("WaveRewards") as WaveRewardsPanel
 
 
 func _ready() -> void:
@@ -42,7 +42,8 @@ func _ready() -> void:
 
 	EventBus.enemy_killed.connect(_on_enemy_killed)
 	EventBus.player_died.connect(_on_player_died)
-	_reward_panel.reward_chosen.connect(_on_reward_chosen)
+	if _reward_panel != null:
+		_reward_panel.reward_chosen.connect(_on_reward_chosen)
 
 	GameManager.start_new_run()
 	if player_scene == null or waves.is_empty() or _spawn_points.is_empty():
@@ -52,8 +53,13 @@ func _ready() -> void:
 
 	_player = player_scene.instantiate() as Node3D
 	_player.transform = _actors.global_transform.affine_inverse() * _player_spawn.global_transform
+	_configure_player(_player)
 	_actors.add_child(_player)
 	_start_wave()
+
+
+func _configure_player(_spawned_player: Node3D) -> void:
+	pass
 
 
 func _physics_process(delta: float) -> void:
@@ -180,7 +186,7 @@ func _finish_wave() -> void:
 		offered_curses.shuffle()
 		offered_curses = offered_curses.slice(0, REWARD_COUNT)
 
-	if offered_upgrades.is_empty() and offered_curses.is_empty():
+	if _reward_panel == null or (offered_upgrades.is_empty() and offered_curses.is_empty()):
 		_wave_slot += 1
 		_start_wave()
 		return
@@ -224,7 +230,7 @@ func _on_player_died() -> void:
 	_pending.clear()
 	for enemy: BaseEnemy in _live.values():
 		enemy.target = null
-	if _reward_panel.visible:
+	if _reward_panel != null and _reward_panel.visible:
 		_reward_panel.dismiss()
 		get_tree().paused = false
 

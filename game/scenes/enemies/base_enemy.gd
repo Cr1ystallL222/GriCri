@@ -922,7 +922,7 @@ func _drop_weapon() -> void:
 	var size := Vector3(0.1, 1.30, 0.14) if weapon is ArcherBow else Vector3(0.74, 0.17, 0.20)
 	var body: RigidBody3D = SkeletonBoneEffects.scatter_part(get_parent_node_3d(), weapon, global_position, size, -global_basis.z, center)
 	# Only actual skeletal blades are trophies. The king drops a mace.
-	if not weapon is ArcherBow and not data.is_boss:
+	if not weapon is ArcherBow and not data.is_boss and not get_parent().has_meta(&"corpse_loot"):
 		body.add_to_group(&"fallen_skeleton_blade")
 	SkeletonCombatAudio.watch_landing(body, not weapon is ArcherBow)
 

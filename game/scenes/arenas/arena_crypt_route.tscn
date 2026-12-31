@@ -1,20 +1,10 @@
-[gd_scene load_steps=27 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://scenes/arenas/arena_crypt_route.gd" id="Arena"]
 [ext_resource type="Script" path="res://scenes/arenas/crypt_route_layout.gd" id="Layout"]
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="Player"]
 [ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="HUD"]
-[ext_resource type="PackedScene" path="res://scenes/ui/wave_rewards.tscn" id="Rewards"]
 [ext_resource type="Script" path="res://scripts/resources/wave_data.gd" id="WaveType"]
-[ext_resource type="Script" path="res://scripts/resources/upgrade_data.gd" id="UpgradeType"]
-[ext_resource type="Script" path="res://scripts/resources/curse_data.gd" id="CurseType"]
-[ext_resource type="Resource" path="res://data/upgrades/shattered_bone.tres" id="Upgrade1"]
-[ext_resource type="Resource" path="res://data/upgrades/dull_blades.tres" id="Upgrade2"]
-[ext_resource type="Resource" path="res://data/upgrades/heavy_dust.tres" id="Upgrade3"]
-[ext_resource type="Resource" path="res://data/upgrades/soul_echo.tres" id="Upgrade4"]
-[ext_resource type="Resource" path="res://data/curses/blood_tithe.tres" id="Curse1"]
-[ext_resource type="Resource" path="res://data/curses/brittle_horde.tres" id="Curse2"]
-[ext_resource type="Resource" path="res://data/curses/silent_guard.tres" id="Curse3"]
 [ext_resource type="Resource" path="res://data/waves/route_room_1.tres" id="Room1"]
 [ext_resource type="Resource" path="res://data/waves/route_room_2.tres" id="Room2"]
 [ext_resource type="Resource" path="res://data/waves/route_room_3.tres" id="Room3"]
@@ -62,8 +52,6 @@ adjustment_saturation = 1.06
 script = ExtResource("Arena")
 player_scene = ExtResource("Player")
 waves = Array[ExtResource("WaveType")]([ExtResource("Room1"), ExtResource("Room2"), ExtResource("Room3"), ExtResource("Room4"), ExtResource("Room5"), ExtResource("Room6"), ExtResource("Room7")])
-upgrades = Array[ExtResource("UpgradeType")]([ExtResource("Upgrade1"), ExtResource("Upgrade2"), ExtResource("Upgrade3"), ExtResource("Upgrade4")])
-curses = Array[ExtResource("CurseType")]([ExtResource("Curse1"), ExtResource("Curse2"), ExtResource("Curse3")])
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment")
@@ -89,8 +77,6 @@ position = Vector3(0, 0.04, 6.4)
 [node name="Actors" type="Node3D" parent="."]
 
 [node name="HUD" parent="." instance=ExtResource("HUD")]
-
-[node name="WaveRewards" parent="." instance=ExtResource("Rewards")]
 
 [node name="RoomCaption" type="CanvasLayer" parent="."]
 layer = 21

@@ -20,6 +20,7 @@ class Diagram extends Control:
 	var facing := Vector2.UP
 	var boss_room: int
 	var shrine_room: int
+	var treasury_rooms: Array[int] = []
 
 	func project_point(at: Vector2) -> Vector2:
 		var fit: float = minf((size.x - 12) / bounds.size.x, (size.y - 12) / bounds.size.y)
@@ -77,6 +78,11 @@ class Diagram extends Control:
 				var shrine_tint := Color("#95ddc3") if room not in cleared else Color("#729188")
 				draw_line(mark + Vector2(-4, 0), mark + Vector2(4, 0), shrine_tint, 1.65, true)
 				draw_line(mark + Vector2(0, -4), mark + Vector2(0, 4), shrine_tint, 1.65, true)
+			elif room in treasury_rooms:
+				var glyph := Rect2(mark - Vector2(5, 3), Vector2(10, 7))
+				draw_rect(glyph, Color("#d7adf0"))
+				if room not in cleared:
+					draw_rect(glyph.grow(-1.5), fill)
 			elif room == boss_room:
 				draw_colored_polygon(PackedVector2Array([mark + Vector2(0,-5), mark + Vector2(5,0),
 					mark + Vector2(0,5), mark + Vector2(-5,0)]), tint)
@@ -199,7 +205,7 @@ func _ready() -> void:
 	content.add_child(_overview_paths)
 	_overview_paths.hide()
 	var legend := Label.new()
-	legend.text = "▲  Вы здесь     ?  Новый проход     ✓  Зачищено     +  Источник     ◆  Король"
+	legend.text = "▲  Вы здесь     ?  Новый проход     ✓  Зачищено     +  Источник     ◆  Король     ▣  Сокровища"
 	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	legend.modulate = GOLD
@@ -254,7 +260,7 @@ func show_shrine_hint(hint: String) -> void:
 
 
 func setup(rooms: Array[Rect2i], edges: Array[Vector2i], corridors: Array[PackedVector3Array],
-		names: PackedStringArray, boss: int, shrine: int) -> void:
+		names: PackedStringArray, boss: int, shrine: int, treasures: Array[int] = []) -> void:
 	var bounds := Rect2(rooms[0])
 	for room: Rect2i in rooms:
 		bounds = bounds.merge(Rect2(room))
@@ -266,6 +272,7 @@ func setup(rooms: Array[Rect2i], edges: Array[Vector2i], corridors: Array[Packed
 		diagram.bounds = bounds.grow(2.0)
 		diagram.boss_room = boss
 		diagram.shrine_room = shrine
+		diagram.treasury_rooms = treasures
 		diagram.queue_redraw()
 
 
