@@ -2,6 +2,7 @@ extends Node3D
 ## Geometry and walkable footprint are laid out in the same room coordinates.
 
 const MASONRY := preload("res://scenes/arenas/crypt_route_masonry.gdshader")
+const BoarMerchant := preload("res://scenes/arenas/boar_merchant.gd")
 const Art := preload("res://scenes/arenas/crypt_route_art.gd")
 const WATER := preload("res://scenes/arenas/crypt_route_water.gdshader")
 const SCONCE := preload("res://scenes/arenas/crypt_wall_sconce.tscn")
@@ -576,31 +577,36 @@ func _build_shop(room: Node3D) -> void:
 	room.add_child(stall)
 	var brass: StandardMaterial3D = _material(Color("#af8351"), 0.62, 0.58)
 	var felt: StandardMaterial3D = _material(Color("#3a3530"))
+	var merchant := BoarMerchant.new()
+	merchant.name = "BoarMerchant"
+	merchant.position = Vector3(0, 0, -0.99)
+	stall.add_child(merchant)
+	_attach_collider(stall, Vector3(0, 0.75, -1.20), Vector3(1.78, 1.50, 0.99), true)
 	_box(stall, Vector3(0, 0.54, 0), Vector3(4.0, 1.08, 0.92), _oak, true)
 	_box(stall, Vector3(0, 1.12, 0), Vector3(4.14, 0.14, 1.06), _trim)
 	_box(stall, Vector3(0, 0.65, 0.47), Vector3(2.4, 0.57, 0.06), felt)
 	for side: int in [-1, 1]:
-		_box(stall, Vector3(side * 2.19, 1.46, -0.07), Vector3(0.23, 2.92, 0.32), _oak, true)
+		_box(stall, Vector3(side * 2.19, 1.72, -0.07), Vector3(0.23, 3.44, 0.32), _oak, true)
 		_brazier(stall, Vector3(side * 2.75, 0, -0.85))
 		_crate(stall, Vector3(side * 2.72, 0, -1.86), 0.88)
 		for y: float in [1.01, 1.65, 2.17]:
-			_box(stall, Vector3(side * 1.15, y, -1.66), Vector3(1.86, 0.12, 0.47), _oak)
-	for x: float in [-2.08, -0.14, 2.08]:
-		_box(stall, Vector3(x, 1.25, -1.80), Vector3(0.12, 2.50, 0.32), _oak)
-	_box(stall, Vector3(0, 2.84, -0.08), Vector3(4.87, 0.30, 0.45), _oak)
-	_box(stall, Vector3(0, 2.57, 0.17), Vector3(2.96, 0.43, 0.17), _iron)
+			_box(stall, Vector3(side * 1.69, y, -1.83), Vector3(0.98, 0.12, 0.45), _oak)
+	for x: float in [-2.13, -1.21, 1.21, 2.13]:
+		_box(stall, Vector3(x, 1.25, -1.99), Vector3(0.12, 2.50, 0.32), _oak)
+	_box(stall, Vector3(0, 3.40, -0.08), Vector3(4.87, 0.30, 0.45), _oak)
+	_box(stall, Vector3(0, 3.13, 0.17), Vector3(2.96, 0.43, 0.17), _iron)
 	var nameplate := Label3D.new()
 	nameplate.text = "ЛАВКА УГОЛЬЩИКА"
 	nameplate.font_size = 48
 	nameplate.pixel_size = 0.0058
 	nameplate.modulate = Color("#f3ca88")
-	nameplate.position = Vector3(0, 2.57, 0.27)
+	nameplate.position = Vector3(0, 3.13, 0.27)
 	stall.add_child(nameplate)
 	for i: int in 4:
-		var x: float = -1.63 + i * 0.28
-		_box(stall, Vector3(x, 1.74, -1.53), Vector3(0.17, 0.12, 0.14), brass)
-		_box(stall, Vector3(x + 2.36, 1.82, -1.61), Vector3(0.22, 0.23, 0.20), _cloth)
-		_box(stall, Vector3(x + 2.36, 1.95, -1.61), Vector3(0.105, 0.10, 0.10), brass)
+		var x: float = -2.02 + i * 0.22
+		_box(stall, Vector3(x, 1.77, -1.72), Vector3(0.17, 0.12, 0.14), brass)
+		_box(stall, Vector3(x + 3.39, 1.82, -1.77), Vector3(0.22, 0.23, 0.20), _cloth)
+		_box(stall, Vector3(x + 2.36, 1.95, -1.77), Vector3(0.105, 0.10, 0.10), brass)
 	var steel: StandardMaterial3D = _material(Color("#9c9192"), 0.66)
 	for x: float in [-1.57, 0.27, 1.48]:
 		var blade: MeshInstance3D = _box(stall, Vector3(x, 1.205, 0.05), Vector3(0.82, 0.038, 0.092), steel)
