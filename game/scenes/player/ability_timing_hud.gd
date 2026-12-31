@@ -1,16 +1,13 @@
 class_name AbilityTimingHUD
 extends CanvasLayer
 
-## Временный примитивный HUD (зона Dev 1):
-##  - Снизу по центру: 3 компактных таймера КД способностей (без центральной полоски таймингов!).
-##  - Падающие вниз и исчезающие надписи РАНО! / ПОЗДНО! / ИДЕАЛЬНО! на месте старого индикатора.
-##  - Справа внизу: 2 примитивных слота оружия ([1] и [2]).
-##  - В 3D-проекции над выпавшим оружием: прикреплённый бейджик [E] Поднять <название>.
+const SkillCard := preload("res://scenes/ui/skill_hud_card.gd")
+const SKILL_KEYS: Array[String] = ["signature", "dash_strike", "jump_slam"]
 
 var _combat: CombatController = null
 
 var _root: Control = null
-var _slot_nodes: Array[Dictionary] = []
+var _slot_nodes: Array[SkillCard] = []
 var _weapon_slot_nodes: Array[Dictionary] = []
 var _pickup_badge: PanelContainer = null
 var _pickup_label: Label = null
@@ -82,9 +79,9 @@ func _build_ui() -> void:
 	bar_holder.anchor_right = 0.5
 	bar_holder.anchor_top = 1.0
 	bar_holder.anchor_bottom = 1.0
-	bar_holder.offset_left = -228.0
-	bar_holder.offset_right = 228.0
-	bar_holder.offset_top = -72.0
+	bar_holder.offset_left = -257.0
+	bar_holder.offset_right = 257.0
+	bar_holder.offset_top = -76.0
 	bar_holder.offset_bottom = -14.0
 	bar_holder.alignment = BoxContainer.ALIGNMENT_CENTER
 	bar_holder.add_theme_constant_override("separation", 8)
@@ -92,8 +89,11 @@ func _build_ui() -> void:
 	_root.add_child(bar_holder)
 
 	_slot_nodes.clear()
-	for i: int in 3:
-		_slot_nodes.append(_create_ability_slot(bar_holder, i))
+	for key: String in SKILL_KEYS:
+		var card := SkillCard.new()
+		card.name = key.to_pascal_case()
+		bar_holder.add_child(card)
+		_slot_nodes.append(card)
 
 	# 3. 2 примитивных слота оружия (справа внизу)
 	var w_holder: VBoxContainer = VBoxContainer.new()
@@ -280,72 +280,6 @@ func _create_stat_row(parent: Control, caption: String) -> Dictionary:
 	return {"val": v_lbl, "bg": bg, "fill": fill}
 
 
-func _create_ability_slot(parent: Control, index: int) -> Dictionary:
-	var panel: PanelContainer = PanelContainer.new()
-	panel.name = "Slot%d" % index
-	panel.custom_minimum_size = Vector2(146.0, 56.0)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.07, 0.06, 0.07, 0.84)
-	style.border_width_left = 2
-	style.border_width_right = 2
-	style.border_width_top = 2
-	style.border_width_bottom = 2
-	style.border_color = Color(0.32, 0.28, 0.24, 0.92)
-	style.content_margin_left = 6.0
-	style.content_margin_right = 6.0
-	style.content_margin_top = 4.0
-	style.content_margin_bottom = 4.0
-	panel.add_theme_stylebox_override("panel", style)
-	parent.add_child(panel)
-
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 3)
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(vbox)
-
-	var top_row: HBoxContainer = HBoxContainer.new()
-	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(top_row)
-
-	var title_lbl: Label = Label.new()
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_lbl.clip_text = true
-	title_lbl.add_theme_font_size_override("font_size", 11)
-	title_lbl.add_theme_color_override("font_color", Color(0.94, 0.88, 0.78))
-	top_row.add_child(title_lbl)
-
-	var status_lbl: Label = Label.new()
-	status_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	status_lbl.add_theme_font_size_override("font_size", 11)
-	status_lbl.add_theme_color_override("font_color", Color(0.62, 0.92, 0.62))
-	top_row.add_child(status_lbl)
-
-	var bar_bg: ColorRect = ColorRect.new()
-	bar_bg.custom_minimum_size = Vector2(130.0, 8.0)
-	bar_bg.color = Color(0.03, 0.03, 0.04, 0.95)
-	bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(bar_bg)
-
-	var bar_fill: ColorRect = ColorRect.new()
-	bar_fill.position = Vector2.ZERO
-	bar_fill.size = Vector2(130.0, 8.0)
-	bar_fill.color = Color(0.36, 0.72, 0.42, 0.95)
-	bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar_bg.add_child(bar_fill)
-
-	return {
-		"panel": panel,
-		"style": style,
-		"title": title_lbl,
-		"status": status_lbl,
-		"bar_bg": bar_bg,
-		"bar_fill": bar_fill,
-	}
-
-
 func _create_weapon_slot(parent: Control, index: int) -> Dictionary:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.name = "WeaponSlot%d" % (index + 1)
@@ -436,10 +370,8 @@ func _process(delta: float) -> void:
 
 	var snap: Dictionary = _combat.get_ability_hud_snapshot()
 
-	var slot_keys: Array[String] = ["signature", "dash_strike", "jump_slam"]
-	for i: int in range(mini(slot_keys.size(), _slot_nodes.size())):
-		var data: Dictionary = snap.get(slot_keys[i], {}) as Dictionary
-		_update_ability_slot(_slot_nodes[i], data)
+	for i: int in _slot_nodes.size():
+		_slot_nodes[i].update_skill(snap.get(SKILL_KEYS[i], {}) as Dictionary)
 
 	var w_slots: Array = snap.get("weapon_slots", []) as Array
 	for wi: int in range(mini(w_slots.size(), _weapon_slot_nodes.size())):
@@ -554,43 +486,6 @@ func _update_pickup_badge(prompt: Dictionary) -> void:
 		clampf(screen_pos.x - sz.x * 0.5, 16.0, vp.x - sz.x - 16.0),
 		clampf(screen_pos.y - sz.y, 16.0, vp.y - sz.y - 96.0)
 	)
-
-
-func _update_ability_slot(slot: Dictionary, data: Dictionary) -> void:
-	var style: StyleBoxFlat = slot["style"] as StyleBoxFlat
-	var title_lbl: Label = slot["title"] as Label
-	var status_lbl: Label = slot["status"] as Label
-	var bar_bg: ColorRect = slot["bar_bg"] as ColorRect
-	var bar_fill: ColorRect = slot["bar_fill"] as ColorRect
-
-	var cd_rem: float = float(data.get("cooldown_remaining", 0.0))
-	var cd_total: float = maxf(0.01, float(data.get("cooldown_total", 1.0)))
-	var ready: bool = bool(data.get("ready", true))
-	var is_active: bool = bool(data.get("active", false))
-	var active_ratio: float = clampf(float(data.get("active_ratio", 0.0)), 0.0, 1.0)
-
-	title_lbl.text = str(data.get("name", "—"))
-
-	var bg_w: float = maxf(1.0, bar_bg.size.x)
-	if is_active:
-		bar_fill.size.x = bg_w * active_ratio
-		bar_fill.color = Color(0.42, 0.86, 1.0, 0.96)
-		status_lbl.text = "АКТ"
-		status_lbl.add_theme_color_override("font_color", Color(0.55, 0.92, 1.0))
-		style.border_color = Color(0.45, 0.88, 1.0, 1.0)
-	elif ready:
-		bar_fill.size.x = bg_w
-		bar_fill.color = Color(0.36, 0.72, 0.42, 0.92)
-		status_lbl.text = "ГОТОВО"
-		status_lbl.add_theme_color_override("font_color", Color(0.64, 0.94, 0.64))
-		style.border_color = Color(0.36, 0.32, 0.26, 0.92)
-	else:
-		var charge_pct: float = clampf(1.0 - (cd_rem / cd_total), 0.0, 1.0)
-		bar_fill.size.x = bg_w * charge_pct
-		bar_fill.color = Color(0.52, 0.42, 0.28, 0.86)
-		status_lbl.text = "%.1fс" % cd_rem
-		status_lbl.add_theme_color_override("font_color", Color(0.86, 0.72, 0.56))
-		style.border_color = Color(0.24, 0.20, 0.20, 0.88)
 
 
 func _update_weapon_slot(slot: Dictionary, data: Dictionary) -> void:
