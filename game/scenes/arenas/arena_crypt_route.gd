@@ -53,7 +53,9 @@ func _ready() -> void:
 		return
 	_inventory = Inventory.new()
 	add_child(_inventory)
-	_inventory.setup(_player as PlayerController)
+	var player := _player as PlayerController
+	_inventory.setup(player)
+	player.health_component.died.connect(_return_after_death)
 	_loot = Loot.new()
 	add_child(_loot)
 	_loot.setup(_player as PlayerController, _inventory, _actors, route_seed ^ 129711)
@@ -128,6 +130,20 @@ func _on_enemy_killed(enemy: Node, execution: bool, souls: int) -> void:
 	super._on_enemy_killed(enemy, execution, souls)
 
 
+func _return_after_death(damage: DamageData) -> void:
+	var enemy: BaseEnemy
+	if damage != null and is_instance_valid(damage.source):
+		enemy = damage.source as BaseEnemy
+	GameManager.death_cause = enemy.data.display_name if enemy != null and enemy.data != null else "Неизвестная причина"
+	_returning = true
+	_return_to_hub.call_deferred()
+
+
+func _return_to_hub() -> void:
+	if get_tree().change_scene_to_file(Profile.HUB) != OK:
+		_returning = false
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if _phase != Phase.FINISHED or get_tree().paused or _returning or key == null or not key.pressed or key.echo:
@@ -135,8 +151,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if key.physical_keycode == KEY_B or key.keycode == KEY_B:
 		_returning = true
 		get_viewport().set_input_as_handled()
-		if get_tree().change_scene_to_file(Profile.HUB) != OK:
-			_returning = false
+		_return_to_hub()
 
 
 func _update_room_display(room: int) -> void:

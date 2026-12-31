@@ -2,6 +2,7 @@ extends Node3D
 
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const Inventory := preload("res://scenes/ui/expedition_inventory.gd")
+const LootModel := preload("res://scenes/arenas/expedition_loot_model.gd")
 const Layout := preload("res://scenes/arenas/crypt_route_layout.gd")
 
 class Remains extends Node3D:
@@ -15,8 +16,6 @@ var opened_chests: Dictionary[int, bool] = {}
 var _remains: Array[Remains] = []
 var _rng := RandomNumberGenerator.new()
 var _bone := StandardMaterial3D.new()
-var _canvas := StandardMaterial3D.new()
-var _brass := StandardMaterial3D.new()
 
 
 func setup(actor: PlayerController, panel: Inventory, enemies: Node3D, seed_value: int) -> void:
@@ -26,12 +25,6 @@ func setup(actor: PlayerController, panel: Inventory, enemies: Node3D, seed_valu
 	_rng.seed = seed_value
 	_bone.albedo_color = Color("#ad9d83")
 	_bone.roughness = 0.91
-	_canvas.albedo_color = Color("#514237")
-	_canvas.roughness = 1.0
-	_brass.albedo_color = Color("#d4a774")
-	_brass.emission_enabled = true
-	_brass.emission = Color("#d4a774")
-	_brass.emission_energy_multiplier = 0.38
 	EventBus.enemy_parried.connect(_on_parry)
 	player.combat.ability_triggered.connect(_on_ability)
 
@@ -56,15 +49,11 @@ func _drop(at: Vector3, room: int, item: String) -> void:
 	add_child(remains)
 	remains.global_position = at + Vector3.UP * 0.033
 	remains.rotation.y = _rng.randf_range(-PI, PI)
-	var sack := SphereMesh.new()
-	sack.radius = 0.22
-	sack.height = 0.31
-	sack.radial_segments = 8
-	sack.rings = 4
-	_prop(remains, Vector3(0, 0.14, 0), sack, _canvas).scale = Vector3(1.0, 0.8, 0.75)
-	var clasp := BoxMesh.new()
-	clasp.size = Vector3(0.115, 0.052, 0.1)
-	_prop(remains, Vector3(0, 0.255, 0.018), clasp, _brass)
+	var pictured: String = item if Profile.kind(item) == "supply" or Profile.count(item) == 0 else "bone_tonic"
+	var model := LootModel.new()
+	model.name = "LootModel"
+	remains.add_child(model)
+	model.build(Profile.kind(pictured), pictured)
 	for i: int in 3:
 		var bone := CylinderMesh.new()
 		bone.top_radius = 0.032

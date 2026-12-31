@@ -14,6 +14,8 @@ enum RunState {
 var current_state: RunState = RunState.PLAYING
 var current_wave: int = 0
 var run_souls: int = 0
+var lost_souls: int = 0
+var death_cause: String = ""
 var active_upgrades: Array[Resource] = []
 var active_curses: Array[Resource] = []
 
@@ -52,7 +54,7 @@ func set_paused(paused: bool) -> void:
 
 
 func _on_enemy_killed(_enemy: Node, _is_execution: bool, souls_reward: int) -> void:
-	if souls_reward <= 0:
+	if souls_reward <= 0 or current_state == RunState.GAME_OVER:
 		return
 	run_souls += souls_reward
 	EventBus.souls_changed.emit(get_total_souls())
@@ -69,5 +71,11 @@ func _on_curse_applied(curse_data: Resource) -> void:
 
 
 func _on_player_died() -> void:
+	if current_state == RunState.GAME_OVER:
+		return
 	current_state = RunState.GAME_OVER
-	bank_run_souls()
+	lost_souls = get_total_souls()
+	run_souls = 0
+	SaveManager.data.souls = 0
+	SaveManager.save()
+	EventBus.souls_changed.emit(0)
