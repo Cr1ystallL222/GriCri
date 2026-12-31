@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Relics := preload("res://data/relics/relic_catalog.gd")
+
 const KEY := "expedition"
 const STARTER := "short_sword"
 const HUB := "res://scenes/arenas/start_hub.tscn"
@@ -17,11 +19,7 @@ const ITEMS := {
 	"copper_ring": ["Медное кольцо", "jewel", 32, "+12 к максимальной выносливости."],
 	"iron_signet": ["Железная печатка", "jewel", 54, "+24 к максимальной выносливости."],
 	"bone_tonic": ["Костяной настой", "supply", 20, "Восстанавливает до 35 ОЗ. Одно применение."],
-	"ashen_heart": ["Угольное сердце", "relic", 155, "Казнь лечит и выпускает волну углей. +10 к макс. ОЗ."],
-	"hollow_tooth": ["Зубец возмездия", "relic", 145, "Парирование отражает осколок в другого врага. +10 к макс. выносливости."],
-	"pilgrim_spark": ["Искра пилигрима", "relic", 170, "Точная атака из рывка выпускает ударную волну. +8 к макс. выносливости."],
 }
-const RELICS: Array[String] = ["ashen_heart", "hollow_tooth", "pilgrim_spark"]
 const LOOT: Array[String] = ["skeleton_blade", "rapier", "greataxe", "warden_mail",
 	"pilgrim_coat", "copper_ring", "iron_signet", "bone_tonic", "bone_tonic", "bone_tonic"]
 const WEAPONS := {
@@ -48,24 +46,43 @@ static func equipped(slot: String) -> String:
 	return str(state()["slots"].get(slot, ""))
 
 static func title(id: String) -> String:
+	if Relics.entries.has(id):
+		return Relics.entries[id]["title"]
 	return str(ITEMS[id][0]) if ITEMS.has(id) else "Пусто"
 
 static func kind(id: String) -> String:
+	if Relics.entries.has(id):
+		return "relic"
 	return str(ITEMS[id][1]) if ITEMS.has(id) else ""
 
+static func price(id: String) -> int:
+	if Relics.entries.has(id):
+		return Relics.entries[id]["price"]
+	return int(ITEMS[id][2]) if ITEMS.has(id) else 0
+
+static func description(id: String) -> String:
+	if Relics.entries.has(id):
+		return Relics.entries[id]["description"]
+	return str(ITEMS[id][3]) if ITEMS.has(id) else ""
+
+static func owned_relics() -> Array[String]:
+	var result: Array[String] = []
+	for id: String in Relics.entries:
+		if count(id) > 0:
+			result.append(id)
+	return result
+
 static func mark(id: String) -> String:
-	match id:
-		"ashen_heart": return "✦"
-		"hollow_tooth": return "◇"
-		"pilgrim_spark": return "ϟ"
 	match kind(id):
 		"weapon": return "†"
 		"armor": return "▥"
 		"jewel": return "◈"
+		"relic": return "✦"
 		_: return "✚"
 
 static func give(id: String, persist: bool = true) -> bool:
-	if not ITEMS.has(id) or (kind(id) != "supply" and count(id) > 0):
+	var item_kind: String = kind(id)
+	if item_kind.is_empty() or (item_kind != "supply" and count(id) > 0):
 		return false
 	state()["bag"][id] = count(id) + 1
 	if persist:
@@ -73,12 +90,12 @@ static func give(id: String, persist: bool = true) -> bool:
 	return true
 
 static func buy(id: String) -> bool:
-	if not ITEMS.has(id) or GameManager.get_total_souls() < int(ITEMS[id][2]) or not give(id, false):
+	var cost: int = price(id)
+	if cost <= 0 or GameManager.get_total_souls() < cost or not give(id, false):
 		return false
-	var price: int = int(ITEMS[id][2])
-	var from_run: int = mini(GameManager.run_souls, price)
+	var from_run: int = mini(GameManager.run_souls, cost)
 	GameManager.run_souls -= from_run
-	SaveManager.data.souls -= price - from_run
+	SaveManager.data.souls -= cost - from_run
 	SaveManager.save()
 	EventBus.souls_changed.emit(GameManager.get_total_souls())
 	return true

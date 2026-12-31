@@ -55,6 +55,7 @@ func _ready() -> void:
 	add_child(_inventory)
 	var player := _player as PlayerController
 	_inventory.setup(player)
+	_inventory.set_relic_stock(route_seed)
 	_layout.shop_merchant.watched_player = player
 	player.health_component.died.connect(_return_after_death)
 	_loot = Loot.new()

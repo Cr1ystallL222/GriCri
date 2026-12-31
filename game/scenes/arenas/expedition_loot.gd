@@ -1,5 +1,7 @@
 extends Node3D
 
+const Catalog := preload("res://data/relics/relic_catalog.gd")
+const RelicEffects := preload("res://scenes/arenas/expedition_relic_effects.gd")
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const Inventory := preload("res://scenes/ui/expedition_inventory.gd")
 const LootModel := preload("res://scenes/arenas/expedition_loot_model.gd")
@@ -11,7 +13,7 @@ class Remains extends Node3D:
 
 var player: PlayerController
 var inventory: Inventory
-var actors: Node3D
+var _effects: RelicEffects
 var opened_chests: Dictionary[int, bool] = {}
 var _remains: Array[Remains] = []
 var _rng := RandomNumberGenerator.new()
@@ -21,12 +23,12 @@ var _bone := StandardMaterial3D.new()
 func setup(actor: PlayerController, panel: Inventory, enemies: Node3D, seed_value: int) -> void:
 	player = actor
 	inventory = panel
-	actors = enemies
 	_rng.seed = seed_value
 	_bone.albedo_color = Color("#ad9d83")
 	_bone.roughness = 0.91
-	EventBus.enemy_parried.connect(_on_parry)
-	player.combat.ability_triggered.connect(_on_ability)
+	_effects = RelicEffects.new()
+	add_child(_effects)
+	_effects.setup(actor, enemies)
 
 
 func register_death(enemy: Node3D, room: int, execution: bool) -> void:
@@ -37,8 +39,7 @@ func register_death(enemy: Node3D, room: int, execution: bool) -> void:
 		at = hit["position"]
 	var item: String = "warhammer" if enemy is EmberKing else Profile.LOOT[_rng.randi_range(0, Profile.LOOT.size() - 1)]
 	_drop.call_deferred(at, room, item)
-	if execution and Profile.count("ashen_heart") > 0:
-		_execute_ember.call_deferred(at)
+	_effects.register_death(enemy, at, execution)
 
 
 func _drop(at: Vector3, room: int, item: String) -> void:
@@ -102,13 +103,16 @@ func _open_chest(room: int, layout: Layout) -> void:
 	opened_chests[room] = true
 	var lid: Node3D = layout.treasury_lids[room]
 	create_tween().tween_property(lid, "rotation:x", 1.28, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	var start: int = _rng.randi_range(0, Profile.RELICS.size() - 1)
-	for i: int in Profile.RELICS.size():
-		var id: String = Profile.RELICS[(start + i) % Profile.RELICS.size()]
-		if Profile.give(id):
-			inventory.refresh_profile()
-			inventory.announce("Реликвия  ·  %s" % Profile.title(id))
-			return
+	var available: Array[String] = []
+	for id: String in Catalog.entries:
+		if Profile.count(id) == 0:
+			available.append(id)
+	if not available.is_empty():
+		var id: String = available[_rng.randi_range(0, available.size() - 1)]
+		Profile.give(id)
+		inventory.refresh_profile()
+		inventory.announce("Реликвия  ·  %s" % Profile.title(id))
+		return
 	SaveManager.add_souls(45)
 	EventBus.souls_changed.emit(GameManager.get_total_souls())
 	inventory.announce("Из реликвария получено 45 душ")
@@ -136,95 +140,6 @@ func _can_reach(point: Vector3, reach: float) -> bool:
 func _clear_path(from: Vector3, point: Vector3) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(from, point, 1)
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
-
-
-func _on_parry(enemy: Node, point: Vector3) -> void:
-	if Profile.count("hollow_tooth") > 0 and enemy is BaseEnemy:
-		_ricochet.call_deferred(enemy, point)
-
-
-func _on_ability(id: StringName, perfect: bool) -> void:
-	if perfect and id == &"dash_strike" and Profile.count("pilgrim_spark") > 0:
-		_dash_wave.call_deferred()
-
-
-func _execute_ember(at: Vector3) -> void:
-	if player.health_component.is_dead:
-		return
-	player.health_component.heal(12.0)
-	_pulse(at, 3.2, 20.0, Color("#ff8b4e"))
-
-
-func _dash_wave() -> void:
-	if not player.health_component.is_dead:
-		_pulse(player.global_position, 2.85, 16.0, Color("#efc47e"))
-
-
-func _ricochet(enemy: BaseEnemy, point: Vector3) -> void:
-	if not is_instance_valid(enemy) or player.health_component.is_dead:
-		return
-	var nearest: BaseEnemy
-	var best: float = 25.0
-	for child: Node in actors.get_children():
-		var victim := child as BaseEnemy
-		if not _is_target(victim) or victim == enemy:
-			continue
-		var aim: Vector3 = victim.global_position + Vector3.UP * 0.66
-		var distance: float = aim.distance_squared_to(point)
-		if distance < best and _clear_path(point, aim):
-			best = distance
-			nearest = victim
-	if nearest != null:
-		var aim: Vector3 = nearest.global_position + Vector3.UP * 0.66
-		var trail := BoxMesh.new()
-		trail.size = Vector3(0.055, 0.055, sqrt(best))
-		var shard: MeshInstance3D = _prop(self, to_local((point + aim) * 0.5), trail, _glow(Color("#c6d9fc")))
-		if best > 0.001:
-			shard.look_at(aim, Vector3.FORWARD if absf(shard.global_position.direction_to(aim).dot(Vector3.UP)) > 0.99 else Vector3.UP)
-		create_tween().tween_callback(shard.queue_free).set_delay(0.18)
-		_hit(nearest, 20.0)
-
-
-func _pulse(at: Vector3, reach: float, amount: float, color: Color) -> void:
-	var torus := TorusMesh.new()
-	torus.inner_radius = reach - 0.17
-	torus.outer_radius = reach
-	torus.rings = 24
-	torus.ring_segments = 6
-	var ring: MeshInstance3D = _prop(self, to_local(at + Vector3.UP * 0.15), torus, _glow(color))
-	ring.scale = Vector3(0.18, 0.36, 0.18)
-	var tween := create_tween().set_parallel(true)
-	tween.tween_property(ring, "scale", Vector3(1.0, 0.36, 1.0), 0.28)
-	tween.tween_property(ring, "transparency", 1.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tween.chain().tween_callback(ring.queue_free)
-	var origin: Vector3 = at + Vector3.UP * 0.5
-	for child: Node in actors.get_children():
-		var victim := child as BaseEnemy
-		if not _is_target(victim):
-			continue
-		if at.distance_squared_to(victim.global_position) <= reach * reach and _clear_path(origin, victim.global_position + Vector3.UP * 0.55):
-			_hit(victim, amount)
-
-
-func _hit(enemy: BaseEnemy, amount: float) -> void:
-	var damage := DamageData.new()
-	damage.amount = amount
-	damage.source = player
-	damage.can_dismember = false
-	damage.knockback_force = 0.0
-	damage.hit_point = enemy.global_position + Vector3.UP * 0.64
-	enemy._health.apply_damage(damage)
-
-
-static func _is_target(victim: BaseEnemy) -> bool:
-	return is_instance_valid(victim) and victim.state not in [BaseEnemy.State.DEAD, BaseEnemy.State.IDLE]
-
-
-static func _glow(color: Color) -> StandardMaterial3D:
-	var glow := StandardMaterial3D.new()
-	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow.albedo_color = color
-	return glow
 
 
 static func _prop(parent: Node3D, at: Vector3, body_mesh: Mesh, surface: Material) -> MeshInstance3D:

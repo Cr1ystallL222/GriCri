@@ -1,5 +1,6 @@
 extends CanvasLayer
 
+const Catalog := preload("res://data/relics/relic_catalog.gd")
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const SLATE := preload("res://scenes/ui/expedition_slate.gdshader")
 const ItemIcon := preload("res://scenes/ui/expedition_item_icon.gd")
@@ -29,6 +30,7 @@ var _focus_id: String
 var _actions: VBoxContainer
 var _rows: ButtonGroup
 var _category: String = "all"
+var _relic_stock: Array[String] = []
 
 
 func setup(actor: PlayerController) -> void:
@@ -36,6 +38,18 @@ func setup(actor: PlayerController) -> void:
 	_base_hp = player.health_component.max_hp
 	_base_stamina = player.max_stamina
 	refresh_profile()
+
+
+func set_relic_stock(route_seed: int) -> void:
+	var offered: Array[String] = Catalog.entries.keys()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = route_seed ^ 2967221
+	for id: String in Profile.owned_relics():
+		offered.erase(id)
+	_relic_stock.clear()
+	for i: int in mini(offered.size(), 8):
+		var index: int = rng.randi_range(0, offered.size() - 1)
+		_relic_stock.append(offered.pop_at(index))
 
 
 func _ready() -> void:
@@ -188,13 +202,25 @@ func announce(message: String) -> void:
 func refresh_profile() -> void:
 	Profile.apply_stats(player, _base_hp, _base_stamina)
 	_clear(_relics)
-	for id: String in Profile.RELICS:
-		if Profile.count(id) > 0:
-			var line: Label = Style.label("%s  %s" % [Profile.mark(id), Profile.title(id)], 13, Style.GOLD)
-			line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			line.add_theme_color_override(&"font_outline_color", Color("#120f12"))
-			line.add_theme_constant_override(&"outline_size", 6)
-			_relics.add_child(line)
+	var owned: Array[String] = Profile.owned_relics()
+	if owned.is_empty():
+		return
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_END
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_relics.add_child(grid)
+	for index: int in mini(owned.size(), 10):
+		var icon := ItemIcon.new()
+		icon.item_id = owned[index]
+		icon.custom_minimum_size = Vector2(26, 26)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		grid.add_child(icon)
+	if owned.size() > 10:
+		var overflow: Label = Style.label("+%d" % (owned.size() - 10), 13, Style.GOLD)
+		overflow.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_relics.add_child(overflow)
+
 
 
 func _rebuild() -> void:
@@ -219,12 +245,12 @@ func _rebuild() -> void:
 	if not _shop:
 		_equipment.add_child(HSeparator.new())
 		_equipment.add_child(Style.heading("Реликвии", 21))
-		var owned_relics := HBoxContainer.new()
+		var owned_relics := GridContainer.new()
+		owned_relics.columns = 6
 		_equipment.add_child(owned_relics)
-		for id: String in Profile.RELICS:
-			if Profile.count(id) > 0:
-				var tile: Button = _item_tile(owned_relics, id, Vector2(52, 48), false)
-				tile.pressed.connect(_select_item.bind(id))
+		for id: String in Profile.owned_relics():
+			var tile: Button = _item_tile(owned_relics, id, Vector2(52, 48), false)
+			tile.pressed.connect(_select_item.bind(id))
 		if owned_relics.get_child_count() == 0:
 			_equipment.add_child(Style.label("Пока пусто", 15, Style.MUTED))
 
@@ -238,7 +264,8 @@ func _build_catalog() -> void:
 
 	_rows = ButtonGroup.new()
 	var first_id: String = ""
-	for id: String in Profile.ITEMS:
+	var merchandise: Array = Profile.ITEMS.keys() + _relic_stock
+	for id: String in merchandise:
 		var kind: String = Profile.kind(id)
 		var total: int = Profile.count(id)
 		if _category != "all" and kind != _category:
@@ -246,7 +273,7 @@ func _build_catalog() -> void:
 		if first_id.is_empty():
 			first_id = id
 		var text: String = "%s  %s" % [Profile.mark(id), Profile.title(id)]
-		text += "   ·   %d" % int(Profile.ITEMS[id][2]) if total == 0 or kind == "supply" else "   ·   Куплено"
+		text += "   ·   %d" % Profile.price(id) if total == 0 or kind == "supply" else "   ·   Куплено"
 		var row: Button = _button(_list, text, _select_item.bind(id))
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.toggle_mode = true
@@ -254,7 +281,7 @@ func _build_catalog() -> void:
 		row.set_meta(&"item_id", id)
 	if first_id.is_empty():
 		_list.add_child(Style.label("Здесь пока пусто.", 15, Style.MUTED))
-	if not Profile.ITEMS.has(_focus_id) or (_category != "all" and Profile.kind(_focus_id) != _category):
+	if not (_focus_id in merchandise) or (_category != "all" and Profile.kind(_focus_id) != _category):
 		_focus_id = first_id
 	for button: Button in _rows.get_buttons():
 		if button.get_meta(&"item_id") == _focus_id:
@@ -409,8 +436,14 @@ func _show_item() -> void:
 		return
 	var id: String = _focus_id
 	var kind: String = Profile.kind(id)
-	var copy: Label = Style.label(Profile.ITEMS[id][3], 16)
+	var copy: Label = Style.label(Profile.description(id), 16)
 	copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if kind == "relic":
+		var preview := ItemIcon.new()
+		preview.item_id = id
+		preview.custom_minimum_size = Vector2(76, 76)
+		preview.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_actions.add_child(preview)
 	_actions.add_child(Style.heading(Profile.title(id), 25))
 	_actions.add_child(Style.label(Profile.KIND_NAMES[kind], 14, Style.GOLD))
 	_actions.add_child(copy)
