@@ -68,6 +68,7 @@ var route_edges: Array[Vector2i] = []
 var shrine_marker: Marker3D
 var shrine_lamp: OmniLight3D
 var shop_marker: Marker3D
+var shop_merchant: BoarMerchant
 var treasury_markers: Dictionary[int, Marker3D] = {}
 var treasury_lids: Dictionary[int, Node3D] = {}
 var mirrored: bool = false
@@ -577,10 +578,10 @@ func _build_shop(room: Node3D) -> void:
 	room.add_child(stall)
 	var brass: StandardMaterial3D = _material(Color("#af8351"), 0.62, 0.58)
 	var felt: StandardMaterial3D = _material(Color("#3a3530"))
-	var merchant := BoarMerchant.new()
-	merchant.name = "BoarMerchant"
-	merchant.position = Vector3(0, 0, -0.99)
-	stall.add_child(merchant)
+	shop_merchant = BoarMerchant.new()
+	shop_merchant.name = "BoarMerchant"
+	shop_merchant.position = Vector3(0, 0, -0.99)
+	stall.add_child(shop_merchant)
 	_attach_collider(stall, Vector3(0, 0.75, -1.20), Vector3(1.78, 1.50, 0.99), true)
 	_box(stall, Vector3(0, 0.54, 0), Vector3(4.0, 1.08, 0.92), _oak, true)
 	_box(stall, Vector3(0, 1.12, 0), Vector3(4.14, 0.14, 1.06), _trim)

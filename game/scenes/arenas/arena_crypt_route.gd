@@ -55,6 +55,7 @@ func _ready() -> void:
 	add_child(_inventory)
 	var player := _player as PlayerController
 	_inventory.setup(player)
+	_layout.shop_merchant.watched_player = player
 	player.health_component.died.connect(_return_after_death)
 	_loot = Loot.new()
 	add_child(_loot)
@@ -253,8 +254,8 @@ func _physics_process(delta: float) -> void:
 		and at.distance_squared_to(to_local(_layout.shop_marker.global_position)) < 2.45 * 2.45
 	if at_shop:
 		_inventory.set_prompt("E  ·  Торговать")
-		if Input.is_action_just_pressed(&"interact"):
-			_inventory.open_panel(true)
+		if Input.is_action_just_pressed(&"interact") and _inventory.open_panel(true):
+			_layout.shop_merchant.greet()
 	else:
 		_loot.update_interaction(_map_room, _cleared.has(_map_room), _layout, footer)
 	if _loot.opened_chests.size() != chests:

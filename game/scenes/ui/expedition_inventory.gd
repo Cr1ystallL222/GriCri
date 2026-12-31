@@ -150,11 +150,11 @@ func _process(delta: float) -> void:
 			_toast.text = ""
 
 
-func open_panel(shop: bool) -> void:
+func open_panel(shop: bool) -> bool:
 	if not is_instance_valid(player) or player.cinematic_locked or player.health_component.is_dead:
-		return
+		return false
 	if _shade.visible or get_tree().paused:
-		return
+		return false
 	_shop = shop
 	_category = "all"
 	_focus_id = ""
@@ -165,6 +165,7 @@ func open_panel(shop: bool) -> void:
 	_rebuild()
 	_shade.show()
 	_close.grab_focus()
+	return true
 
 
 func close_panel() -> void:
