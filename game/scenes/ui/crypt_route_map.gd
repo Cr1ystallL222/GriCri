@@ -20,6 +20,7 @@ class Diagram extends Control:
 	var facing := Vector2.UP
 	var boss_room: int
 	var shrine_room: int
+	var shop_room: int
 	var treasury_rooms: Array[int] = []
 
 	func project_point(at: Vector2) -> Vector2:
@@ -78,6 +79,9 @@ class Diagram extends Control:
 				var shrine_tint := Color("#95ddc3") if room not in cleared else Color("#729188")
 				draw_line(mark + Vector2(-4, 0), mark + Vector2(4, 0), shrine_tint, 1.65, true)
 				draw_line(mark + Vector2(0, -4), mark + Vector2(0, 4), shrine_tint, 1.65, true)
+			elif room == shop_room:
+				draw_circle(mark, 4.5, Color("#f0ca76"))
+				draw_circle(mark, 2.4, fill)
 			elif room in treasury_rooms:
 				var glyph := Rect2(mark - Vector2(5, 3), Vector2(10, 7))
 				draw_rect(glyph, Color("#d7adf0"))
@@ -205,7 +209,7 @@ func _ready() -> void:
 	content.add_child(_overview_paths)
 	_overview_paths.hide()
 	var legend := Label.new()
-	legend.text = "▲  Вы здесь     ?  Новый проход     ✓  Зачищено     +  Источник     ◆  Король     ▣  Сокровища"
+	legend.text = "▲  Вы здесь     ?  Новый проход     ✓  Зачищено     +  Источник     ◆  Король     ▣  Сокровища     ○  Лавка"
 	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	legend.modulate = GOLD
@@ -260,7 +264,7 @@ func show_shrine_hint(hint: String) -> void:
 
 
 func setup(rooms: Array[Rect2i], edges: Array[Vector2i], corridors: Array[PackedVector3Array],
-		names: PackedStringArray, boss: int, shrine: int, treasures: Array[int] = []) -> void:
+		names: PackedStringArray, boss: int, shrine: int, treasures: Array[int] = [], shop: int = -1) -> void:
 	var bounds := Rect2(rooms[0])
 	for room: Rect2i in rooms:
 		bounds = bounds.merge(Rect2(room))
@@ -273,6 +277,7 @@ func setup(rooms: Array[Rect2i], edges: Array[Vector2i], corridors: Array[Packed
 		diagram.boss_room = boss
 		diagram.shrine_room = shrine
 		diagram.treasury_rooms = treasures
+		diagram.shop_room = shop
 		diagram.queue_redraw()
 
 

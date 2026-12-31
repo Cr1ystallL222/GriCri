@@ -6,7 +6,6 @@ const PLAYER := preload("res://scenes/player/player.tscn")
 const SCONCE := preload("res://scenes/arenas/crypt_wall_sconce.tscn")
 const MASONRY := preload("res://scenes/arenas/crypt_route_masonry.gdshader")
 const RELICS := preload("res://assets/models/arenas/crypt_relics.glb")
-const SHOP_POINT := Vector3(-5.55, 0.1, -0.75)
 
 @onready var _geometry: Node3D = $Geometry
 var _player: PlayerController
@@ -25,7 +24,7 @@ func _ready() -> void:
 	add_child(_player)
 	_inventory = Inventory.new()
 	add_child(_inventory)
-	_inventory.setup(_player, true)
+	_inventory.setup(_player)
 
 
 func _physics_process(_delta: float) -> void:
@@ -35,12 +34,7 @@ func _physics_process(_delta: float) -> void:
 	if position_in_hub.z < -10.6 and absf(position_in_hub.x) < 1.65:
 		_depart()
 		return
-	var shop: bool = position_in_hub.distance_squared_to(SHOP_POINT) < 2.45 * 2.45
-	if shop:
-		_inventory.set_prompt("E  ·  Открыть лавку")
-		if Input.is_action_just_pressed(&"interact"):
-			_inventory.open_panel(true)
-	elif position_in_hub.z < -5.2 and absf(position_in_hub.x) < 2.9:
+	if position_in_hub.z < -5.2 and absf(position_in_hub.x) < 2.9:
 		_inventory.set_prompt("Пройдите под аркой, чтобы начать вылазку")
 	else:
 		_inventory.set_prompt("")
@@ -58,7 +52,6 @@ func _build_shelter() -> void:
 	var floor: ShaderMaterial = _masonry(Color("#4b474c"), Vector2(1.08, 1.11))
 	var trim: ShaderMaterial = _masonry(Color("#827062"), Vector2(1.66, 0.78))
 	var oak: StandardMaterial3D = _material(Color("#4a2d24"), 0.0)
-	var iron: StandardMaterial3D = _material(Color("#534d49"), 0.56)
 	var copper: StandardMaterial3D = _material(Color("#b18a57"), 0.52)
 	var cloth: StandardMaterial3D = _material(Color("#592e35"), 0.0)
 	_box(Vector3(0, -0.3, -1.5), Vector3(18, 0.6, 25), floor, true)
@@ -98,25 +91,6 @@ func _build_shelter() -> void:
 		_box(Vector3(x, 0.023, -3.2), Vector3(0.085, 0.031, 10.76), copper, false)
 	_sign("ВХОД В КРИПТУ", Vector3(0, 4.93, -8.67), Color("#edc68d"), 0.008)
 
-	_box(Vector3(-6.9, 0.59, -1.15), Vector3(1.03, 1.18, 3.85), iron, true)
-	_box(Vector3(-6.9, 1.21, -1.15), Vector3(1.25, 0.15, 4.05), oak, false)
-	_box(Vector3(-8.1, 1.76, -1.15), Vector3(0.55, 2.0, 4.1), oak, true)
-	for height: float in [1.32, 1.96, 2.6]:
-		_box(Vector3(-7.93, height, -1.15), Vector3(0.81, 0.1, 4.28), trim, false)
-	for i: int in 4:
-		var spike: MeshInstance3D = _box(Vector3(-6.92, 1.34, -2.35 + i * 0.58),
-			Vector3(0.89, 0.062, 0.11), copper if i % 2 == 0 else iron, false)
-		spike.rotation.y = 0.28 + i * 0.14
-		_box(Vector3(-7.99, 1.52, -2.6 + i * 0.95), Vector3(0.29, 0.35, 0.32), iron, false)
-	var steel: StandardMaterial3D = _material(Color("#94908c"), 0.64)
-	for i: int in 3:
-		var z: float = -2.42 + i * 0.77
-		var rack_height: float = 1.85 + i * 0.075
-		_box(Vector3(-7.65, rack_height, z), Vector3(0.07, 0.78, 0.10), steel, false)
-		_box(Vector3(-7.65, rack_height - 0.35, z), Vector3(0.12, 0.10, 0.38), copper, false)
-		_box(Vector3(-7.65, rack_height - 0.50, z), Vector3(0.09, 0.23, 0.10), oak, false)
-	_sign("ЛАВКА УГОЛЬЩИКА", Vector3(-6.83, 2.92, -0.96), Color("#ffd299"), 0.006, true)
-	_light(Vector3(-6.2, 2.45, -1.22), Color("#ffb87c"), 3.25, 8.9)
 
 	var relics := RELICS.instantiate() as Node3D
 	for id: String in ["GnarledDeadTree", "HoodedGuardianStatue", "CentralMedallion"]:

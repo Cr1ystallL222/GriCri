@@ -20,7 +20,7 @@ func _run() -> void:
 		layout.add_child(navigation)
 		layout.add_child(spawns)
 		layout.build(navigation, spawns, seed_value)
-		_check(layout.passages.size() == 15, seed_value, "missing passage")
+		_check(layout.passages.size() == 16, seed_value, "missing passage")
 		_check(Layout.SHRINE_EDGE not in layout.exits_from(0), seed_value, "shrine advances the main route")
 		_check(layout.treasury_markers.size() == 2, seed_value, "treasury limit")
 		for i: int in Layout.TREASURY_EDGES.size():
@@ -28,6 +28,10 @@ func _run() -> void:
 			var link: Layout.Passage = layout.passages[edge]
 			_check(link.rooms.y == Layout.TREASURY_ROOMS[i], seed_value, "wrong treasury destination")
 			_check(edge not in layout.exits_from(link.rooms.x), seed_value, "treasury advances the main route")
+		_check(layout.passages[Layout.SHOP_EDGE].rooms == Vector2i(Layout.SHRINE, Layout.SHOP),
+			seed_value, "shop has no separate corridor")
+		_check(is_instance_valid(layout.shop_marker), seed_value, "shop has no interaction marker")
+		_check(Layout.SHOP_EDGE not in layout.exits_from(Layout.SHRINE), seed_value, "shop advances combat")
 		_check_mounts(layout, seed_value)
 		var reached: Dictionary[Vector2i, bool] = _connected_cells(navigation.navigation_mesh)
 		var side_passages: int = 0

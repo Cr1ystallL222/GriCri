@@ -73,9 +73,15 @@ static func give(id: String, persist: bool = true) -> bool:
 	return true
 
 static func buy(id: String) -> bool:
-	if not ITEMS.has(id) or SaveManager.data.souls < int(ITEMS[id][2]) or not give(id, false):
+	if not ITEMS.has(id) or GameManager.get_total_souls() < int(ITEMS[id][2]) or not give(id, false):
 		return false
-	return SaveManager.spend_souls(int(ITEMS[id][2]))
+	var price: int = int(ITEMS[id][2])
+	var from_run: int = mini(GameManager.run_souls, price)
+	GameManager.run_souls -= from_run
+	SaveManager.data.souls -= price - from_run
+	SaveManager.save()
+	EventBus.souls_changed.emit(GameManager.get_total_souls())
+	return true
 
 static func equip(id: String, slot: String) -> bool:
 	if not SLOT_NAMES.has(slot) or count(id) < 1:

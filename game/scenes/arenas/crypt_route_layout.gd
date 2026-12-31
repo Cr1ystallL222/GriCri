@@ -11,7 +11,7 @@ const GATE_CLOSE_SFX: AudioStream = preload("res://assets/audio/gate_close.wav")
 const GATE_OPEN_SFX: AudioStream = preload("res://assets/audio/gate_open.wav")
 const HALF_SIZES: Array[Vector2i] = [
 	Vector2i(12, 11), Vector2i(13, 12), Vector2i(11, 11), Vector2i(14, 12),
-	Vector2i(13, 12), Vector2i(13, 11), Vector2i(15, 14), Vector2i(8, 8)
+	Vector2i(13, 12), Vector2i(13, 11), Vector2i(15, 14), Vector2i(8, 8), Vector2i(8, 9)
 ]
 const TITLES: Array[String] = [
 	"Въездной двор", "Клуатр под открытым небом", "Архив погребений",
@@ -22,14 +22,14 @@ const MAP_NAMES: Array[String] = [
 ]
 const TONES: Array[Color] = [
 	Color("#66616b"), Color("#646956"), Color("#655b63"), Color("#516570"),
-	Color("#69554d"), Color("#5d6370"), Color("#716061"), Color("#496c68")
+	Color("#69554d"), Color("#5d6370"), Color("#716061"), Color("#496c68"), Color("#78634e")
 ]
 const HALL_WIDTH: int = 6
 const CORRIDOR_WALL_HEIGHT: float = 3.9
 const CORRIDOR_WALL_THICKNESS: float = 0.55
 const LIGHT_TONES: Array[Color] = [Color("#ffb06e"), Color("#ebc48b"), Color("#c59c96"),
-	Color("#81c5dd"), Color("#ff8b50"), Color("#8ab3e4"), Color("#f0a36d"), Color("#82d3bf")]
-const DAMP: Array[float] = [0.28, 0.52, 0.46, 0.76, 0.08, 0.36, 0.16, 0.42]
+	Color("#81c5dd"), Color("#ff8b50"), Color("#8ab3e4"), Color("#f0a36d"), Color("#82d3bf"), Color("#f0c17f")]
+const DAMP: Array[float] = [0.28, 0.52, 0.46, 0.76, 0.08, 0.36, 0.16, 0.42, 0.29]
 
 const ROOM_GRID: Array[Vector2i] = [
 	Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(1, -1),
@@ -48,6 +48,9 @@ const SHRINE: int = 10
 const SHRINE_EDGE: int = 12
 const TREASURY_ROOMS: Array[int] = [11, 12]
 const TREASURY_EDGES: Array[int] = [13, 14]
+const SHOP: int = 13
+const SHOP_EDGE: int = 15
+const OPTIONAL_EDGES: Array[int] = [SHRINE_EDGE, 13, 14, SHOP_EDGE]
 
 class Passage:
 	var rooms: Vector2i
@@ -63,6 +66,7 @@ var passages: Array[Passage] = []
 var route_edges: Array[Vector2i] = []
 var shrine_marker: Marker3D
 var shrine_lamp: OmniLight3D
+var shop_marker: Marker3D
 var treasury_markers: Dictionary[int, Marker3D] = {}
 var treasury_lids: Dictionary[int, Node3D] = {}
 var mirrored: bool = false
@@ -108,7 +112,7 @@ func build(navigation: NavigationRegion3D, spawns: Node3D, run_seed: int) -> voi
 	if _rng.randi_range(0, 1) == 1:
 		alternate = [order[4], order[0], order[2]]
 	themes.assign([0, order[0], alternate[0], order[1], order[2], alternate[1],
-		order[3], order[4], alternate[2], 6, 7, 7, 7])
+		order[3], order[4], alternate[2], 6, 7, 7, 7, 8])
 	mirrored = (run_seed & 1) == 1
 	var sign_x: int = -1 if mirrored else 1
 	var spacing_x: PackedInt32Array = _grid_coordinates()
@@ -122,10 +126,13 @@ func build(navigation: NavigationRegion3D, spawns: Node3D, run_seed: int) -> voi
 	var other_wing: Vector2i = Vector2i(-spacing_x[1] * sign_x, 0) if centers[SHRINE].x == 0 else Vector2i(0, spacing_y[1])
 	centers.append(other_wing)
 	centers.append(centers[THRONE] + Vector2i(sign_x * _rng.randi_range(MIN_GRID_SPACING, MAX_GRID_SPACING), 0))
+	var shop_offset := Vector2i(-sign_x * 38, 0)
+	centers.append(centers[SHRINE] + shop_offset)
 	route_edges = EDGES.duplicate()
 	route_edges.append(Vector2i(0, SHRINE))
 	route_edges.append(Vector2i(0, TREASURY_ROOMS[0]))
 	route_edges.append(Vector2i(THRONE, TREASURY_ROOMS[1]))
+	route_edges.append(Vector2i(SHRINE, SHOP))
 	for i: int in centers.size():
 		var extent: Vector2i = HALF_SIZES[themes[i]]
 		var rect := Rect2i(centers[i] - extent, extent * 2)
@@ -158,6 +165,8 @@ func _load_props(pack: PackedScene) -> void:
 func title_for(room: int, short: bool = false) -> String:
 	if room in TREASURY_ROOMS:
 		return "Сокровища" if short else "Сокровищница"
+	if room == SHOP:
+		return "Лавка" if short else "Лавка угольщика"
 	var name: String = MAP_NAMES[themes[room]] if short else TITLES[themes[room]]
 	if not short and room in [2, 5, 8]:
 		return name + " · боковое крыло"
@@ -280,7 +289,7 @@ static func _side_coordinate(point: Vector2i, side: Vector2i) -> int:
 func _build_room(id: int, rect: Rect2i) -> void:
 	var index: int = themes[id]
 	var room := Node3D.new()
-	room.name = "%s%d" % [["Arrival", "Cloister", "Archive", "Cistern", "Forge", "Viaduct", "CrownCourt", "Shrine"][index], id]
+	room.name = "%s%d" % [["Arrival", "Cloister", "Archive", "Cistern", "Forge", "Viaduct", "CrownCourt", "Shrine", "Shop"][index], id]
 	if id in TREASURY_ROOMS:
 		room.name = "Treasury%d" % id
 	room.position = Vector3(centers[id].x, 0.0, centers[id].y)
@@ -322,6 +331,8 @@ func _build_room(id: int, rect: Rect2i) -> void:
 					_sconce(room, Vector3(wall_face, 2.45, mount_z), side, index)
 	if id in TREASURY_ROOMS:
 		_build_treasury(room, id)
+	elif id == SHOP:
+		_build_shop(room)
 	else:
 		_decorate(room, id, index, width, depth)
 		_art.dress(room, index, _route_seed ^ (id * 1637), width, depth, _wall_apertures(id, Vector2i.UP),
@@ -555,6 +566,52 @@ func _build_treasury(room: Node3D, id: int) -> void:
 	treasury_lids[id] = lid
 
 
+
+func _build_shop(room: Node3D) -> void:
+	var direction: Vector2i = passages[SHOP_EDGE].direction
+	var forward := Vector3(direction.x, 0, direction.y)
+	var stall := Node3D.new()
+	stall.position = forward * 4.45
+	stall.rotation.y = atan2(-forward.x, -forward.z)
+	room.add_child(stall)
+	var brass: StandardMaterial3D = _material(Color("#af8351"), 0.62, 0.58)
+	var felt: StandardMaterial3D = _material(Color("#3a3530"))
+	_box(stall, Vector3(0, 0.54, 0), Vector3(4.0, 1.08, 0.92), _oak, true)
+	_box(stall, Vector3(0, 1.12, 0), Vector3(4.14, 0.14, 1.06), _trim)
+	_box(stall, Vector3(0, 0.65, 0.47), Vector3(2.4, 0.57, 0.06), felt)
+	for side: int in [-1, 1]:
+		_box(stall, Vector3(side * 2.19, 1.46, -0.07), Vector3(0.23, 2.92, 0.32), _oak, true)
+		_brazier(stall, Vector3(side * 2.75, 0, -0.85))
+		_crate(stall, Vector3(side * 2.72, 0, -1.86), 0.88)
+		for y: float in [1.01, 1.65, 2.17]:
+			_box(stall, Vector3(side * 1.15, y, -1.66), Vector3(1.86, 0.12, 0.47), _oak)
+	for x: float in [-2.08, -0.14, 2.08]:
+		_box(stall, Vector3(x, 1.25, -1.80), Vector3(0.12, 2.50, 0.32), _oak)
+	_box(stall, Vector3(0, 2.84, -0.08), Vector3(4.87, 0.30, 0.45), _oak)
+	_box(stall, Vector3(0, 2.57, 0.17), Vector3(2.96, 0.43, 0.17), _iron)
+	var nameplate := Label3D.new()
+	nameplate.text = "ЛАВКА УГОЛЬЩИКА"
+	nameplate.font_size = 48
+	nameplate.pixel_size = 0.0058
+	nameplate.modulate = Color("#f3ca88")
+	nameplate.position = Vector3(0, 2.57, 0.27)
+	stall.add_child(nameplate)
+	for i: int in 4:
+		var x: float = -1.63 + i * 0.28
+		_box(stall, Vector3(x, 1.74, -1.53), Vector3(0.17, 0.12, 0.14), brass)
+		_box(stall, Vector3(x + 2.36, 1.82, -1.61), Vector3(0.22, 0.23, 0.20), _cloth)
+		_box(stall, Vector3(x + 2.36, 1.95, -1.61), Vector3(0.105, 0.10, 0.10), brass)
+	var steel: StandardMaterial3D = _material(Color("#9c9192"), 0.66)
+	for x: float in [-1.57, 0.27, 1.48]:
+		var blade: MeshInstance3D = _box(stall, Vector3(x, 1.205, 0.05), Vector3(0.82, 0.038, 0.092), steel)
+		blade.rotation.y = PI * 0.14
+		_box(stall, Vector3(x + 0.35, 1.223, -0.12), Vector3(0.078, 0.057, 0.24), brass)
+	_light(stall, Vector3(0, 2.63, 1.24), Color("#eec58a"), 4.25, 10.2)
+	shop_marker = Marker3D.new()
+	shop_marker.position = Vector3(0, 0.06, 1.42)
+	stall.add_child(shop_marker)
+
+
 func _away_from_side_door(room: int, side: int, z: float) -> bool:
 	return _clear_of_openings(_wall_apertures(room, Vector2i(side, 0)), z, 4.0)
 
@@ -651,6 +708,8 @@ func _link_rooms(edge: Vector2i) -> void:
 		_gatehouse(entry, Vector3.ZERO)
 		link.gates.append(_gate(entry))
 		var gate_tint := Color("#91d8b8") if is_shrine else Color("#e6a76c")
+		if edge.y == SHOP:
+			gate_tint = Color("#efc465")
 		if is_treasury:
 			gate_tint = Color("#c6a9ee")
 		_light(entry, Vector3(0, 3.60, -1.6 if gate_index == 0 else 1.6), gate_tint, 2.25, 7.6)
@@ -926,7 +985,10 @@ func _imported(parent: Node3D, piece: StringName, at: Vector3) -> MeshInstance3D
 
 func _block_path(parent: Node3D, at: Vector3, size: Vector3) -> void:
 	var world: Vector3 = to_local(parent.to_global(at))
-	var half_size := Vector2(size.x, size.z) * 0.5
+	var rotation_in_layout: Basis = global_basis.inverse() * parent.global_basis
+	var along_x: Vector3 = rotation_in_layout.x.abs() * size.x
+	var along_z: Vector3 = rotation_in_layout.z.abs() * size.z
+	var half_size := Vector2(along_x.x + along_z.x, along_x.z + along_z.z) * 0.5
 	_blocked.append(Rect2(Vector2(world.x, world.z) - half_size, half_size * 2.0).grow(0.97))
 
 

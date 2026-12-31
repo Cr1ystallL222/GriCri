@@ -23,12 +23,10 @@ var _map_room: int = -1
 var _current_room: int = ENTRY
 var _waiting_for_room: bool = true
 var _boss: EmberKing
-var _shrine_open: bool = false
-var _shrine_seen: bool = false
 var _shrine_used: bool = false
 var _inventory: Inventory
 var _loot: Loot
-var _treasury_seen: Array[int] = []
+var _optional_seen: Array[int] = []
 var _returning: bool = false
 
 
@@ -47,7 +45,7 @@ func _ready() -> void:
 	var room_names := PackedStringArray()
 	for id: int in _layout.rooms.size():
 		room_names.append(_layout.title_for(id, true))
-	_route_map.setup(_layout.rooms, _layout.route_edges, corridors, room_names, Layout.THRONE, Layout.SHRINE, Layout.TREASURY_ROOMS)
+	_route_map.setup(_layout.rooms, _layout.route_edges, corridors, room_names, Layout.THRONE, Layout.SHRINE, Layout.TREASURY_ROOMS, Layout.SHOP)
 	_actors.set_meta(&"corpse_loot", true)
 	_place_king()
 	super._ready()
@@ -55,7 +53,7 @@ func _ready() -> void:
 		return
 	_inventory = Inventory.new()
 	add_child(_inventory)
-	_inventory.setup(_player as PlayerController, false)
+	_inventory.setup(_player as PlayerController)
 	_loot = Loot.new()
 	add_child(_loot)
 	_loot.setup(_player as PlayerController, _inventory, _actors, route_seed ^ 129711)
@@ -84,8 +82,8 @@ func _start_wave() -> void:
 		_enter_room(ENTRY)
 	else:
 		if _current_room == ENTRY:
-			_shrine_open = true
 			_layout.set_passage_open(Layout.SHRINE_EDGE, true)
+			_layout.set_passage_open(Layout.SHOP_EDGE, true)
 			_layout.set_passage_open(Layout.TREASURY_EDGES[0], true)
 		_exits = _layout.exits_from(_current_room)
 		for edge: int in _exits:
@@ -148,11 +146,9 @@ func _update_room_display(room: int) -> void:
 	_room_caption.text = title if room > Layout.THRONE else "%d / %d   %s" % [step, waves.size(), title]
 	var known: Array[int] = _visited.duplicate()
 	var completed: Array[int] = _cleared.keys()
-	if _shrine_seen:
-		known.append(Layout.SHRINE)
 	if _shrine_used:
 		completed.append(Layout.SHRINE)
-	known.append_array(_treasury_seen)
+	known.append_array(_optional_seen)
 	completed.append_array(_loot.opened_chests.keys() if is_instance_valid(_loot) else [])
 	_route_map.enter_room(room, _room_caption.text, known, completed)
 	var back_name: String = ""
@@ -169,22 +165,12 @@ func _update_room_display(room: int) -> void:
 		for edge: int in _exits:
 			var link: Layout.Passage = _layout.passages[edge]
 			forward_names.append("%s %s" % [_arrow(link.direction), _layout.title_for(link.rooms.y, true)])
-	var shrine: Layout.Passage = _layout.passages[Layout.SHRINE_EDGE]
 	var available: Array[int] = _exits.duplicate()
-	if _shrine_open:
-		if _shrine_seen:
-			traversable.append(Layout.SHRINE_EDGE)
-		else:
-			available.append(Layout.SHRINE_EDGE)
-		if room == ENTRY:
-			forward_names.append("%s %s" % [_arrow(shrine.direction), _layout.title_for(Layout.SHRINE, true)])
-		elif room == Layout.SHRINE:
-			back_name = "%s %s" % [_arrow(-shrine.direction), _layout.title_for(ENTRY, true)]
-	for edge: int in Layout.TREASURY_EDGES:
+	for edge: int in Layout.OPTIONAL_EDGES:
 		var link: Layout.Passage = _layout.passages[edge]
 		if not link.is_open:
 			continue
-		if link.rooms.y in _treasury_seen:
+		if link.rooms.y in _optional_seen:
 			traversable.append(edge)
 		else:
 			available.append(edge)
@@ -195,13 +181,7 @@ func _update_room_display(room: int) -> void:
 	_route_map.show_passages(available, traversable, forward_names, back_name)
 
 
-func _update_shrine(floor_point: Vector2) -> void:
-	if not _shrine_open:
-		return
-	if Rect2(_layout.rooms[Layout.SHRINE]).grow(-0.88).has_point(floor_point):
-		if _map_room != Layout.SHRINE:
-			_shrine_seen = true
-			_update_room_display(Layout.SHRINE)
+func _update_shrine() -> void:
 	var player := _player as PlayerController
 	var near: bool = player != null and not player.health_component.is_dead \
 		and player.global_position.distance_squared_to(_layout.shrine_marker.global_position) <= 2.45 * 2.45
@@ -239,22 +219,29 @@ func _physics_process(delta: float) -> void:
 	var floor_point := Vector2(at.x, at.z)
 	var look: Vector3 = global_basis.inverse() * -_player.global_basis.z
 	_route_map.set_player_position(floor_point, Vector2(look.x, look.z).normalized())
-	_update_shrine(floor_point)
 	for room: int in _visited:
 		if room != _map_room and Rect2(_layout.rooms[room]).grow(-0.88).has_point(floor_point):
 			_update_room_display(room)
 			break
-	for edge: int in Layout.TREASURY_EDGES:
+	for edge: int in Layout.OPTIONAL_EDGES:
 		var link: Layout.Passage = _layout.passages[edge]
 		var room: int = link.rooms.y
 		if link.is_open and room != _map_room and Rect2(_layout.rooms[room]).grow(-0.88).has_point(floor_point):
-			if room not in _treasury_seen:
-				_treasury_seen.append(room)
+			if room not in _optional_seen:
+				_optional_seen.append(room)
 			_update_room_display(room)
 			break
+	_update_shrine()
 	var chests: int = _loot.opened_chests.size()
 	var footer: String = "B  ·  Вернуться в убежище" if _phase == Phase.FINISHED else ""
-	_loot.update_interaction(_map_room, _cleared.has(_map_room), _layout, footer)
+	var at_shop: bool = _map_room == Layout.SHOP and not player.health_component.is_dead \
+		and at.distance_squared_to(to_local(_layout.shop_marker.global_position)) < 2.45 * 2.45
+	if at_shop:
+		_inventory.set_prompt("E  ·  Торговать")
+		if Input.is_action_just_pressed(&"interact"):
+			_inventory.open_panel(true)
+	else:
+		_loot.update_interaction(_map_room, _cleared.has(_map_room), _layout, footer)
 	if _loot.opened_chests.size() != chests:
 		_update_room_display(_map_room)
 	if _phase != Phase.WAVES:

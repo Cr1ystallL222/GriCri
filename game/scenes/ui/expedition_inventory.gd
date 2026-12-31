@@ -1,10 +1,11 @@
 extends CanvasLayer
 
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
+const SLATE := preload("res://scenes/ui/expedition_slate.gdshader")
+const ItemIcon := preload("res://scenes/ui/expedition_item_icon.gd")
 const Style := preload("res://scenes/ui/expedition_style.gd")
 
 var player: PlayerController
-var in_hub: bool
 var _root: Control
 var _shade: ColorRect
 var _layout: HBoxContainer
@@ -12,6 +13,7 @@ var _headline: Label
 var _wallet: Label
 var _list: VBoxContainer
 var _equipment: VBoxContainer
+var _bag: VBoxContainer
 var _status: Label
 var _prompt: Label
 var _toast: Label
@@ -29,9 +31,8 @@ var _rows: ButtonGroup
 var _category: String = "all"
 
 
-func setup(actor: PlayerController, hub: bool) -> void:
+func setup(actor: PlayerController) -> void:
 	player = actor
-	in_hub = hub
 	_base_hp = player.health_component.max_hp
 	_base_stamina = player.max_stamina
 	refresh_profile()
@@ -95,6 +96,9 @@ func _ready() -> void:
 	_layout.add_theme_constant_override(&"separation", 16)
 	_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_layout)
+	_bag = VBoxContainer.new()
+	_bag.add_theme_constant_override(&"separation", 7)
+	_layout.add_child(_bag)
 	_list = _scroll_column(_layout)
 	_equipment = _scroll_column(_layout)
 	_status = Style.label("", 15, Style.GOLD)
@@ -149,7 +153,7 @@ func _process(delta: float) -> void:
 func open_panel(shop: bool) -> void:
 	if not is_instance_valid(player) or player.cinematic_locked or player.health_component.is_dead:
 		return
-	if (shop and not in_hub) or _shade.visible or get_tree().paused:
+	if _shade.visible or get_tree().paused:
 		return
 	_shop = shop
 	_category = "all"
@@ -194,11 +198,37 @@ func refresh_profile() -> void:
 
 func _rebuild() -> void:
 	_headline.text = "Лавка угольщика" if _shop else "Инвентарь"
-	var souls: int = SaveManager.data.souls if _shop else GameManager.get_total_souls()
+	var souls: int = GameManager.get_total_souls()
 	_wallet.text = "◈  Души  %d   " % souls
 	_clear(_tabs)
 	_clear(_list)
+	_clear(_bag)
 	_clear(_equipment)
+	_tabs.visible = _shop
+	_bag.visible = not _shop
+	(_list.get_parent() as Control).visible = _shop
+	if _shop:
+		_build_catalog()
+	else:
+		_build_bag()
+	_actions = VBoxContainer.new()
+	_actions.add_theme_constant_override(&"separation", 8)
+	_equipment.add_child(_actions)
+	_show_item()
+	if not _shop:
+		_equipment.add_child(HSeparator.new())
+		_equipment.add_child(Style.heading("Реликвии", 21))
+		var owned_relics := HBoxContainer.new()
+		_equipment.add_child(owned_relics)
+		for id: String in Profile.RELICS:
+			if Profile.count(id) > 0:
+				var tile: Button = _item_tile(owned_relics, id, Vector2(52, 48), false)
+				tile.pressed.connect(_select_item.bind(id))
+		if owned_relics.get_child_count() == 0:
+			_equipment.add_child(Style.label("Пока пусто", 15, Style.MUTED))
+
+
+func _build_catalog() -> void:
 	var categories := {"all": "Все", "weapon": "Оружие", "armor": "Доспехи",
 		"jewel": "Украшения", "supply": "Припасы", "relic": "Реликвии"}
 	for filter: String in categories:
@@ -212,15 +242,10 @@ func _rebuild() -> void:
 		var total: int = Profile.count(id)
 		if _category != "all" and kind != _category:
 			continue
-		if not _shop and total <= 0:
-			continue
 		if first_id.is_empty():
 			first_id = id
 		var text: String = "%s  %s" % [Profile.mark(id), Profile.title(id)]
-		if _shop:
-			text += "   ·   %d" % int(Profile.ITEMS[id][2]) if total == 0 or kind == "supply" else "   ·   Куплено"
-		elif total > 1:
-			text += "   ×%d" % total
+		text += "   ·   %d" % int(Profile.ITEMS[id][2]) if total == 0 or kind == "supply" else "   ·   Куплено"
 		var row: Button = _button(_list, text, _select_item.bind(id))
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.toggle_mode = true
@@ -234,16 +259,132 @@ func _rebuild() -> void:
 		if button.get_meta(&"item_id") == _focus_id:
 			button.set_pressed_no_signal(true)
 			break
-	_actions = VBoxContainer.new()
-	_actions.add_theme_constant_override(&"separation", 8)
-	_equipment.add_child(_actions)
-	_show_item()
-	if not _shop:
-		_equipment.add_child(HSeparator.new())
-		_equipment.add_child(Style.heading("Снаряжение", 23))
-		for slot: String in Profile.SLOT_NAMES:
-			var id: String = Profile.equipped(slot)
-			_equipment.add_child(Style.label("%s  ·  %s" % [Profile.SLOT_NAMES[slot], Profile.title(id)], 15, Style.MUTED))
+
+func _build_bag() -> void:
+	var kit := Control.new()
+	kit.custom_minimum_size = Vector2(492, 235)
+	_bag.add_child(kit)
+	var stone := Panel.new()
+	stone.add_theme_stylebox_override(&"panel", Style.box(Color("#28292c"), Color("#76614a"), 0))
+	stone.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kit.add_child(stone)
+	stone.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var slate := ColorRect.new()
+	slate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var stone_surface := ShaderMaterial.new()
+	stone_surface.shader = SLATE
+	slate.material = stone_surface
+	stone.add_child(slate)
+	slate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	slate.offset_left = 1
+	slate.offset_top = 1
+	slate.offset_right = -1
+	slate.offset_bottom = -1
+
+	var figure := ItemIcon.new()
+	figure.mannequin = true
+	figure.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kit.add_child(figure)
+	_place(figure, Rect2(-111, 12, 222, 209))
+
+	_loadout_slot(kit, "main", Rect2(-220, 47, 105, 121))
+	_loadout_slot(kit, "armor", Rect2(-43, 74, 86, 90))
+	_loadout_slot(kit, "side", Rect2(115, 47, 105, 121))
+	_loadout_slot(kit, "jewel", Rect2(65, 171, 75, 58))
+
+	var bag_title: Label = Style.heading("Сумка", 21)
+	_bag.add_child(bag_title)
+	var satchel := GridContainer.new()
+	satchel.columns = 8
+	satchel.add_theme_constant_override(&"h_separation", 3)
+	satchel.add_theme_constant_override(&"v_separation", 3)
+	_bag.add_child(satchel)
+	var ids: Array[String] = []
+	for id: String in Profile.ITEMS:
+		if Profile.count(id) > 0 and Profile.kind(id) != "relic" and not _is_equipped(id):
+			ids.append(id)
+	if _focus_id.is_empty() or Profile.count(_focus_id) <= 0:
+		_focus_id = ids[0] if not ids.is_empty() else Profile.equipped("main")
+	_rows = ButtonGroup.new()
+	for i: int in maxi(24, ceili(float(ids.size()) / 8.0) * 8):
+		var id: String = ids[i] if i < ids.size() else ""
+		var cell: Button = _item_tile(satchel, id, Vector2(59, 49), false)
+		if not id.is_empty():
+			cell.toggle_mode = true
+			cell.button_group = _rows
+			cell.set_pressed_no_signal(id == _focus_id)
+			cell.pressed.connect(_select_item.bind(id))
+			if Profile.count(id) > 1:
+				var count: Label = Style.label("×%d" % Profile.count(id), 13, Style.PALE)
+				count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				cell.add_child(count)
+				count.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+				count.offset_top = -19
+				count.offset_right = -5
+
+
+func _loadout_slot(parent: Control, slot: String, area: Rect2) -> void:
+	var id: String = Profile.equipped(slot)
+	var tile: Button = _item_tile(parent, id, Vector2.ZERO, true)
+	_place(tile, area)
+	var nameplate: Label = Style.label(Profile.SLOT_NAMES[slot], 12, Style.GOLD)
+	nameplate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nameplate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_child(nameplate)
+	nameplate.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	nameplate.offset_top = -19
+	tile.tooltip_text = "%s · %s" % [Profile.SLOT_NAMES[slot], Profile.title(id)]
+	tile.pressed.connect(_click_slot.bind(slot))
+
+
+func _click_slot(slot: String) -> void:
+	var equipped: String = Profile.equipped(slot)
+	var kind: String = Profile.kind(_focus_id)
+	var fits: bool = (kind == "weapon" and slot in ["main", "side"]) or kind == slot
+	if equipped.is_empty() and fits:
+		_equip(_focus_id, slot)
+	elif not equipped.is_empty():
+		_select_item(equipped)
+
+
+func _item_tile(parent: Control, id: String, extent: Vector2, slot: bool) -> Button:
+	var tile := Button.new()
+	tile.custom_minimum_size = extent
+	tile.disabled = id.is_empty() and not slot
+	tile.tooltip_text = "" if id.is_empty() else Profile.title(id)
+	var face := Color("#39262b") if not id.is_empty() else Color("#211e23")
+	var rim := Color("#886e51") if slot else Color("#594b43")
+	tile.add_theme_stylebox_override(&"normal", Style.box(face, rim, 0))
+	tile.add_theme_stylebox_override(&"hover", Style.box(face.lightened(0.13), Style.GOLD, 0))
+	tile.add_theme_stylebox_override(&"pressed", Style.box(Color("#543933"), Style.GOLD, 0))
+	tile.add_theme_stylebox_override(&"disabled", Style.box(face, rim, 0))
+	parent.add_child(tile)
+	if not id.is_empty():
+		var icon := ItemIcon.new()
+		icon.item_id = id
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_child(icon)
+		icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if slot:
+			icon.offset_bottom = -18
+	return tile
+
+
+static func _is_equipped(id: String) -> bool:
+	for slot: String in Profile.SLOT_NAMES:
+		if id == Profile.equipped(slot):
+			return true
+	return false
+
+
+static func _place(control: Control, area: Rect2) -> void:
+	control.anchor_left = 0.5
+	control.anchor_right = 0.5
+	control.offset_left = area.position.x
+	control.offset_top = area.position.y
+	control.offset_right = area.end.x
+	control.offset_bottom = area.end.y
 
 
 func _select_category(category: String) -> void:
@@ -256,6 +397,8 @@ func _select_category(category: String) -> void:
 func _select_item(id: String) -> void:
 	_focus_id = id
 	_status.text = ""
+	if not _shop and _rows.get_pressed_button() != null and (_is_equipped(id) or Profile.kind(id) == "relic"):
+		_rows.get_pressed_button().set_pressed_no_signal(false)
 	_show_item()
 
 
@@ -275,9 +418,9 @@ func _show_item() -> void:
 		var owned: bool = Profile.count(id) > 0 and kind != "supply"
 		var caption: String = "Уже в коллекции" if owned else "Купить за %d душ" % price
 		var buy: Button = _button(_actions, caption, _buy.bind(id))
-		buy.disabled = owned or SaveManager.data.souls < price
+		buy.disabled = owned or GameManager.get_total_souls() < price
 		if not owned and buy.disabled:
-			_actions.add_child(Style.label("Не хватает %d душ" % (price - SaveManager.data.souls), 15, Style.MUTED))
+			_actions.add_child(Style.label("Не хватает %d душ" % (price - GameManager.get_total_souls()), 15, Style.MUTED))
 	elif kind == "weapon":
 		for slot: String in ["main", "side"]:
 			_slot_button(id, slot)
@@ -313,7 +456,7 @@ func _unequip(slot: String) -> void:
 
 
 func _buy(id: String) -> void:
-	if not _shop or not in_hub or not Profile.buy(id):
+	if not _shop or not Profile.buy(id):
 		return
 	refresh_profile()
 	_status.text = "Куплено  ·  %s" % Profile.title(id)
