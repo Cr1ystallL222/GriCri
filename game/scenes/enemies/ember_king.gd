@@ -94,14 +94,14 @@ func _ready() -> void:
 	_refresh_meter(_health.current_hp, _health.max_hp)
 
 
-func wait_on_throne() -> void:
+func wait_on_throne(stand_distance: float = 2.4) -> void:
 	_preplaced_intro = true
 	_throne_seat_pos = global_position
 	var fwd: Vector3 = -global_basis.z
 	fwd.y = 0.0
 	if fwd.length_squared() < 0.01:
 		fwd = Vector3.BACK
-	_throne_stand_pos = Vector3(_throne_seat_pos.x, 0.04, _throne_seat_pos.z) + fwd.normalized() * 2.4
+	_throne_stand_pos = Vector3(_throne_seat_pos.x, 0.04, _throne_seat_pos.z) + fwd.normalized() * stand_distance
 	set_physics_process(false)
 	_start_emergence()
 

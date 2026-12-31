@@ -23,12 +23,19 @@ func _run() -> void:
 		_check(layout.passages.size() == 13, seed_value, "missing passage")
 		_check(Layout.SHRINE_EDGE not in layout.exits_from(0), seed_value, "shrine advances the main route")
 		var reached: Dictionary[Vector2i, bool] = _connected_cells(navigation.navigation_mesh)
+		var side_passages: int = 0
 		for link: Layout.Passage in layout.passages:
+			if link.direction.x != 0 and link.rooms.y != Layout.SHRINE:
+				side_passages += 1
+			var offset: Vector2i = link.source - layout.centers[link.rooms.x]
+			var off_center: int = offset.y if link.direction.x != 0 else offset.x
+			_check(absi(off_center) >= 2, seed_value, "centered door in %s" % str(link.rooms))
 			_check(layout.themes[link.rooms.x] != layout.themes[link.rooms.y], seed_value,
 				"repeated theme in adjacent rooms %s" % str(link.rooms))
 			for point: Vector3 in link.waypoints:
 				var cell := Vector2i(floori(point.x), floori(point.z))
 				_check(reached.has(cell), seed_value, "unreachable cell %s in %s" % [cell, link.rooms])
+		_check(side_passages == 6, seed_value, "main route lost its side entrances")
 		for spawn: Marker3D in spawns.get_children():
 			_check(spawn.get_meta(&"room") != Layout.SHRINE, seed_value, "combat spawn in the shrine")
 		layout.queue_free()

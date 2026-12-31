@@ -51,11 +51,10 @@ func _place_king() -> void:
 	_boss.data = blueprint
 	_boss.emerge_on_spawn = false
 	var center: Vector2i = _layout.rooms[Layout.THRONE].get_center()
-	# Сажаем Короля прямо на подиум и сиденье трона AshenThrone, лицом строго на парадный южный вход!
 	_boss.position = Vector3(center.x, 0.72, center.y - 10.12)
 	_boss.rotation.y = PI
 	_actors.add_child(_boss)
-	_boss.wait_on_throne()
+	_boss.wait_on_throne(3.2)
 
 
 func _start_wave() -> void:
@@ -75,7 +74,8 @@ func _start_wave() -> void:
 
 func _enter_room(index: int, passage: int = -1) -> void:
 	for edge: int in _exits:
-		_layout.set_passage_open(edge, false)
+		if edge != passage:
+			_layout.set_passage_open(edge, false, false)
 	_entrance = passage
 	if passage >= 0:
 		_walked_edges.append(passage)
@@ -175,6 +175,8 @@ static func _arrow(direction: Vector2i) -> String:
 func _physics_process(delta: float) -> void:
 	if _phase == Phase.REWARD:
 		return
+	var player := _player as PlayerController
+	_route_map.set_cinematic_lock(player != null and player.cinematic_locked)
 	var at: Vector3 = to_local(_player.global_position)
 	var floor_point := Vector2(at.x, at.z)
 	var look: Vector3 = global_basis.inverse() * -_player.global_basis.z
@@ -197,11 +199,10 @@ func _physics_process(delta: float) -> void:
 		if not Rect2(_layout.rooms[_current_room]).grow(-0.7).has_point(floor_point):
 			return
 		_waiting_for_room = false
-		# С грохотом цепей и железа захлопываем решётку за спиной игрока при начале боя в комнате!
 		if _entrance >= 0:
-			_layout.set_passage_open(_entrance, false, true)
-			if _player != null and _player.has_method("add_camera_shake"):
-				_player.call("add_camera_shake", 0.18)
+			_layout.set_passage_open(_entrance, false)
+			if player != null:
+				player.add_camera_shake(0.18)
 		super._start_wave()
 		if _current_room == Layout.THRONE:
 			_pending.clear()
@@ -209,6 +210,7 @@ func _physics_process(delta: float) -> void:
 			_boss.move_speed_multiplier = _enemy_speed
 			_boss.souls_multiplier = _souls_reward
 			_boss.awaken_from_throne(_player, _enemy_health, _enemy_damage)
+			_route_map.set_cinematic_lock(player != null and player.cinematic_locked)
 	super._physics_process(delta)
 
 

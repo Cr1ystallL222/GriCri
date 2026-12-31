@@ -29,18 +29,13 @@ const LIGHT_TONES: Array[Color] = [Color("#ffb06e"), Color("#ebc48b"), Color("#c
 	Color("#81c5dd"), Color("#ff8b50"), Color("#8ab3e4"), Color("#f0a36d"), Color("#82d3bf")]
 const DAMP: Array[float] = [0.28, 0.52, 0.46, 0.76, 0.08, 0.36, 0.16, 0.42]
 
-# Классический ромб этапов строго вдоль оси -Z: в КАЖДУЮ боевую комнату вход строго с юга, выход на север!
 const ROOM_GRID: Array[Vector2i] = [
-	Vector2i(0, 0),
-	Vector2i(1, -1), Vector2i(-1, -1),
-	Vector2i(0, -2),
-	Vector2i(1, -3), Vector2i(-1, -3),
-	Vector2i(0, -4),
-	Vector2i(1, -5), Vector2i(-1, -5),
-	Vector2i(0, -6)
+	Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(1, -1),
+	Vector2i(2, -1), Vector2i(1, -2), Vector2i(2, -2),
+	Vector2i(3, -2), Vector2i(2, -3), Vector2i(3, -3)
 ]
-const MIN_GRID_SPACING: int = 40
-const MAX_GRID_SPACING: int = 46
+const MIN_GRID_SPACING: int = 42
+const MAX_GRID_SPACING: int = 49
 const EDGES: Array[Vector2i] = [
 	Vector2i(0, 1), Vector2i(0, 2), Vector2i(1, 3), Vector2i(2, 3),
 	Vector2i(3, 4), Vector2i(3, 5), Vector2i(4, 6), Vector2i(5, 6),
@@ -111,12 +106,14 @@ func build(navigation: NavigationRegion3D, spawns: Node3D, run_seed: int) -> voi
 		order[3], order[4], alternate[2], 6, 7])
 	mirrored = (run_seed & 1) == 1
 	var sign_x: int = -1 if mirrored else 1
-	var step_x: int = _rng.randi_range(MIN_GRID_SPACING, MAX_GRID_SPACING)
-	var step_y: int = _rng.randi_range(MIN_GRID_SPACING, MAX_GRID_SPACING)
+	var spacing_x: PackedInt32Array = _grid_coordinates()
+	var spacing_y: PackedInt32Array = _grid_coordinates()
 	for slot: Vector2i in ROOM_GRID:
-		centers.append(Vector2i(slot.x * step_x * sign_x, slot.y * step_y))
-	# Часовня всегда примыкает сбоку к Стартовому двору (комната 0)
-	centers.append(Vector2i(-step_x * sign_x, 0))
+		centers.append(Vector2i(spacing_x[slot.x] * sign_x, -spacing_y[-slot.y]))
+	if _rng.randi_range(0, 1) == 0:
+		centers.append(Vector2i(0, spacing_y[1]))
+	else:
+		centers.append(Vector2i(-spacing_x[1] * sign_x, 0))
 	route_edges = EDGES.duplicate()
 	route_edges.append(Vector2i(0, SHRINE))
 	for i: int in centers.size():
@@ -176,9 +173,10 @@ func set_passage_open(index: int, opened: bool, play_sfx: bool = true) -> void:
 	for gate: StaticBody3D in link.gates:
 		link.tween.tween_property(gate, "position:y", 4.25 if opened else 0.0, dur).set_trans(trans).set_ease(Tween.EASE_OUT)
 		if play_sfx and is_inside_tree():
-			_play_gate_audio(gate.global_position + Vector3.UP * 1.4, opened)
+			var jamb: Node3D = gate.get_parent() as Node3D
+			_play_gate_audio(jamb.global_position + Vector3.UP * 1.4, opened)
 			if not opened:
-				_spawn_gate_slam_dust(gate.global_position)
+				link.tween.tween_callback(_spawn_gate_slam_dust.bind(jamb)).set_delay(dur)
 	if link.signpost != null:
 		link.signpost.modulate = Color("#ffdfa1") if opened else Color("#ad9585")
 
@@ -199,7 +197,7 @@ func _play_gate_audio(world_pos: Vector3, opened: bool) -> void:
 	asp.play()
 
 
-func _spawn_gate_slam_dust(world_pos: Vector3) -> void:
+func _spawn_gate_slam_dust(jamb: Node3D) -> void:
 	var dust: CPUParticles3D = CPUParticles3D.new()
 	var dm: SphereMesh = SphereMesh.new()
 	dm.radius = 0.18
@@ -224,8 +222,8 @@ func _spawn_gate_slam_dust(world_pos: Vector3) -> void:
 	dust.gravity = Vector3(0.0, -1.5, 0.0)
 	dust.emitting = true
 	add_child(dust)
-	dust.global_position = world_pos + Vector3(0.0, 0.15, 0.0)
-	get_tree().create_timer(1.1).timeout.connect(dust.queue_free)
+	dust.global_transform = jamb.global_transform.translated(Vector3.UP * 0.15)
+	dust.finished.connect(dust.queue_free)
 
 
 func _wall_apertures(id: int, side: Vector2i) -> Array[int]:
@@ -558,22 +556,13 @@ func _link_rooms(edge: Vector2i) -> void:
 	var a: Vector2i = centers[edge.x]
 	var b: Vector2i = centers[edge.y]
 	var is_shrine: bool = edge.y == SHRINE
-	# Основные комнаты всегда соединены строго по оси -Z (северный выход -> южный парадный вход)!
-	var axis: Vector2i = (b - a).sign() if is_shrine else Vector2i(0, -1)
+	var axis: Vector2i = (b - a).sign()
 	var tangent := Vector2i(absi(axis.y), absi(axis.x))
 	var from_along: int = _project(a, axis) + _axis_extent(edge.x, axis)
 	var to_along: int = _project(b, axis) - _axis_extent(edge.y, axis)
 	var turn: int = floori((from_along + to_along) * 0.5)
-	var cross_a: int = _project(a, tangent)
-	var cross_b: int = _project(b, tangent)
-	if not is_shrine:
-		var dx: int = b.x - a.x
-		# Если из комнаты выходят 2 ветки (0->1/2, 3->4/5, 6->7/8), ставим симметричные левую и правую северные арки!
-		if edge.x in [0, 3, 6] and dx != 0:
-			cross_a += 5 * signi(dx)
-		# Если в комнату сходятся 2 ветки (1/2->3, 4/5->6, 7/8->9), ставим симметричные южные входные арки!
-		if edge.y in [3, 6, 9] and dx != 0:
-			cross_b -= 5 * signi(dx)
+	var cross_a: int = _project(a, tangent) + _door_offset()
+	var cross_b: int = _project(b, tangent) + _door_offset()
 	var half: int = HALL_WIDTH >> 1
 	var link := Passage.new()
 	link.rooms = edge

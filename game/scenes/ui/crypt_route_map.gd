@@ -102,6 +102,7 @@ var _overview: Diagram
 var _overview_paths: Label
 var _overlay: Control
 var _panel: PanelContainer
+var _cinematic_locked: bool = false
 
 
 func _ready() -> void:
@@ -215,10 +216,16 @@ func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or key.echo or (key.physical_keycode != KEY_TAB and key.keycode != KEY_TAB):
 		return
-	if get_tree().paused:
+	if get_tree().paused or _cinematic_locked:
 		return
 	_set_atlas_visible(key.pressed)
 	get_viewport().set_input_as_handled()
+
+
+func set_cinematic_lock(locked: bool) -> void:
+	_cinematic_locked = locked
+	if locked:
+		_set_atlas_visible(false)
 
 
 func _process(_delta: float) -> void:
