@@ -7,6 +7,9 @@ const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const Inventory := preload("res://scenes/ui/expedition_inventory.gd")
 const LootModel := preload("res://scenes/arenas/expedition_loot_model.gd")
 const Layout := preload("res://scenes/arenas/crypt_route_layout.gd")
+const CHEST_OPEN := preload("res://assets/audio/relics/chest_open.wav")
+const RELIC_REVEAL := preload("res://assets/audio/relics/relic_reveal.wav")
+const RELIC_PICKUP := preload("res://assets/audio/relics/relic_pickup.wav")
 
 class Remains extends Node3D:
 	var room: int
@@ -113,9 +116,10 @@ func _interact_with_treasury(room: int, layout: Layout, use: bool) -> bool:
 	var item_at: Vector3 = marker.global_position + Vector3.UP * RelicDisplay.HEIGHT
 	if eyes.distance_squared_to(item_at) > 3.0 * 3.0 or not _clear_path(eyes, item_at):
 		return false
-	inventory.set_prompt("E  ·  Забрать реликвию")
+	var ready: bool = revealed.can_collect()
+	inventory.set_prompt("E  ·  Забрать реликвию" if ready else "Реликвия поднимается")
 	inventory.inspect_relic(revealed.relic_id)
-	if use:
+	if use and ready:
 		_claim_relic(room, revealed)
 	return true
 
@@ -125,6 +129,8 @@ func _open_chest(room: int, layout: Layout) -> void:
 		return
 	opened_chests[room] = true
 	var lid: Node3D = layout.treasury_lids[room]
+	var marker: Marker3D = layout.treasury_markers[room]
+	_play_cue(marker, CHEST_OPEN, 0.79, -3.0)
 	create_tween().tween_property(lid, "rotation:x", 1.28, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var available: Array[String] = []
 	var reserved: Array[String] = []
@@ -137,11 +143,12 @@ func _open_chest(room: int, layout: Layout) -> void:
 		var id: String = available[_rng.randi_range(0, available.size() - 1)]
 		var display := RelicDisplay.new()
 		display.name = "RevealedRelic"
-		layout.treasury_markers[room].add_child(display)
+		marker.add_child(display)
 		display.present(id)
+		create_tween().tween_callback(_play_cue.bind(marker, RELIC_REVEAL, 1.33, -5.0)).set_delay(RelicDisplay.RISE_DELAY)
 		_revealed_relics[room] = display
 		inventory.inspect_relic(id)
-		inventory.set_prompt("E  ·  Забрать реликвию")
+		inventory.set_prompt("Реликвия поднимается")
 		return
 	claimed_chests[room] = true
 	_reward_souls()
@@ -153,11 +160,24 @@ func _claim_relic(room: int, revealed: RelicDisplay) -> void:
 	inventory.inspect_relic("")
 	inventory.set_prompt("")
 	if Profile.give(revealed.relic_id):
+		_play_cue(revealed.get_parent_node_3d(), RELIC_PICKUP, RelicDisplay.HEIGHT, -2.0)
 		inventory.refresh_profile()
 		inventory.announce("Реликвия  ·  %s" % Profile.title(revealed.relic_id))
 	else:
 		_reward_souls()
 	revealed.queue_free()
+
+
+func _play_cue(anchor: Node3D, stream: AudioStream, height: float, volume: float) -> void:
+	var sound := AudioStreamPlayer3D.new()
+	sound.stream = stream
+	sound.unit_size = 3.4
+	sound.max_distance = 13.0
+	sound.volume_db = volume
+	sound.position.y = height
+	anchor.add_child(sound)
+	sound.finished.connect(sound.queue_free)
+	sound.play()
 
 
 func _reward_souls() -> void:
