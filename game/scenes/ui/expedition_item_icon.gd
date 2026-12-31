@@ -1,5 +1,6 @@
 extends Control
 
+const RelicIllustration := preload("res://scenes/ui/relic_illustration.gd")
 const Catalog := preload("res://data/relics/relic_catalog.gd")
 
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
@@ -27,10 +28,9 @@ func _draw() -> void:
 		"warden_mail", "pilgrim_coat": _armor()
 		"copper_ring", "iron_signet": _ring()
 		"bone_tonic": _flask()
-		"ashen_heart", "hollow_tooth", "pilgrim_spark": _relic()
 		_:
 			if Catalog.entries.has(item_id):
-				_new_relic(Catalog.entries[item_id])
+				RelicIllustration.new().paint(self, item_id, _icon_transform)
 
 
 func _draw_mannequin() -> void:
@@ -97,96 +97,6 @@ func _flask() -> void:
 	_shape([24,42, 29,36, 43,36, 48,42, 46,52, 26,52], Color("#8e403d"), Color("#b77351"))
 	_shape([29,12, 43,12, 42,20, 30,20], GOLD)
 	draw_line(Vector2(27, 38), Vector2(25, 47), PALE, 1.6, true)
-
-
-func _relic() -> void:
-	match item_id:
-		"ashen_heart":
-			_shape([36,19, 43,14, 53,20, 56,32, 49,43, 36,57, 23,43, 16,32, 20,19, 29,15],
-				Color("#9e4337"), GOLD)
-			_shape([39,22, 29,35, 37,35, 32,49, 45,32, 38,32], Color("#eaa65c"), Color("#eaa65c"))
-		"hollow_tooth":
-			_shape([18,30, 29,16, 44,19, 53,29, 47,40, 35,41, 26,56, 23,42], PALE, GOLD)
-			draw_line(Vector2(30, 23), Vector2(34, 40), HIDE, 1.6, true)
-		"pilgrim_spark":
-			_shape([33,11, 48,17, 57,36, 46,52, 34,61, 21,51, 15,34, 22,19], Color("#45516c"), STEEL)
-			_shape([39,18, 25,38, 36,37, 31,54, 48,31, 37,32], Color("#efcb85"), GOLD)
-
-
-
-func _new_relic(entry: Dictionary) -> void:
-	var shape: int = entry["effect"]
-	var rune: int = entry["trigger"]
-	var color := Color(Catalog.EFFECT_COLORS[shape])
-	var shadow: Color = color.darkened(0.58)
-	draw_circle(Vector2(36, 36), 25.0, shadow.darkened(0.45), true, -1.0, true)
-	draw_arc(Vector2(36, 36), 25.0, 0, TAU, 28, color.darkened(0.32), 0.9, true)
-	match shape:
-		Catalog.Effect.HEAL:
-			_shape([24,21, 33,17, 43,19, 51,27, 49,42, 36,56, 22,40, 20,30], color)
-			_shape([34,26, 39,26, 39,33, 46,33, 46,38, 39,38, 39,45, 34,45, 34,38, 27,38, 27,33, 34,33], PALE)
-		Catalog.Effect.STAMINA:
-			_shape([24,26, 32,30, 42,20, 51,34, 48,50, 37,55, 24,48, 20,36], color)
-			draw_arc(Vector2(35, 38), 9, -2.0, 1.1, 13, PALE, 1.5, true)
-			_shape([36,20, 44,18, 46,26, 40,29], GOLD)
-		Catalog.Effect.PULSE:
-			for ring: float in [7, 13, 19]:
-				draw_arc(Vector2(36, 38), ring, -2.7, 2.7, 24, color, 2.2, true)
-			_shape([36,26, 42,40, 35,48, 29,39], PALE)
-		Catalog.Effect.SHARD:
-			_shape([19,49, 26,30, 49,16, 54,23, 45,45, 26,55], color)
-			_shape([25,48, 48,19, 42,43], PALE)
-			draw_line(Vector2(18, 39), Vector2(30, 25), color, 1.4, true)
-		Catalog.Effect.SLOW:
-			for ray: int in 6:
-				var dir := Vector2.from_angle(PI / 3.0 * ray)
-				var axis: Vector2 = dir.orthogonal()
-				draw_line(Vector2(36, 36), Vector2(36, 36) + dir * 20.0, color, 2.9, true)
-				for side: int in [-1, 1]:
-					draw_line(Vector2(36, 36) + dir * 14.0, Vector2(36, 36) + dir * 11.0 + axis * side * 4.0, PALE, 1.5, true)
-		Catalog.Effect.STUN:
-			_shape([31,20, 43,20, 48,25, 50,45, 54,49, 19,49, 24,44, 26,25], color)
-			draw_line(Vector2(26, 44), Vector2(47, 44), PALE, 1.5, true)
-			draw_circle(Vector2(36, 52), 3.5, GOLD, true, -1.0, true)
-		Catalog.Effect.HASTE:
-			_shape([16,43, 34,34, 42,17, 54,21, 48,39, 43,47, 31,53, 18,50], color)
-			for offset: int in 3:
-				draw_line(Vector2(25 + offset * 4, 45 - offset * 2), Vector2(43 + offset * 2, 28 - offset * 3), PALE, 1.0, true)
-		Catalog.Effect.RAGE:
-			_shape([36,16, 47,29, 47,36, 53,31, 51,48, 37,55, 23,50, 18,36, 27,38, 29,23, 33,30], color)
-			_shape([36,32, 44,44, 38,50, 30,46], PALE)
-		Catalog.Effect.COOLDOWN:
-			_shape([22,19, 51,19, 46,27, 40,37, 46,46, 51,54, 22,54, 27,45, 33,37, 27,28], color)
-			_shape([28,25, 46,25, 37,36], PALE)
-			_shape([29,49, 38,39, 45,49], GOLD)
-		Catalog.Effect.TRAP:
-			_shape([36,17, 53,26, 56,45, 36,55, 17,45, 20,27], color)
-			_shape([36,23, 49,45, 24,45], shadow, PALE)
-			draw_line(Vector2(36, 24), Vector2(36, 45), PALE, 1.2, true)
-	var seal := Vector2(55, 54)
-	var accent := Color.from_hsv(float(rune) / 10.0, 0.42, 0.92)
-	draw_circle(seal, 10.0, SHADOW, true, -1, true)
-	draw_circle(seal, 9.0, accent, false, 1.1, true)
-	_trigger_glyph(seal, rune, accent)
-
-
-func _trigger_glyph(center: Vector2, rune: int, color: Color) -> void:
-	const SIGNS := [
-		[Vector2(-5, 0), Vector2(0, -5), Vector2(5, 0), Vector2(0, 5), Vector2(-5, 0)],
-		[Vector2(-5, -4), Vector2(5, 4), Vector2(5, -4), Vector2(-5, 4)],
-		[Vector2(-5, 4), Vector2(-2, -4), Vector2(1, 4), Vector2(4, -4)],
-		[Vector2(-5, 2), Vector2(-2, -3), Vector2(1, 2), Vector2(5, -2)],
-		[Vector2(-5, -3), Vector2(0, 5), Vector2(5, -3), Vector2(-5, -3)],
-		[Vector2(-5, -3), Vector2(0, 0), Vector2(-5, 3), Vector2(2, 3), Vector2(6, 0)],
-		[Vector2(-5, -4), Vector2(2, 0), Vector2(-4, 4), Vector2(6, 4)],
-		[Vector2(-5, -4), Vector2(0, 1), Vector2(5, -4), Vector2(0, 5), Vector2(-5, -4)],
-		[Vector2(-5, 4), Vector2(0, -5), Vector2(5, 4), Vector2(0, 1), Vector2(-5, 4)],
-		[Vector2(-5, -3), Vector2(-1, -3), Vector2(1, 3), Vector2(5, 3)],
-	]
-	var path := PackedVector2Array()
-	for point: Vector2 in SIGNS[rune]:
-		path.append(center + point)
-	draw_polyline(path, color, 1.5, true)
 
 
 func _shape(coordinates: Array, fill: Color, outline: Color = SHADOW, stroke: float = 1.15) -> void:

@@ -447,8 +447,13 @@ func _show_item() -> void:
 	_actions.add_child(Style.heading(Profile.title(id), 25))
 	_actions.add_child(Style.label(Profile.KIND_NAMES[kind], 14, Style.GOLD))
 	_actions.add_child(copy)
+	var flavor: String = Catalog.LORE.get(id, "")
+	if not flavor.is_empty():
+		var note: Label = Style.label(flavor, 14, Style.MUTED)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_actions.add_child(note)
 	if _shop:
-		var price: int = int(Profile.ITEMS[id][2])
+		var price: int = Profile.price(id)
 		var owned: bool = Profile.count(id) > 0 and kind != "supply"
 		var caption: String = "Уже в коллекции" if owned else "Купить за %d душ" % price
 		var buy: Button = _button(_actions, caption, _buy.bind(id))
