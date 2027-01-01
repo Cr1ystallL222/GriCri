@@ -1,5 +1,7 @@
 extends Node3D
 
+signal relic_activated(id: String)
+
 const Catalog := preload("res://data/relics/relic_catalog.gd")
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const Trigger := Catalog.Trigger
@@ -105,6 +107,7 @@ func _activate(trigger: int, at: Vector3, source: int) -> void:
 		if _apply(effect, float(relic["power"]), at, source):
 			_cooldown[id] = _clock + float(relic["cooldown"])
 			_effect_lock[effect] = _clock + 1.4
+			relic_activated.emit(id)
 	_apply_legacy(trigger, at, source)
 
 
@@ -114,12 +117,13 @@ func _apply_legacy(trigger: int, at: Vector3, source: int) -> void:
 			if Profile.count("ashen_heart") > 0:
 				player.health_component.heal(12.0)
 				_pulse(at, 3.2, 20.0, Color("#ff8b4e"))
+				relic_activated.emit("ashen_heart")
 		Trigger.PARRY:
-			if Profile.count("hollow_tooth") > 0:
-				_shard(at, source, 20.0)
+			if Profile.count("hollow_tooth") > 0 and _shard(at, source, 20.0):
+				relic_activated.emit("hollow_tooth")
 		Trigger.DASH_STRIKE:
-			if Profile.count("pilgrim_spark") > 0:
-				_pulse(at, 2.85, 16.0, Color("#efc47e"))
+			if Profile.count("pilgrim_spark") > 0 and _pulse(at, 2.85, 16.0, Color("#efc47e")):
+				relic_activated.emit("pilgrim_spark")
 
 
 func _apply(effect: int, power: float, at: Vector3, source: int) -> bool:

@@ -24,11 +24,11 @@ const BURST_WINDUP: float = 1.28
 
 const LEAP_TELEGRAPH: float = 0.42
 const LEAP_FLIGHT: float = 0.60
-const LEAP_RECOVER: float = 0.48
+const LEAP_RECOVER: float = 0.72
 const LEAP_PEAK_HEIGHT: float = 2.85
 
-const WAVE_WINDUP: float = 0.54
-const WAVE_DURATION: float = 1.04
+const WAVE_WINDUP: float = 0.72
+const WAVE_DURATION: float = 1.24
 const ENRAGE_DURATION: float = 1.18
 const PILLARS_CAST_TIME: float = 1.22
 const PILLARS_ERUPT_DELAY: float = 0.78
@@ -52,6 +52,8 @@ var _leap_target: Vector3 = Vector3.ZERO
 var _leap_impact_done: bool = false
 var _leap_takeoff_fx_done: bool = false
 var _wave_fired: bool = false
+var _wave_heading: Vector3 = Vector3.FORWARD
+var _special_recover: float = 0.0
 var _pillars_summoned: bool = false
 
 var _burst_shape := CylinderShape3D.new()
@@ -198,6 +200,7 @@ func _physics_process(delta: float) -> void:
 	_boss_leap_cd = maxf(0.0, _boss_leap_cd - delta)
 	_boss_wave_cd = maxf(0.0, _boss_wave_cd - delta)
 	_boss_pillars_cd = maxf(0.0, _boss_pillars_cd - delta)
+	_special_recover = maxf(0.0, _special_recover - delta)
 	if _boss_sprint_timer > 0.0:
 		_boss_sprint_timer = maxf(0.0, _boss_sprint_timer - delta)
 
@@ -216,7 +219,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# Выбор спецспособности при погоне: если игрок держит дистанцию или отходит назад — босс ПЕРЕХВАТЫВАЕТ!
-	if state == State.CHASE and is_instance_valid(target):
+	if state == State.CHASE and _special_recover <= 0.0 and is_instance_valid(target):
 		var to_player: Vector3 = target.global_position - global_position
 		to_player.y = 0.0
 		var dist: float = to_player.length()
@@ -226,7 +229,7 @@ func _physics_process(delta: float) -> void:
 			if _boss_leap_cd <= 0.0:
 				_start_leap_slam()
 				return
-			elif _boss_pillars_cd <= 0.0:
+			elif _enraged and _boss_pillars_cd <= 0.0:
 				_start_ember_pillars()
 				return
 			elif _boss_wave_cd <= 0.0:
@@ -234,7 +237,7 @@ func _physics_process(delta: float) -> void:
 				return
 			elif _boss_sprint_timer <= 0.0:
 				_boss_sprint_timer = 1.65
-		elif dist < 4.2 and _boss_pillars_cd <= 0.0:
+		elif _enraged and dist < 4.2 and _boss_pillars_cd <= 0.0:
 			_start_ember_pillars()
 			return
 
@@ -327,6 +330,11 @@ func _start_fire_wave() -> void:
 	_boss_action = BossAction.FIRE_WAVE
 	_action_time = 0.0
 	_wave_fired = false
+	var direction: Vector3 = target.global_position - global_position
+	direction.y = 0.0
+	_wave_heading = direction.normalized() if direction.length_squared() > 0.01 else -global_basis.z
+	_face(_wave_heading)
+	_mark_wave_lanes()
 	_boss_wave_cd = 3.2 if _enraged else 4.5
 	_boss_sprint_timer = 0.0
 	_burst = false
@@ -374,7 +382,7 @@ func _advance_boss_action(delta: float) -> void:
 			_king.boss_enrage_roar(p)
 			_king.appearance.set_heat(1.0)
 			_king.update_cloak(delta, 0.85, 0.4, sin(p * PI * 4.0))
-			if p >= 0.36 and not _enrage_nova_done:
+			if p >= 0.56 and not _enrage_nova_done:
 				_enrage_nova_done = true
 				_trigger_slam_shockwave_fx(global_position, BURST_RADIUS * 1.15)
 				_spawn_ground_mark(global_position, BURST_RADIUS * 1.05, 1.0, 12.0)
@@ -383,9 +391,9 @@ func _advance_boss_action(delta: float) -> void:
 			_ring_material.set_shader_parameter("fill_progress", smoothstep(0.25, 0.52, p))
 			_ring_material.set_shader_parameter("heat_mix", 0.55)
 			_ring_material.set_shader_parameter("alpha_scale", (1.0 - smoothstep(0.45, 0.92, p)) * 0.74)
-			_wave.visible = p >= 0.36 and p < 0.85
-			_wave.scale = Vector3.ONE * lerpf(0.16, 1.25, smoothstep(0.36, 0.85, p))
-			_wave_material.set_shader_parameter("alpha_scale", (1.0 - smoothstep(0.36, 0.85, p)) * 0.76)
+			_wave.visible = p >= 0.56 and p < 0.94
+			_wave.scale = Vector3.ONE * lerpf(0.16, 1.25, smoothstep(0.56, 0.94, p))
+			_wave_material.set_shader_parameter("alpha_scale", (1.0 - smoothstep(0.56, 0.94, p)) * 0.76)
 			_wave_material.set_shader_parameter("heat_mix", 0.85)
 			if p >= 1.0:
 				_finish_boss_action()
@@ -457,8 +465,6 @@ func _advance_boss_action(delta: float) -> void:
 
 		BossAction.FIRE_WAVE:
 			var p: float = clampf(_action_time / WAVE_DURATION, 0.0, 1.0)
-			if p < 0.48 and is_instance_valid(target):
-				_face(target.global_position - global_position)
 			var swing_t: float = smoothstep(0.45, 0.74, p)
 			_king.advance_motion(delta, 0.0)
 			_king.boss_wave_slash(p, swing_t)
@@ -491,6 +497,7 @@ func _advance_boss_action(delta: float) -> void:
 
 func _finish_boss_action() -> void:
 	_boss_action = BossAction.NONE
+	_special_recover = 0.75 if _enraged else 1.15
 	_action_time = 0.0
 	_ring.position = Vector3(0.0, 0.038, 0.0)
 	_ring.hide()
@@ -504,18 +511,10 @@ func _spawn_fire_waves() -> void:
 	var root: Node = get_tree().current_scene
 	if root == null or not is_instance_valid(target):
 		return
-	var base_dir: Vector3 = (target.global_position + _target_velocity * 0.25) - global_position
-	base_dir.y = 0.0
-	if base_dir.length_squared() < 0.01:
-		base_dir = -global_basis.z
-	base_dir = base_dir.normalized()
-
-	var spread: float = 20.0 if _enraged else 14.0
-	var angles: Array[float] = [-spread, 0.0, spread]
 	var spd: float = 17.2 if _enraged else 14.8
 	var dmg: float = data.attack_damage * damage_multiplier * 0.72
-	for deg: float in angles:
-		var dir: Vector3 = base_dir.rotated(Vector3.UP, deg_to_rad(deg))
+	for deg: float in _wave_angles():
+		var dir: Vector3 = _wave_heading.rotated(Vector3.UP, deg_to_rad(deg))
 		var wave_node: EmberWave = WaveScript.new() as EmberWave
 		wave_node.owner_actor = self
 		wave_node.direction = dir
@@ -526,6 +525,43 @@ func _spawn_fire_waves() -> void:
 
 	if target.has_method("add_camera_shake"):
 		target.call("add_camera_shake", 0.30)
+
+
+func _wave_angles() -> Array[float]:
+	return [-20.0, 0.0, 20.0] if _enraged else [0.0]
+
+
+func _mark_wave_lanes() -> void:
+	var root: Node = get_tree().current_scene
+	if root == null:
+		return
+	var surface := StandardMaterial3D.new()
+	surface.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	surface.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	surface.albedo_color = Color(0.91, 0.37, 0.18, 0.60)
+	for degrees: float in _wave_angles():
+		var direction: Vector3 = _wave_heading.rotated(Vector3.UP, deg_to_rad(degrees))
+		var from: Vector3 = global_position + direction * 1.45
+		var to: Vector3 = from + direction * 15.0
+		var query := PhysicsRayQueryParameters3D.create(from + Vector3.UP * 0.32, to + Vector3.UP * 0.32, WORLD_MASK)
+		var collision: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
+		if not collision.is_empty():
+			to = collision["position"] - Vector3.UP * 0.32
+		var length: float = from.distance_to(to)
+		if length < 0.2:
+			continue
+		var line := MeshInstance3D.new()
+		var shape := BoxMesh.new()
+		shape.size = Vector3(0.07, 0.015, length)
+		line.mesh = shape
+		line.material_override = surface
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(line)
+		line.global_position = (from + to) * 0.5 + Vector3.UP * 0.05
+		line.look_at(line.global_position + direction)
+		var fade := line.create_tween()
+		fade.tween_property(line, "transparency", 1.0, WAVE_WINDUP)
+		fade.tween_callback(line.queue_free)
 
 
 func _deal_aoe_slam_damage(center: Vector3, radius: float, amount: float) -> void:

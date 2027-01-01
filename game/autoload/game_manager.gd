@@ -15,6 +15,7 @@ var current_state: RunState = RunState.PLAYING
 var current_wave: int = 0
 var run_souls: int = 0
 var lost_souls: int = 0
+var lost_items: int = 0
 var death_cause: String = ""
 var active_upgrades: Array[Resource] = []
 var active_curses: Array[Resource] = []
@@ -75,7 +76,8 @@ func _on_player_died() -> void:
 		return
 	current_state = RunState.GAME_OVER
 	lost_souls = get_total_souls()
+	lost_items = SaveManager.reset_expedition_progress()
 	run_souls = 0
-	SaveManager.data.souls = 0
-	SaveManager.save()
+	active_upgrades.clear()
+	active_curses.clear()
 	EventBus.souls_changed.emit(0)

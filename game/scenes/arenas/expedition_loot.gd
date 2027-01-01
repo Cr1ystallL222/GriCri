@@ -9,6 +9,15 @@ const LootModel := preload("res://scenes/arenas/expedition_loot_model.gd")
 const Layout := preload("res://scenes/arenas/crypt_route_layout.gd")
 const CHEST_OPEN := preload("res://assets/audio/relics/chest_open.wav")
 const RELIC_REVEAL := preload("res://assets/audio/relics/relic_reveal.wav")
+const EARLY_TRIGGERS: Array[int] = [Catalog.Trigger.PARRY, Catalog.Trigger.KILL, Catalog.Trigger.HURT, Catalog.Trigger.CRISIS, Catalog.Trigger.DASH]
+const ENEMY_DROPS := {
+	&"skeleton_swordsman": ["skeleton_blade", "bone_tonic", "bone_tonic"],
+	&"skeleton_archer": ["copper_ring", "pilgrim_coat", "bone_tonic"],
+	&"skeleton_dragger": ["skeleton_blade", "warden_mail", "bone_tonic"],
+	&"penitent_hunter": ["rapier", "pilgrim_coat", "bone_tonic"],
+	&"silence_executioner": ["greataxe", "warden_mail", "bone_tonic"],
+	&"mute_bell_warden": ["warhammer", "iron_signet", "bone_tonic"],
+}
 const RELIC_PICKUP := preload("res://assets/audio/relics/relic_pickup.wav")
 
 class Remains extends Node3D:
@@ -35,6 +44,7 @@ func setup(actor: PlayerController, panel: Inventory, enemies: Node3D, seed_valu
 	_effects = RelicEffects.new()
 	add_child(_effects)
 	_effects.setup(actor, enemies)
+	_effects.relic_activated.connect(inventory.notify_relic_activation)
 
 
 func register_death(enemy: Node3D, room: int, execution: bool) -> void:
@@ -43,9 +53,18 @@ func register_death(enemy: Node3D, room: int, execution: bool) -> void:
 	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
 	if not hit.is_empty():
 		at = hit["position"]
-	var item: String = "warhammer" if enemy is EmberKing else Profile.LOOT[_rng.randi_range(0, Profile.LOOT.size() - 1)]
+	var item: String = _corpse_reward(enemy as BaseEnemy, room)
 	_drop.call_deferred(at, room, item)
 	_effects.register_death(enemy, at, execution)
+
+
+func _corpse_reward(enemy: BaseEnemy, room: int) -> String:
+	if enemy is EmberKing:
+		return "warhammer"
+	if room == 0:
+		return "skeleton_blade"
+	var drops: Array = ENEMY_DROPS.get(enemy.data.id, Profile.LOOT)
+	return drops[_rng.randi_range(0, drops.size() - 1)]
 
 
 func _drop(at: Vector3, room: int, item: String) -> void:
@@ -133,12 +152,17 @@ func _open_chest(room: int, layout: Layout) -> void:
 	_play_cue(marker, CHEST_OPEN, 0.79, -3.0)
 	create_tween().tween_property(lid, "rotation:x", 1.28, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var available: Array[String] = []
+	var starter_relics: Array[String] = []
 	var reserved: Array[String] = []
 	for revealed: RelicDisplay in _revealed_relics.values():
 		reserved.append(revealed.relic_id)
 	for id: String in Catalog.entries:
 		if Profile.count(id) == 0 and not id in reserved:
 			available.append(id)
+			if int(Catalog.entries[id]["trigger"]) in EARLY_TRIGGERS:
+				starter_relics.append(id)
+	if room == Layout.TREASURY_ROOMS[0] and not starter_relics.is_empty():
+		available = starter_relics
 	if not available.is_empty():
 		var id: String = available[_rng.randi_range(0, available.size() - 1)]
 		var display := RelicDisplay.new()

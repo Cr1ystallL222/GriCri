@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const Profile := preload("res://scenes/ui/expedition_profile.gd")
+
 const GOLD := Color("#ebc48e")
 const MUTED := Color("#806f68")
 
@@ -190,7 +192,7 @@ func _ready() -> void:
 	content.add_theme_constant_override(&"separation", 14)
 	atlas.add_child(content)
 	var heading := Label.new()
-	heading.text = "План крипты"
+	heading.text = Profile.FORTRESS_NAME
 	heading.modulate = GOLD
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	heading.add_theme_font_size_override(&"font_size", 23)

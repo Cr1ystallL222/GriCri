@@ -22,7 +22,7 @@ func _ready() -> void:
 	_build_shelter()
 	($HUD.get_node("%Wave") as Label).hide()
 	_player = PLAYER.instantiate() as PlayerController
-	_player.position = Vector3(0, 0.06, 5.2)
+	_player.position = Vector3(0, 0.06, 2.5)
 	Profile.prepare_player(_player)
 	add_child(_player)
 	_inventory = Inventory.new()
@@ -31,9 +31,10 @@ func _ready() -> void:
 	if not GameManager.death_cause.is_empty():
 		var screen := DeathScreen.new()
 		add_child(screen)
-		screen.present(GameManager.death_cause, GameManager.lost_souls)
+		screen.present(GameManager.death_cause, GameManager.lost_souls, GameManager.lost_items)
 		GameManager.death_cause = ""
 		GameManager.lost_souls = 0
+		GameManager.lost_items = 0
 
 
 func _physics_process(_delta: float) -> void:
@@ -41,7 +42,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	var at: Vector3 = _player.position
 	if at.distance_squared_to(WAGON_BOARDING) < 2.45 * 2.45:
-		_inventory.set_prompt("E  ·  Сесть на повозку")
+		_inventory.set_prompt("E  ·  Отправиться в Твердыню")
 		if Input.is_action_just_pressed(&"interact"):
 			_depart()
 	elif at.z < -5.2 and at.z > -17.0:
@@ -55,7 +56,7 @@ func _depart() -> void:
 	_leaving = true
 	if get_tree().change_scene_to_file(Profile.LOADING) != OK:
 		_leaving = false
-		_inventory.announce("Путь в крипту недоступен.")
+		_inventory.announce("Путь в Твердыню недоступен.")
 
 
 func _build_shelter() -> void:

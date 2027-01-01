@@ -6,6 +6,8 @@ const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const Inventory := preload("res://scenes/ui/expedition_inventory.gd")
 const Loot := preload("res://scenes/arenas/expedition_loot.gd")
 const ENTRY: int = 0
+const GUARD_WING := preload("res://data/waves/route_intro_guard.tres")
+const CROSS_FIRE_WING := preload("res://data/waves/route_intro_crossfire.tres")
 
 ## A nonzero seed repeats the room assignments and furnishing.
 @export var route_seed: int = 0
@@ -28,6 +30,7 @@ var _inventory: Inventory
 var _loot: Loot
 var _optional_seen: Array[int] = []
 var _returning: bool = false
+var _route_elapsed: float = 0.0
 
 
 func _ready() -> void:
@@ -47,6 +50,7 @@ func _ready() -> void:
 		room_names.append(_layout.title_for(id, true))
 	_route_map.setup(_layout.rooms, _layout.route_edges, corridors, room_names, Layout.THRONE, Layout.SHRINE, Layout.TREASURY_ROOMS, Layout.SHOP)
 	_actors.set_meta(&"corpse_loot", true)
+	_actors.set_meta(&"stagger_melee", true)
 	_place_king()
 	super._ready()
 	if _player == null:
@@ -106,7 +110,12 @@ func _enter_room(index: int, passage: int = -1) -> void:
 	_current_room = index
 	_visited.append(index)
 	_waiting_for_room = true
-	var encounter: WaveData = _encounters[_layout.themes[index]].duplicate() as WaveData
+	var source: WaveData = _encounters[_layout.themes[index]]
+	if index == Layout.GUARD_WING:
+		source = GUARD_WING
+	elif index == Layout.CROSS_FIRE_WING:
+		source = CROSS_FIRE_WING
+	var encounter := source.duplicate() as WaveData
 	encounter.wave_index = _wave_slot + 1
 	waves[_wave_slot] = encounter
 	_update_room_display(index)
@@ -114,11 +123,17 @@ func _enter_room(index: int, passage: int = -1) -> void:
 
 func _finish_wave() -> void:
 	_cleared[_current_room] = true
+	if _current_room == ENTRY:
+		GameManager.run_souls += 14
+		EventBus.souls_changed.emit(GameManager.get_total_souls())
+		if is_instance_valid(_inventory):
+			_inventory.announce("Двор зачищен · 14 душ")
 	if _entrance >= 0:
 		_layout.set_passage_open(_entrance, true)
 	if _wave_slot + 1 >= waves.size():
 		_layout.set_passage_open(Layout.TREASURY_EDGES[1], true)
 		super._finish_wave()
+		_hud.show_victory("Твердыня взята")
 		_update_room_display(_current_room)
 		return
 	EventBus.wave_cleared.emit(waves[_wave_slot].wave_index)
@@ -181,7 +196,11 @@ func _update_room_display(room: int) -> void:
 	if room == _current_room:
 		for edge: int in _exits:
 			var link: Layout.Passage = _layout.passages[edge]
-			forward_names.append("%s %s" % [_arrow(link.direction), _layout.title_for(link.rooms.y, true)])
+			var destination: String = _layout.title_for(link.rooms.y, true)
+			var warning: String = Layout.wing_warning(link.rooms.y)
+			if not warning.is_empty():
+				destination += " · " + warning
+			forward_names.append("%s %s" % [_arrow(link.direction), destination])
 	var available: Array[int] = _exits.duplicate()
 	for edge: int in Layout.OPTIONAL_EDGES:
 		var link: Layout.Passage = _layout.passages[edge]
@@ -231,6 +250,7 @@ func _physics_process(delta: float) -> void:
 	if _player == null or _loot == null:
 		return
 	var player := _player as PlayerController
+	_route_elapsed += delta
 	_route_map.set_cinematic_lock(player != null and player.cinematic_locked)
 	var at: Vector3 = to_local(_player.global_position)
 	var floor_point := Vector2(at.x, at.z)
@@ -250,7 +270,7 @@ func _physics_process(delta: float) -> void:
 			break
 	_update_shrine()
 	var chests: int = _loot.claimed_chests.size()
-	var footer: String = "B  ·  Вернуться в убежище" if _phase == Phase.FINISHED else ""
+	var footer: String = _guidance(player)
 	var at_shop: bool = _map_room == Layout.SHOP and not player.health_component.is_dead \
 		and at.distance_squared_to(to_local(_layout.shop_marker.global_position)) < 2.45 * 2.45
 	if at_shop:
@@ -287,7 +307,22 @@ func _physics_process(delta: float) -> void:
 			_boss.souls_multiplier = _souls_reward
 			_boss.awaken_from_throne(_player, _enemy_health, _enemy_damage)
 			_route_map.set_cinematic_lock(player != null and player.cinematic_locked)
-	super._physics_process(delta)
+	if _live.size() < (2 if _wave_slot < 2 else 3):
+		super._physics_process(delta)
+
+
+func _guidance(player: PlayerController) -> String:
+	if player.cinematic_locked:
+		return ""
+	if _phase == Phase.FINISHED:
+		return "B  ·  Вернуться в убежище"
+	if _map_room != ENTRY:
+		return ""
+	if _cleared.has(ENTRY):
+		return "Tab  ·  Сравнить открытые проходы"
+	if _route_elapsed < 14.0:
+		return "ЛКМ  ·  Удар     ПКМ  ·  Блок или парирование перед попаданием"
+	return ""
 
 
 func _find_spawn_point() -> Marker3D:

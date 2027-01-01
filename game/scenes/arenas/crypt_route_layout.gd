@@ -44,6 +44,8 @@ const EDGES: Array[Vector2i] = [
 	Vector2i(3, 4), Vector2i(3, 5), Vector2i(4, 6), Vector2i(5, 6),
 	Vector2i(6, 7), Vector2i(6, 8), Vector2i(7, 9), Vector2i(8, 9)
 ]
+const GUARD_WING: int = 1
+const CROSS_FIRE_WING: int = 2
 const THRONE: int = 9
 const SHRINE: int = 10
 const SHRINE_EDGE: int = 12
@@ -371,6 +373,7 @@ static func _clear_of_openings(openings: Array[int], point: float, clearance: fl
 func _decorate(room: Node3D, id: int, index: int, width: float, depth: float) -> void:
 	match index:
 		0: # Cart staging and a stone compass frame a broad central approach.
+			_fortress_standard(room)
 			_imported(room, &"CentralMedallion", Vector3.UP * 0.007)
 			# Статуя и мёртвое дерево теперь из crypt_relics.glb (строго на Y=0.0) и разнесены по разным сторонам двора!
 			var tree: MeshInstance3D = _imported(room, &"GnarledDeadTree", Vector3(-6.8, 0.0, 2.2))
@@ -539,6 +542,24 @@ func _build_shrine(room: Node3D) -> void:
 	for side: int in [-1, 1]:
 		_light(room, Vector3(side * 5.6, 2.9, -1.0), Color("#477e88"), 2.5, 8.2)
 
+
+
+func _fortress_standard(room: Node3D) -> void:
+	# Two timbers brace the shield above the inner courtyard, leaving the floor open.
+	var face := Vector3(0, 3.65, -7.40)
+	for side: int in [-1, 1]:
+		var post := face + Vector3.RIGHT * side * 0.96
+		_box(room, Vector3(post.x, 1.77, post.z), Vector3(0.20, 3.54, 0.22), _oak, true)
+		_box(room, Vector3(post.x, 0.15, post.z), Vector3(0.29, 0.30, 0.33), _trim)
+	_box(room, face, Vector3(2.42, 0.22, 0.23), _oak)
+	_box(room, face + Vector3(0, -0.55, 0.04), Vector3(1.43, 0.99, 0.16), _cloth)
+	var crest := Label3D.new()
+	crest.text = "ПОГАСШИЙ ГОРН"
+	crest.font_size = 34
+	crest.pixel_size = 0.0031
+	crest.modulate = Color("#dec38e")
+	crest.position = face + Vector3(0, -0.55, 0.14)
+	room.add_child(crest)
 
 
 func _build_treasury(room: Node3D, id: int) -> void:
@@ -715,6 +736,16 @@ func _link_rooms(edge: Vector2i) -> void:
 		_gatehouse(entry, Vector3.ZERO)
 		link.gates.append(_gate(entry))
 		var gate_tint := Color("#91d8b8") if is_shrine else Color("#e6a76c")
+		if edge == Vector2i(0, CROSS_FIRE_WING):
+			gate_tint = Color("#99c6e8")
+		if gate_index == 0 and edge.x == 0 and not wing_warning(edge.y).is_empty():
+			var banner := Label3D.new()
+			banner.text = wing_warning(edge.y).to_upper()
+			banner.font_size = 38
+			banner.pixel_size = 0.008
+			banner.modulate = gate_tint
+			banner.position = Vector3(0, 5.3, 0.70)
+			entry.add_child(banner)
 		if edge.y == SHOP:
 			gate_tint = Color("#efc465")
 		if is_treasury:
@@ -747,6 +778,13 @@ func _corridor_lantern(axis: Vector2i, tangent: Vector2i, start: int, end: int,
 
 func _axis_extent(room: int, axis: Vector2i) -> int:
 	return rooms[room].size.x >> 1 if axis.x != 0 else rooms[room].size.y >> 1
+
+
+static func wing_warning(room: int) -> String:
+	match room:
+		GUARD_WING: return "Дозор"
+		CROSS_FIRE_WING: return "Лучник"
+		_: return ""
 
 
 func _door_offset() -> int:

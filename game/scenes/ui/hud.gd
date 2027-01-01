@@ -55,8 +55,8 @@ func _ease_fill(current: float, target: float, weight: float) -> float:
 	return target if absf(next - target) < 0.001 else next
 
 
-func show_victory() -> void:
-	_wave.text = "Крипта зачищена"
+func show_victory(caption: String = "Крипта зачищена") -> void:
+	_wave.text = caption
 	_crosshair.hide()
 	hide_parry()
 

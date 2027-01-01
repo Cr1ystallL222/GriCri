@@ -595,13 +595,14 @@ func _chase_target() -> void:
 	if _terminal == null and planar_distance <= approach_range and absf(offset.y) <= height_limit and _has_attack_line():
 		_rush_timer = 0.0
 		_face(offset)
-		_change_state(State.WINDUP)
+		if _melee_slot_available():
+			_change_state(State.WINDUP)
 		return
 
 	# Анти-кайт для обычных ближних мобов: прыжковый выпад или агрессивный спринт-рывок!
 	if not _uses_bow() and not _crawling and not data.is_boss and _terminal == null and is_on_floor():
 		if _leap_cooldown <= 0.0 and planar_distance >= 3.3 and planar_distance <= 7.6 \
-				and (kite_speed > 1.2 or randf() < 0.03) and _has_attack_line():
+				and (kite_speed > 1.2 or randf() < 0.03) and _has_attack_line() and _melee_slot_available():
 			_start_mob_leap(offset)
 			return
 		if _rush_timer <= 0.0 and _rush_cooldown <= 0.0 and planar_distance >= 3.2 and planar_distance <= 12.5 \
@@ -645,6 +646,20 @@ func _chase_target() -> void:
 	_face(planar_vec if planar_distance < 4.5 else direction)
 	velocity.x = motion.x
 	velocity.z = motion.z
+
+
+func _melee_slot_available() -> bool:
+	var parent: Node = get_parent()
+	if data.is_boss or _uses_bow() or parent == null or not parent.has_meta(&"stagger_melee") or not is_instance_valid(target):
+		return true
+	for actor: Node in parent.get_children():
+		var ally := actor as BaseEnemy
+		if ally == null or ally == self or ally.target != target or ally._uses_bow():
+			continue
+		if ally.state in [State.WINDUP, State.ATTACK] or ally._leap_active:
+			if ally.global_position.distance_squared_to(target.global_position) < 6.0 * 6.0:
+				return false
+	return true
 
 
 func _compute_neighbor_separation() -> Vector3:

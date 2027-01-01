@@ -23,7 +23,7 @@ func _ready() -> void:
 	_stack.custom_minimum_size.x = 350
 	_stack.add_theme_constant_override(&"separation", 14)
 	center.add_child(_stack)
-	var heading: Label = Style.heading("Спуск в крипту", 38)
+	var heading: Label = Style.heading(Profile.FORTRESS_NAME, 38)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stack.add_child(heading)
 	_caption = Style.label("Загрузка уровня…", 16, Style.MUTED)
@@ -55,7 +55,7 @@ func _process(_delta: float) -> void:
 func _fail() -> void:
 	set_process(false)
 	_meter.hide()
-	_caption.text = "Не удалось открыть крипту."
+	_caption.text = "Не удалось загрузить Твердыню."
 	var back := Button.new()
 	back.text = "Вернуться в убежище"
 	back.pressed.connect(func() -> void: get_tree().change_scene_to_file(Profile.HUB))

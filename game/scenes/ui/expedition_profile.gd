@@ -3,6 +3,7 @@ extends RefCounted
 const Relics := preload("res://data/relics/relic_catalog.gd")
 
 const KEY := "expedition"
+const FORTRESS_NAME := "Твердыня Погасшего Горна"
 const STARTER := "short_sword"
 const HUB := "res://scenes/arenas/start_hub.tscn"
 const LOADING := "res://scenes/ui/expedition_loading.tscn"
@@ -10,7 +11,7 @@ const ROUTE := "res://scenes/arenas/arena_crypt_route.tscn"
 
 const ITEMS := {
 	"short_sword": ["Короткий меч", "weapon", 30, "Лёгкий клинок для прямых атак."],
-	"skeleton_blade": ["Погребальный фальшион", "weapon", 35, "Широкий рубящий клинок крипты."],
+	"skeleton_blade": ["Погребальный фальшион", "weapon", 35, "Широкий клинок гарнизона Твердыни."],
 	"rapier": ["Рапира дуэлянта", "weapon", 65, "Быстрые колющие атаки и ритмическая серия."],
 	"greataxe": ["Тяжёлый топор", "weapon", 78, "Широкий замах для боя с группой."],
 	"warhammer": ["Боевой молот", "weapon", 92, "Тяжёлое оружие с сильным ударом."],

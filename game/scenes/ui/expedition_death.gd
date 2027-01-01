@@ -3,7 +3,7 @@ extends CanvasLayer
 const Style := preload("res://scenes/ui/expedition_style.gd")
 
 
-func present(cause: String, souls: int) -> void:
+func present(cause: String, souls: int, items: int) -> void:
 	layer = 45
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var shade := ColorRect.new()
@@ -30,9 +30,12 @@ func present(cause: String, souls: int) -> void:
 	var killer: Label = Style.label("Причина гибели · %s" % cause, 21)
 	killer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(killer)
-	var loss: Label = Style.label("Потеряно душ · %d" % souls, 17, Style.GOLD)
+	var loss: Label = Style.label("Душ потеряно — %d    ·    Предметов: %d" % [souls, items], 17, Style.GOLD)
 	loss.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(loss)
+	var restart: Label = Style.label("Следующая вылазка начнётся с коротким мечом.", 15, Style.MUTED)
+	restart.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stack.add_child(restart)
 	var button := Button.new()
 	button.text = "Продолжить в убежище"
 	button.pressed.connect(_dismiss)

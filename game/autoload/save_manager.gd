@@ -26,6 +26,18 @@ func spend_souls(amount: int) -> bool:
 	return true
 
 
+func reset_expedition_progress() -> int:
+	var expedition: Variant = data.meta_upgrades.get("expedition", {})
+	var bag: Variant = expedition.get("bag", {}) if expedition is Dictionary else {}
+	var lost_items: int = 0
+	if bag is Dictionary:
+		for quantity: Variant in bag.values():
+			lost_items += maxi(0, int(quantity))
+	data = SaveData.new()
+	save()
+	return lost_items
+
+
 func save() -> void:
 	var payload: Dictionary = data.to_dict()
 	var file: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)

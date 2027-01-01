@@ -18,6 +18,8 @@ var _bag: VBoxContainer
 var _status: Label
 var _prompt: Label
 var _toast: Label
+var _relic_feedback: Label
+var _relic_feedback_left: float
 var _relics: VBoxContainer
 var _relic_card: PanelContainer
 var _relic_card_body: VBoxContainer
@@ -79,6 +81,8 @@ func _ready() -> void:
 	hints.offset_top = -189
 	hints.offset_bottom = -104
 	hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_relic_feedback = _hud_label(hints, 15, Color("#cbb7e9"))
+	_relic_feedback.hide()
 	_toast = _hud_label(hints, 17, Style.GOLD)
 	_prompt = _hud_label(hints, 16, Style.PALE)
 	var footer: Label = _hud_label(hints, 13, Style.MUTED)
@@ -175,6 +179,10 @@ func _input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if _relic_feedback_left > 0.0:
+		_relic_feedback_left -= delta
+		if _relic_feedback_left <= 0.0:
+			_relic_feedback.hide()
 	if _toast_left > 0.0:
 		_toast_left -= delta
 		if _toast_left <= 0.0:
@@ -228,6 +236,12 @@ func inspect_relic(id: String) -> void:
 		var note: Label = Style.label(lore, 14, Style.MUTED)
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_relic_card_body.add_child(note)
+
+
+func notify_relic_activation(id: String) -> void:
+	_relic_feedback.text = "✦  %s" % Profile.title(id)
+	_relic_feedback_left = 1.45
+	_relic_feedback.show()
 
 
 func announce(message: String) -> void:
@@ -483,6 +497,8 @@ func _show_item() -> void:
 	_actions.add_child(Style.heading(Profile.title(id), 25))
 	_actions.add_child(Style.label(Profile.KIND_NAMES[kind], 14, Style.GOLD))
 	_actions.add_child(copy)
+	if kind == "weapon":
+		_show_weapon_stats(id)
 	var flavor: String = Catalog.LORE.get(id, "")
 	if not flavor.is_empty():
 		var note: Label = Style.label(flavor, 14, Style.MUTED)
@@ -505,6 +521,37 @@ func _show_item() -> void:
 		_button(_actions, "Использовать", _use_tonic)
 	else:
 		_actions.add_child(Style.label("Действует автоматически", 15, Style.GOLD))
+
+
+func _show_weapon_stats(id: String) -> void:
+	var weapon: WeaponData = Profile.WEAPONS[id]
+	var held: WeaponData = player.combat.current_weapon
+	if held == null or held == weapon:
+		held = weapon
+	else:
+		_actions.add_child(Style.label("В сравнении с оружием в руке", 14, Style.MUTED))
+	_weapon_stat("Лёгкий удар", weapon.light_damage, held.light_damage, 0)
+	_weapon_stat("Тяжёлый удар", weapon.heavy_damage, held.heavy_damage, 0)
+	_weapon_stat("Дальность, м", weapon.reach, held.reach, 2)
+	_weapon_stat("Выносливость за лёгкий удар", weapon.light_stamina_cost, held.light_stamina_cost, 0, true)
+
+
+func _weapon_stat(caption: String, value: float, baseline: float, decimals: int,
+		lower_is_better: bool = false) -> void:
+	var row := HBoxContainer.new()
+	var name_label: Label = Style.label(caption, 15, Style.MUTED)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_label)
+	var number_format: String = "%." + str(decimals) + "f"
+	var difference: float = value - baseline
+	var number: String = number_format % value
+	var tint: Color = Style.PALE
+	if not is_zero_approx(difference):
+		number += ("  +" if difference > 0 else "  ") + (number_format % difference)
+		var improvement: bool = difference < 0 if lower_is_better else difference > 0
+		tint = Color("#99c8a9") if improvement else Color("#dc9c87")
+	row.add_child(Style.label(number, 15, tint))
+	_actions.add_child(row)
 
 
 func _slot_button(id: String, slot: String) -> void:
