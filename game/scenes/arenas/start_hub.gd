@@ -3,6 +3,7 @@ extends Node3D
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const Inventory := preload("res://scenes/ui/expedition_inventory.gd")
 const DeathScreen := preload("res://scenes/ui/expedition_death.gd")
+const Controls := preload("res://scenes/ui/expedition_controls.gd")
 const PLAYER := preload("res://scenes/player/player.tscn")
 const SCONCE := preload("res://scenes/arenas/crypt_wall_sconce.tscn")
 const MASONRY := preload("res://scenes/arenas/crypt_route_masonry.gdshader")
@@ -17,6 +18,7 @@ var _leaving: bool
 
 
 func _ready() -> void:
+	Controls.setup()
 	GameManager.start_new_run()
 	GameManager.current_state = GameManager.RunState.MENU
 	_build_shelter()
@@ -25,6 +27,9 @@ func _ready() -> void:
 	_player.position = Vector3(0, 0.06, 2.5)
 	Profile.prepare_player(_player)
 	add_child(_player)
+	var gamepad := Controls.new()
+	gamepad.player = _player
+	add_child(gamepad)
 	_inventory = Inventory.new()
 	add_child(_inventory)
 	_inventory.setup(_player)
@@ -42,7 +47,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	var at: Vector3 = _player.position
 	if at.distance_squared_to(WAGON_BOARDING) < 2.45 * 2.45:
-		_inventory.set_prompt("E  ·  Отправиться в Твердыню")
+		_inventory.set_prompt("%s  ·  Отправиться в Твердыню" % Controls.hint(&"interact"))
 		if Input.is_action_just_pressed(&"interact"):
 			_depart()
 	elif at.z < -5.2 and at.z > -17.0:

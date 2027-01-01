@@ -3,6 +3,7 @@ extends Node3D
 const Catalog := preload("res://data/relics/relic_catalog.gd")
 const RelicDisplay := preload("res://scenes/arenas/expedition_relic_display.gd")
 const RelicEffects := preload("res://scenes/arenas/expedition_relic_effects.gd")
+const Controls := preload("res://scenes/ui/expedition_controls.gd")
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const Inventory := preload("res://scenes/ui/expedition_inventory.gd")
 const LootModel := preload("res://scenes/arenas/expedition_loot_model.gd")
@@ -112,7 +113,7 @@ func update_interaction(room: int, cleared: bool, layout: Layout, footer: String
 				best = player.global_position.distance_to(target)
 				candidate = remains
 	if candidate != null:
-		inventory.set_prompt("E  ·  Обыскать останки")
+		inventory.set_prompt(("%s  ·  Обыскать останки" % Controls.hint(&"interact")))
 		if use:
 			_search(candidate)
 	else:
@@ -124,7 +125,7 @@ func _interact_with_treasury(room: int, layout: Layout, use: bool) -> bool:
 	if not opened_chests.has(room):
 		if not _can_reach(marker.global_position + Vector3.UP * 1.18, 2.85):
 			return false
-		inventory.set_prompt("E  ·  Открыть реликварий")
+		inventory.set_prompt(("%s  ·  Открыть реликварий" % Controls.hint(&"interact")))
 		if use:
 			_open_chest(room, layout)
 		return true
@@ -136,7 +137,7 @@ func _interact_with_treasury(room: int, layout: Layout, use: bool) -> bool:
 	if eyes.distance_squared_to(item_at) > 3.0 * 3.0 or not _clear_path(eyes, item_at):
 		return false
 	var ready: bool = revealed.can_collect()
-	inventory.set_prompt("E  ·  Забрать реликвию" if ready else "Реликвия поднимается")
+	inventory.set_prompt(("%s  ·  Забрать реликвию" % Controls.hint(&"interact")) if ready else "Реликвия поднимается")
 	inventory.inspect_relic(revealed.relic_id)
 	if use and ready:
 		_claim_relic(room, revealed)

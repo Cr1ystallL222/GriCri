@@ -59,7 +59,7 @@ func _process(delta: float) -> void:
 	if _cooldown_timer > 0.0:
 		_cooldown_timer = maxf(0.0, _cooldown_timer - delta)
 
-	var key_down: bool = Input.is_physical_key_pressed(KEY_F)
+	var key_down: bool = Input.is_action_pressed(&"kick") if InputMap.has_action(&"kick") else Input.is_physical_key_pressed(KEY_F)
 	var just_pressed: bool = key_down and not _key_was_down
 	_key_was_down = key_down
 

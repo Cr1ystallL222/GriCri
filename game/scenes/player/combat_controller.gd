@@ -575,7 +575,7 @@ func _process(delta: float) -> void:
 	if _parry_window_timer > 0.0:
 		_parry_window_timer = maxf(0.0, _parry_window_timer - delta)
 
-	var throw_down: bool = Input.is_physical_key_pressed(KEY_Q)
+	var throw_down: bool = Input.is_action_pressed(&"weapon_throw") if InputMap.has_action(&"weapon_throw") else Input.is_physical_key_pressed(KEY_Q)
 	var throw_just_pressed: bool = throw_down and not _throw_key_was_down
 	_throw_key_was_down = throw_down
 
@@ -651,7 +651,7 @@ func _process_recovering(delta: float) -> void:
 
 
 func _process_idle_input() -> void:
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE) and current_weapon != null and _stow_timer <= 0.0:
+	if _inspect_input_pressed() and current_weapon != null and _stow_timer <= 0.0:
 		_enter_inspect()
 		return
 
@@ -710,6 +710,10 @@ func _process_idle_input() -> void:
 		_charge_timer = 0.0
 		_heavy_ready_notified = false
 		_sweet_spot_notified = false
+
+
+func _inspect_input_pressed() -> bool:
+	return Input.is_action_pressed(&"inspect_weapon") if InputMap.has_action(&"inspect_weapon") else Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)
 
 
 func _process_charging(delta: float) -> void:
@@ -977,7 +981,7 @@ func steer_inspect(mouse_delta: Vector2) -> void:
 
 
 func _process_inspecting(delta: float) -> void:
-	if current_weapon == null or not Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
+	if current_weapon == null or not _inspect_input_pressed():
 		cancel_inspect()
 		return
 	if Input.is_action_just_pressed("attack_primary") or Input.is_action_just_pressed("block_parry") or Input.is_action_just_pressed("dash"):

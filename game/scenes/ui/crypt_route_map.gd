@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const Controls := preload("res://scenes/ui/expedition_controls.gd")
+
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
 
 const GOLD := Color("#ebc48e")
@@ -165,7 +167,7 @@ func _ready() -> void:
 	root.add_child(_shrine_hint)
 	_shrine_hint.hide()
 	var footer := Label.new()
-	footer.text = "Tab  ·  Карта уровня"
+	footer.text = "%s  ·  Карта уровня" % Controls.hint(&"expedition_atlas")
 	footer.modulate = Color("#b8a69a")
 	footer.add_theme_font_size_override(&"font_size", 12)
 	root.add_child(footer)
@@ -217,7 +219,7 @@ func _ready() -> void:
 	legend.modulate = GOLD
 	content.add_child(legend)
 	var close := Label.new()
-	close.text = "Отпустите Tab, чтобы закрыть"
+	close.text = "Отпустите %s, чтобы закрыть" % Controls.hint(&"expedition_atlas")
 	close.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	close.modulate = Color("#b8a69a")
 	content.add_child(close)
@@ -225,12 +227,11 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if key == null or key.echo or (key.physical_keycode != KEY_TAB and key.keycode != KEY_TAB):
+	if event.is_echo() or not event.is_action(&"expedition_atlas"):
 		return
 	if get_tree().paused or _cinematic_locked:
 		return
-	_set_atlas_visible(key.pressed)
+	_set_atlas_visible(event.is_pressed())
 	get_viewport().set_input_as_handled()
 
 

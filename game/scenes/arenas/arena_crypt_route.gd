@@ -1,5 +1,7 @@
 extends "res://scenes/arenas/arena_crypt.gd"
 
+const Controls := preload("res://scenes/ui/expedition_controls.gd")
+const Acoustics := preload("res://scenes/arenas/expedition_acoustics.gd")
 const Layout := preload("res://scenes/arenas/crypt_route_layout.gd")
 const RouteMap := preload("res://scenes/ui/crypt_route_map.gd")
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
@@ -28,12 +30,14 @@ var _boss: EmberKing
 var _shrine_used: bool = false
 var _inventory: Inventory
 var _loot: Loot
+var _acoustics: Acoustics
 var _optional_seen: Array[int] = []
 var _returning: bool = false
 var _route_elapsed: float = 0.0
 
 
 func _ready() -> void:
+	Controls.setup()
 	if route_seed == 0:
 		var rng := RandomNumberGenerator.new()
 		rng.randomize()
@@ -59,6 +63,12 @@ func _ready() -> void:
 	add_child(_inventory)
 	var player := _player as PlayerController
 	_inventory.setup(player)
+	_acoustics = Acoustics.new()
+	add_child(_acoustics)
+	_acoustics.setup(player.combat_audio)
+	var gamepad := Controls.new()
+	gamepad.player = player
+	add_child(gamepad)
 	_inventory.set_relic_stock(route_seed)
 	_layout.shop_merchant.watched_player = player
 	player.health_component.died.connect(_return_after_death)
@@ -162,10 +172,9 @@ func _return_to_hub() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if _phase != Phase.FINISHED or get_tree().paused or _returning or key == null or not key.pressed or key.echo:
+	if _phase != Phase.FINISHED or get_tree().paused or _returning:
 		return
-	if key.physical_keycode == KEY_B or key.keycode == KEY_B:
+	if event.is_action_pressed(&"expedition_return"):
 		_returning = true
 		get_viewport().set_input_as_handled()
 		_return_to_hub()
@@ -234,7 +243,7 @@ func _update_shrine() -> void:
 	var hint: String = "Источник иссяк"
 	if not _shrine_used:
 		hint = "Здоровье уже полное" if player.health_component.current_hp >= player.health_component.max_hp \
-			else "E  Восстановить до 45 ОЗ"
+			else "%s  ·  Восстановить до 45 ОЗ" % Controls.hint(&"interact")
 	_route_map.show_shrine_hint(hint)
 
 
@@ -269,13 +278,20 @@ func _physics_process(delta: float) -> void:
 			_update_room_display(room)
 			break
 	_update_shrine()
+	if _map_room >= 0:
+		var room: Rect2i = _layout.rooms[_map_room]
+		var theme: int = _layout.themes[_map_room]
+		var inside: bool = Rect2(room).has_point(floor_point)
+		var center := Vector2(room.get_center())
+		_acoustics.update_location(theme, inside, inside and _map_room == Layout.SHOP and Rect2(center - Vector2(2.8, 3.2), Vector2(5.6, 6.4)).has_point(floor_point),
+			inside and theme == 3 and absf(floor_point.x - center.x) < 1.65)
 	var chests: int = _loot.claimed_chests.size()
 	var footer: String = _guidance(player)
 	var at_shop: bool = _map_room == Layout.SHOP and not player.health_component.is_dead \
 		and at.distance_squared_to(to_local(_layout.shop_marker.global_position)) < 2.45 * 2.45
 	if at_shop:
 		_inventory.inspect_relic("")
-		_inventory.set_prompt("E  ·  Торговать")
+		_inventory.set_prompt("%s  ·  Торговать" % Controls.hint(&"interact"))
 		if Input.is_action_just_pressed(&"interact") and _inventory.open_panel(true):
 			_layout.shop_merchant.greet()
 	else:
@@ -315,13 +331,13 @@ func _guidance(player: PlayerController) -> String:
 	if player.cinematic_locked:
 		return ""
 	if _phase == Phase.FINISHED:
-		return "B  ·  Вернуться в убежище"
+		return "%s  ·  Вернуться в убежище" % Controls.hint(&"expedition_return")
 	if _map_room != ENTRY:
 		return ""
 	if _cleared.has(ENTRY):
-		return "Tab  ·  Сравнить открытые проходы"
+		return "%s  ·  Сравнить открытые проходы" % Controls.hint(&"expedition_atlas")
 	if _route_elapsed < 14.0:
-		return "ЛКМ  ·  Удар     ПКМ  ·  Блок или парирование перед попаданием"
+		return "%s  ·  Удар     %s  ·  Блок или парирование перед попаданием" % [Controls.hint(&"attack_primary"), Controls.hint(&"block_parry")]
 	return ""
 
 

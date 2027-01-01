@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const Catalog := preload("res://data/relics/relic_catalog.gd")
+const Controls := preload("res://scenes/ui/expedition_controls.gd")
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const SLATE := preload("res://scenes/ui/expedition_slate.gdshader")
 const ItemIcon := preload("res://scenes/ui/expedition_item_icon.gd")
@@ -86,7 +87,7 @@ func _ready() -> void:
 	_toast = _hud_label(hints, 17, Style.GOLD)
 	_prompt = _hud_label(hints, 16, Style.PALE)
 	var footer: Label = _hud_label(hints, 13, Style.MUTED)
-	footer.text = "I  ·  Инвентарь"
+	footer.text = "%s  ·  Инвентарь" % Controls.hint(&"expedition_inventory")
 	_relic_card = PanelContainer.new()
 	_relic_card.add_theme_stylebox_override(&"panel", Style.box(Color(0.10, 0.075, 0.07, 0.95), Style.GOLD, 14))
 	_relic_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -164,16 +165,15 @@ func _hud_label(parent: VBoxContainer, pixels: int, color: Color) -> Label:
 
 
 func _input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if key == null or not key.pressed or key.echo or not is_instance_valid(player):
+	if not is_instance_valid(player):
 		return
-	if key.physical_keycode == KEY_I or key.keycode == KEY_I:
+	if event.is_action_pressed(&"expedition_inventory"):
 		if _shade.visible:
 			close_panel()
 		else:
 			open_panel(false)
 		get_viewport().set_input_as_handled()
-	elif _shade.visible and key.keycode == KEY_ESCAPE:
+	elif _shade.visible and event.is_action_pressed(&"ui_cancel"):
 		close_panel()
 		get_viewport().set_input_as_handled()
 
@@ -274,6 +274,7 @@ func refresh_profile() -> void:
 
 
 func _rebuild() -> void:
+	var had_focus: bool = _shade.visible and get_viewport().gui_get_focus_owner() != null
 	_headline.text = "Лавка угольщика" if _shop else "Инвентарь"
 	var souls: int = GameManager.get_total_souls()
 	_wallet.text = "◈  Души  %d   " % souls
@@ -303,6 +304,13 @@ func _rebuild() -> void:
 			tile.pressed.connect(_select_item.bind(id))
 		if owned_relics.get_child_count() == 0:
 			_equipment.add_child(Style.label("Пока пусто", 15, Style.MUTED))
+
+	if had_focus and get_viewport().gui_get_focus_owner() == null:
+		var selected: BaseButton = _rows.get_pressed_button()
+		if selected != null:
+			selected.grab_focus()
+		else:
+			_close.grab_focus()
 
 
 func _build_catalog() -> void:

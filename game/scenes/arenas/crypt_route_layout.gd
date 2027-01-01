@@ -604,6 +604,8 @@ func _build_shop(room: Node3D) -> void:
 	shop_merchant.position = Vector3(0, 0, -0.99)
 	stall.add_child(shop_merchant)
 	_attach_collider(stall, Vector3(0, 0.75, -1.20), Vector3(1.78, 1.50, 0.99), true)
+	for board: int in 14:
+		_box(room, Vector3(-2.6 + board * 0.4, 0.008, 0), Vector3(0.385, 0.018, 6.4), _oak)
 	_box(stall, Vector3(0, 0.54, 0), Vector3(4.0, 1.08, 0.92), _oak, true)
 	_box(stall, Vector3(0, 1.12, 0), Vector3(4.14, 0.14, 1.06), _trim)
 	_box(stall, Vector3(0, 0.65, 0.47), Vector3(2.4, 0.57, 0.06), felt)

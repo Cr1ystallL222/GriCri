@@ -46,6 +46,9 @@ var _boss_music_locked: bool = false
 var _heartbeat_player: AudioStreamPlayer
 var _heartbeat_timer: float = 0.0
 var _low_hp_level: float = 0.0
+var environment_fx_bus: StringName = &"Master"
+var footstep_pitch: float = 1.0
+var footstep_gain_db: float = 0.0
 var sfx_volume_offset_db: float = 0.0
 var ambient_volume_db: float = -14.5
 var music_volume_offset_db: float = 0.0
@@ -197,10 +200,10 @@ func apply_audio_settings(sfx_db: float, ambient_db: float) -> void:
 
 func play_footstep() -> void:
 	_step_toggle = not _step_toggle
-	play(&"footstep_1" if _step_toggle else &"footstep_2", -9.5, 0.09)
+	play(&"footstep_1" if _step_toggle else &"footstep_2", -9.5 + footstep_gain_db, 0.09, footstep_pitch)
 
 
-func play(sound_id: StringName, volume_db: float = -4.0, pitch_jitter: float = 0.08) -> void:
+func play(sound_id: StringName, volume_db: float = -4.0, pitch_jitter: float = 0.08, base_pitch: float = 1.0) -> void:
 	if not _streams.has(sound_id) or _players.is_empty():
 		return
 	var stream: AudioStream = _streams[sound_id] as AudioStream
@@ -209,9 +212,11 @@ func play(sound_id: StringName, volume_db: float = -4.0, pitch_jitter: float = 0
 
 	var asp: AudioStreamPlayer = _players[_cursor]
 	_cursor = (_cursor + 1) % _players.size()
+	asp.stop()
+	asp.bus = environment_fx_bus
 	asp.stream = stream
 	asp.volume_db = volume_db + sfx_volume_offset_db
-	asp.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
+	asp.pitch_scale = base_pitch * randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
 	asp.play()
 
 

@@ -3,6 +3,7 @@ extends Control
 const Style := preload("res://scenes/ui/expedition_style.gd")
 const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const SettingsPanel := preload("res://scenes/ui/expedition_settings.gd")
+const Controls := preload("res://scenes/ui/expedition_controls.gd")
 const BACKDROP := preload("res://scenes/ui/expedition_backdrop.gdshader")
 
 
@@ -11,6 +12,7 @@ var _settings_button: Button
 
 
 func _ready() -> void:
+	Controls.setup()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	GameManager.current_state = GameManager.RunState.MENU
 	theme = Style.theme()
