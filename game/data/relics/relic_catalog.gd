@@ -39,11 +39,14 @@ const POWER := [
 	[12, 26, 26, 33, 4.5, 1.22, 4.0, 38, 2.7, 34],
 	[10, 21, 22, 25, 3.8, 1.10, 3.5, 30, 2.0, 32],
 ]
+const STARTER_TRIGGERS: Array[int] = [Trigger.PARRY, Trigger.KILL, Trigger.HURT, Trigger.DASH]
+const SHOP_BASE_PRICE := [100, 116, 100, 98, 116, 100, 104, 110, 110, 112]
+const SHOP_EFFECT_PRICE := [12, 0, 10, 4, 8, 12, 0, 4, 2, 8]
 const RECHARGE := [6.0, 6.0, 6.0, 8.0, 35.0, 8.0, 5.0, 5.0, 6.0, 7.0]
 const LEGACY_ROWS := {
-	"ashen_heart": {"title": "Угольное сердце", "price": 155, "trigger": Trigger.EXECUTION, "effect": Effect.PULSE, "power": 20.0, "cooldown": 0.0, "description": "Казнь лечит на 12 ОЗ и выпускает волну углей. +10 к макс. ОЗ."},
-	"hollow_tooth": {"title": "Зубец возмездия", "price": 145, "trigger": Trigger.PARRY, "effect": Effect.SHARD, "power": 20.0, "cooldown": 0.0, "description": "Парирование отражает осколок в другого врага. +10 к макс. выносливости."},
-	"pilgrim_spark": {"title": "Искра пилигрима", "price": 170, "trigger": Trigger.DASH_STRIKE, "effect": Effect.PULSE, "power": 16.0, "cooldown": 0.0, "description": "Точная атака из рывка выпускает ударную волну. +8 к макс. выносливости."},
+	"ashen_heart": {"title": "Угольное сердце", "price": 138, "trigger": Trigger.EXECUTION, "effect": Effect.PULSE, "power": 20.0, "cooldown": 0.0, "description": "Казнь лечит на 12 ОЗ и выпускает волну углей. +10 к макс. ОЗ."},
+	"hollow_tooth": {"title": "Зубец возмездия", "price": 124, "trigger": Trigger.PARRY, "effect": Effect.SHARD, "power": 20.0, "cooldown": 0.0, "description": "Парирование отражает осколок в другого врага. +10 к макс. выносливости."},
+	"pilgrim_spark": {"title": "Искра пилигрима", "price": 132, "trigger": Trigger.DASH_STRIKE, "effect": Effect.PULSE, "power": 16.0, "cooldown": 0.0, "description": "Точная атака из рывка выпускает ударную волну. +8 к макс. выносливости."},
 }
 
 const LORE := {
@@ -93,7 +96,7 @@ static func _build() -> Dictionary[String, Dictionary]:
 			var cooldown: float = RECHARGE[trigger]
 			result[id] = {
 				"title": NAMES[trigger][effect],
-				"price": 150 + trigger * 7 + effect * 4,
+				"price": SHOP_BASE_PRICE[trigger] + SHOP_EFFECT_PRICE[effect],
 				"trigger": trigger,
 				"effect": effect,
 				"power": power,
@@ -110,8 +113,8 @@ static func _effect_text(effect: int, power: float) -> String:
 		Effect.STAMINA: return "восстанавливает %.0f выносливости." % power
 		Effect.PULSE: return "создаёт волну на %.0f урона в радиусе 3 м от места срабатывания." % power
 		Effect.SHARD: return "выпускает осколок в ближайшего другого врага в пределах 5 м. Урон %.0f." % power
-		Effect.SLOW: return "замедляет до двух ближайших врагов на 45%% на %.1f с." % power
-		Effect.STUN: return "оглушает ближайшего доступного для оглушения врага на %.2f с." % power
+		Effect.SLOW: return "замедляет до двух врагов на 45%% на %.1f с. Король замедляется на 18%%." % power
+		Effect.STUN: return "сбивает атаку обычного врага на %.2f с." % power
 		Effect.HASTE: return "ускоряет шаг на 28%% на %.1f с." % power
 		Effect.RAGE: return "добавляет %.0f%% к шкале ярости." % power
 		Effect.COOLDOWN: return "сокращает текущие перезарядки приёмов на %.1f с." % power

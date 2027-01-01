@@ -560,6 +560,14 @@ func _on_died(_last_damage: DamageData) -> void:
 	if combat != null and combat.is_inspecting():
 		combat.cancel_inspect()
 	Engine.time_scale = 1.0
+	_flash_intensity = 0.0
+	var mat := psx_rect.material as ShaderMaterial
+	if mat != null:
+		mat.set_shader_parameter(&"flash_intensity", 0.0)
+		mat.set_shader_parameter(&"low_hp_intensity", 0.0)
+		mat.set_shader_parameter(&"rage_intensity", 0.0)
+	if combat_audio != null:
+		combat_audio.set_low_hp_intensity(0.0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	EventBus.player_died.emit()
 

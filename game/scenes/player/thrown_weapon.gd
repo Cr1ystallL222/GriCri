@@ -14,6 +14,7 @@ var velocity: Vector3 = Vector3.ZERO
 var damage_multiplier: float = 1.0
 
 var _lodged: bool = false
+var _hit_enemy: bool = false
 var _age: float = 0.0
 var _visual_pivot: Node3D
 var _beacon: OmniLight3D
@@ -29,6 +30,7 @@ func setup_throw(
 	dmg_mult: float
 ) -> void:
 	weapon_data = data
+	add_to_group(&"loose_player_weapon")
 	source_player = owner_player
 	combat_controller = controller
 	damage_multiplier = dmg_mult
@@ -61,6 +63,7 @@ func setup_drop(
 	controller: CombatController
 ) -> void:
 	weapon_data = data
+	add_to_group(&"loose_player_weapon")
 	source_player = owner_player
 	combat_controller = controller
 	global_position = pos
@@ -97,7 +100,8 @@ func _physics_process(delta: float) -> void:
 	velocity.y -= 13.5 * delta
 	var end: Vector3 = start + velocity * delta
 
-	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(start, end, WORLD_MASK | ENEMY_HURTBOX_MASK)
+	var mask: int = WORLD_MASK if _hit_enemy else WORLD_MASK | ENEMY_HURTBOX_MASK
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(start, end, mask)
 	query.collide_with_areas = true
 	query.hit_from_inside = true
 	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
@@ -111,7 +115,8 @@ func _physics_process(delta: float) -> void:
 	var hurtbox: HurtboxComponent = hit["collider"] as HurtboxComponent
 
 	if hurtbox != null:
-		var is_cursed_trophy: bool = weapon_data != null and weapon_data.id == &"skeleton_blade"
+		_hit_enemy = true
+		var is_cursed_trophy: bool = weapon_data != null and weapon_data.id == &"skeleton_blade" and not weapon_data.has_meta(&"expedition_falchion")
 		_apply_enemy_hit(hurtbox, hit_pos, hit_normal, is_cursed_trophy)
 		if is_cursed_trophy:
 			if is_instance_valid(source_player) and source_player.gib_spawner != null:
@@ -138,11 +143,9 @@ func _apply_enemy_hit(hurtbox: HurtboxComponent, hit_pos: Vector3, hit_normal: V
 	dmg.source = source_player
 	hurtbox.receive_hit(dmg)
 
-	var target: Node = hurtbox.owner_actor
-	if target != null and target.has_method("on_parried"):
-		target.call("on_parried", 1.8 if shatter_crit else 1.4)
-	if hurtbox.dismemberable:
-		EventBus.enemy_dismembered.emit(target, hurtbox.limb_zone, hit_pos)
+	var target := hurtbox.owner_actor as BaseEnemy
+	if target != null and not target.data.is_boss:
+		target.stagger(1.8 if shatter_crit else 1.4)
 
 	if is_instance_valid(source_player):
 		source_player.trigger_hitstop(0.085 if shatter_crit else 0.065)

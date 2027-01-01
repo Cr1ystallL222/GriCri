@@ -1395,8 +1395,12 @@ func _trigger_execution_slowmo() -> void:
 	)
 
 
+static func _is_fragile_trophy(weapon: WeaponData) -> bool:
+	return weapon != null and weapon.id == FALLEN_BLADE.id and not weapon.has_meta(&"expedition_falchion")
+
+
 func _consume_trophy_durability(hit_pos: Vector3, hurtbox: HurtboxComponent) -> void:
-	if current_weapon == null or current_weapon.id != &"skeleton_blade":
+	if not _is_fragile_trophy(current_weapon):
 		return
 	_trophy_durability -= 1
 	if _trophy_durability > 0:
@@ -2021,7 +2025,7 @@ func get_ability_hud_snapshot() -> Dictionary:
 	for i: int in MAX_WEAPON_SLOTS:
 		var w: WeaponData = weapons[i] if i < weapons.size() else null
 		var extra: String = ""
-		if w != null and w.id == FALLEN_BLADE.id:
+		if _is_fragile_trophy(w):
 			extra = " (%d/%d)" % [_trophy_durability, TROPHY_MAX_DURABILITY]
 		slots_info.append({
 			"slot": i + 1,
@@ -2036,7 +2040,7 @@ func get_ability_hud_snapshot() -> Dictionary:
 		var cat: String = "Одноручное оружие"
 		if current_weapon.id in TWO_HANDED_IDS:
 			cat = "Двуручное тяжёлое оружие"
-		elif current_weapon.id == FALLEN_BLADE.id:
+		elif _is_fragile_trophy(current_weapon):
 			cat = "Трофейное · Прочность %d / %d" % [_trophy_durability, TROPHY_MAX_DURABILITY]
 		elif current_weapon.id == &"rapier":
 			cat = "Дуэльное колющее оружие"

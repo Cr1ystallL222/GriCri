@@ -3,6 +3,7 @@
 [ext_resource type="Shader" path="res://shaders/psx_post_process.gdshader" id="1_psx"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_psx"]
+resource_local_to_scene = true
 shader = ExtResource("1_psx")
 shader_parameter/pixel_size = 1.25
 shader_parameter/color_levels = 48.0

@@ -22,14 +22,15 @@ const RISE_TIME: float = 4.55
 const BURST_RADIUS: float = 4.7
 const BURST_WINDUP: float = 1.28
 
-const LEAP_TELEGRAPH: float = 0.42
+const LEAP_AIM_TIME: float = 0.22
+const LEAP_TELEGRAPH: float = 0.62
 const LEAP_FLIGHT: float = 0.60
 const LEAP_RECOVER: float = 0.72
 const LEAP_PEAK_HEIGHT: float = 2.85
 
 const WAVE_WINDUP: float = 0.72
 const WAVE_DURATION: float = 1.24
-const ENRAGE_DURATION: float = 1.18
+const ENRAGE_DURATION: float = 1.42
 const PILLARS_CAST_TIME: float = 1.22
 const PILLARS_ERUPT_DELAY: float = 0.78
 
@@ -218,6 +219,13 @@ func _physics_process(delta: float) -> void:
 		_advance_boss_action(delta)
 		return
 
+	# Briefly hold position after a special so the player can punish it.
+	if state == State.CHASE and _special_recover > 0.55:
+		velocity = Vector3.ZERO
+		_king.advance_motion(delta, 0.0)
+		_king.update_cloak(delta, 0.12, 0.0, 0.0)
+		return
+
 	# Выбор спецспособности при погоне: если игрок держит дистанцию или отходит назад — босс ПЕРЕХВАТЫВАЕТ!
 	if state == State.CHASE and _special_recover <= 0.0 and is_instance_valid(target):
 		var to_player: Vector3 = target.global_position - global_position
@@ -292,7 +300,7 @@ func _start_enrage_roar() -> void:
 	_burst = false
 	_hitbox.set_active(false)
 	_windup_marker.hide()
-	move_speed_multiplier *= 1.24
+	move_speed_multiplier *= 1.16
 	_king.begin_pose_blend(0.12)
 	_sounds.play_emergence()
 
@@ -382,17 +390,17 @@ func _advance_boss_action(delta: float) -> void:
 			_king.boss_enrage_roar(p)
 			_king.appearance.set_heat(1.0)
 			_king.update_cloak(delta, 0.85, 0.4, sin(p * PI * 4.0))
-			if p >= 0.56 and not _enrage_nova_done:
+			if p >= 0.62 and not _enrage_nova_done:
 				_enrage_nova_done = true
 				_trigger_slam_shockwave_fx(global_position, BURST_RADIUS * 1.15)
 				_spawn_ground_mark(global_position, BURST_RADIUS * 1.05, 1.0, 12.0)
 				_deal_aoe_slam_damage(global_position, BURST_RADIUS * 0.85, data.attack_damage * 0.55)
-			_ring.visible = p >= 0.25 and p < 0.92
-			_ring_material.set_shader_parameter("fill_progress", smoothstep(0.25, 0.52, p))
+			_ring.visible = p >= 0.12 and p < 0.92
+			_ring_material.set_shader_parameter("fill_progress", smoothstep(0.12, 0.59, p))
 			_ring_material.set_shader_parameter("heat_mix", 0.55)
 			_ring_material.set_shader_parameter("alpha_scale", (1.0 - smoothstep(0.45, 0.92, p)) * 0.74)
-			_wave.visible = p >= 0.56 and p < 0.94
-			_wave.scale = Vector3.ONE * lerpf(0.16, 1.25, smoothstep(0.56, 0.94, p))
+			_wave.visible = p >= 0.62 and p < 0.96
+			_wave.scale = Vector3.ONE * lerpf(0.16, 1.25, smoothstep(0.62, 0.96, p))
 			_wave_material.set_shader_parameter("alpha_scale", (1.0 - smoothstep(0.56, 0.94, p)) * 0.76)
 			_wave_material.set_shader_parameter("heat_mix", 0.85)
 			if p >= 1.0:
@@ -402,9 +410,9 @@ func _advance_boss_action(delta: float) -> void:
 			var total: float = LEAP_TELEGRAPH + LEAP_FLIGHT + LEAP_RECOVER
 			if _action_time < LEAP_TELEGRAPH:
 				var p0: float = _action_time / LEAP_TELEGRAPH
-				if is_instance_valid(target):
-					_face(target.global_position - global_position)
+				if _action_time <= LEAP_AIM_TIME and is_instance_valid(target):
 					_leap_target = _compute_safe_leap_target()
+				_face(_leap_target - global_position)
 				_king.advance_motion(delta, 0.0)
 				_king.boss_leap_slam(0, p0)
 				_king.appearance.set_heat(0.55 + 0.45 * p0)
@@ -497,7 +505,7 @@ func _advance_boss_action(delta: float) -> void:
 
 func _finish_boss_action() -> void:
 	_boss_action = BossAction.NONE
-	_special_recover = 0.75 if _enraged else 1.15
+	_special_recover = 1.05 if _enraged else 1.30
 	_action_time = 0.0
 	_ring.position = Vector3(0.0, 0.038, 0.0)
 	_ring.hide()

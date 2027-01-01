@@ -53,7 +53,15 @@ func set_relic_stock(route_seed: int) -> void:
 	for id: String in Profile.owned_relics():
 		offered.erase(id)
 	_relic_stock.clear()
-	for i: int in mini(offered.size(), 8):
+	var affordable: Array[String] = []
+	for id: String in offered:
+		if Profile.price(id) <= 102:
+			affordable.append(id)
+	if not affordable.is_empty():
+		var id: String = affordable[rng.randi_range(0, affordable.size() - 1)]
+		_relic_stock.append(id)
+		offered.erase(id)
+	for i: int in mini(offered.size(), 8 - _relic_stock.size()):
 		var index: int = rng.randi_range(0, offered.size() - 1)
 		_relic_stock.append(offered.pop_at(index))
 
@@ -322,7 +330,11 @@ func _build_catalog() -> void:
 
 	_rows = ButtonGroup.new()
 	var first_id: String = ""
-	var merchandise: Array = Profile.ITEMS.keys() + _relic_stock
+	var merchandise: Array[String] = []
+	for id: String in Profile.ITEMS:
+		if Profile.price(id) > 0:
+			merchandise.append(id)
+	merchandise.append_array(_relic_stock)
 	for id: String in merchandise:
 		var kind: String = Profile.kind(id)
 		var total: int = Profile.count(id)
@@ -532,7 +544,7 @@ func _show_item() -> void:
 
 
 func _show_weapon_stats(id: String) -> void:
-	var weapon: WeaponData = Profile.WEAPONS[id]
+	var weapon: WeaponData = Profile.weapon(id)
 	var held: WeaponData = player.combat.current_weapon
 	if held == null or held == weapon:
 		held = weapon
@@ -542,6 +554,7 @@ func _show_weapon_stats(id: String) -> void:
 	_weapon_stat("Тяжёлый удар", weapon.heavy_damage, held.heavy_damage, 0)
 	_weapon_stat("Дальность, м", weapon.reach, held.reach, 2)
 	_weapon_stat("Выносливость за лёгкий удар", weapon.light_stamina_cost, held.light_stamina_cost, 0, true)
+	_weapon_stat("Выносливость за тяжёлый удар", weapon.heavy_stamina_cost, held.heavy_stamina_cost, 0, true)
 
 
 func _weapon_stat(caption: String, value: float, baseline: float, decimals: int,
@@ -594,6 +607,9 @@ func _buy(id: String) -> void:
 
 
 func _equip(id: String, slot: String) -> void:
+	if Profile.kind(id) == "weapon" and Profile.weapon_on_ground(player, StringName(id)):
+		_status.text = "Оружие осталось на земле. Подберите его в бою."
+		return
 	if Profile.kind(id) == "weapon" and player.combat.state != CombatController.CombatState.IDLE:
 		_status.text = "Завершите текущее действие с оружием."
 		return

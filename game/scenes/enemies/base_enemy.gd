@@ -80,6 +80,7 @@ var _backdash_landed_sfx: bool = false
 var _combo_chain: int = 0
 
 var _elapsed: float = 0.0
+var _stun_allows_riposte: bool = false
 var _stun_duration: float = 0.0
 var _attack_committed: bool = false
 var _blade_released: bool = false
@@ -491,10 +492,14 @@ func is_parryable() -> bool:
 
 
 func is_parry_stunned() -> bool:
-	return state == State.STUNNED
+	return state == State.STUNNED and _stun_allows_riposte
 
 
 func on_parried(stun_duration: float) -> void:
+	stagger(stun_duration, true)
+
+
+func stagger(stun_duration: float, allows_riposte: bool = false) -> void:
 	if state == State.DEAD or state == State.EMERGING or stun_duration <= 0.0:
 		return
 	_leap_active = false
@@ -504,6 +509,7 @@ func on_parried(stun_duration: float) -> void:
 	_limbs.capture_upper_body()
 	_sounds.parried()
 	_stun_duration = stun_duration
+	_stun_allows_riposte = allows_riposte
 	_change_state(State.STUNNED)
 
 

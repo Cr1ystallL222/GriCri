@@ -10,7 +10,7 @@ const LootModel := preload("res://scenes/arenas/expedition_loot_model.gd")
 const Layout := preload("res://scenes/arenas/crypt_route_layout.gd")
 const CHEST_OPEN := preload("res://assets/audio/relics/chest_open.wav")
 const RELIC_REVEAL := preload("res://assets/audio/relics/relic_reveal.wav")
-const EARLY_TRIGGERS: Array[int] = [Catalog.Trigger.PARRY, Catalog.Trigger.KILL, Catalog.Trigger.HURT, Catalog.Trigger.CRISIS, Catalog.Trigger.DASH]
+const DUPLICATE_SOULS: int = 5
 const ENEMY_DROPS := {
 	&"skeleton_swordsman": ["skeleton_blade", "bone_tonic", "bone_tonic"],
 	&"skeleton_archer": ["copper_ring", "pilgrim_coat", "bone_tonic"],
@@ -76,7 +76,7 @@ func _drop(at: Vector3, room: int, item: String) -> void:
 	add_child(remains)
 	remains.global_position = at + Vector3.UP * 0.033
 	remains.rotation.y = _rng.randf_range(-PI, PI)
-	var pictured: String = item if Profile.kind(item) == "supply" or Profile.count(item) == 0 else "bone_tonic"
+	var pictured: String = item
 	var model := LootModel.new()
 	model.name = "LootModel"
 	remains.add_child(model)
@@ -160,7 +160,9 @@ func _open_chest(room: int, layout: Layout) -> void:
 	for id: String in Catalog.entries:
 		if Profile.count(id) == 0 and not id in reserved:
 			available.append(id)
-			if int(Catalog.entries[id]["trigger"]) in EARLY_TRIGGERS:
+			var relic: Dictionary = Catalog.entries[id]
+			if int(relic["trigger"]) in Catalog.STARTER_TRIGGERS and id not in Catalog.LEGACY \
+					and int(relic["effect"]) != Catalog.Effect.SHARD:
 				starter_relics.append(id)
 	if room == Layout.TREASURY_ROOMS[0] and not starter_relics.is_empty():
 		available = starter_relics
@@ -215,12 +217,14 @@ func _search(remains: Remains) -> void:
 	if not _remains.has(remains):
 		return
 	var item: String = remains.item
-	if not Profile.give(item):
-		item = "bone_tonic"
-		Profile.give(item)
 	_remains.erase(remains)
 	remains.queue_free()
-	inventory.announce("Добыча  ·  %s" % Profile.title(item))
+	if Profile.give(item):
+		inventory.announce("Добыча  ·  %s" % Profile.title(item))
+	else:
+		GameManager.run_souls += DUPLICATE_SOULS
+		EventBus.souls_changed.emit(GameManager.get_total_souls())
+		inventory.announce("Дубликат снаряжения  ·  +%d душ" % DUPLICATE_SOULS)
 
 
 func _can_reach(point: Vector3, reach: float) -> bool:

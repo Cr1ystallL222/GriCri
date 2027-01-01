@@ -7,6 +7,7 @@ const Profile := preload("res://scenes/ui/expedition_profile.gd")
 const Trigger := Catalog.Trigger
 const Effect := Catalog.Effect
 const SLOW_MULTIPLIER: float = 0.55
+const BOSS_SLOW_MULTIPLIER: float = 0.82
 const HASTE_MULTIPLIER: float = 1.28
 
 var player: PlayerController
@@ -46,7 +47,7 @@ func _physics_process(delta: float) -> void:
 			continue
 		var victim := instance_from_id(id) as BaseEnemy
 		if is_instance_valid(victim):
-			victim.move_speed_multiplier /= SLOW_MULTIPLIER
+			victim.move_speed_multiplier /= _slow_multiplier(victim)
 		_slowed.erase(id)
 	var dashing: bool = player.is_dashing()
 	if dashing and not _was_dashing and not player.health_component.is_dead:
@@ -144,8 +145,8 @@ func _apply(effect: int, power: float, at: Vector3, source: int) -> bool:
 			return _frost(at, power)
 		Effect.STUN:
 			for victim: BaseEnemy in _targets(at, 4.0):
-				if not victim.data.is_boss and not victim.is_parry_stunned():
-					victim.on_parried(power)
+				if not victim.data.is_boss and victim.state != BaseEnemy.State.STUNNED:
+					victim.stagger(power)
 					_ring(victim.global_position, 0.92, Color("#d6b7ef"), 0.32)
 					return true
 			return false
@@ -173,13 +174,17 @@ func _detonate(at: Vector3, power: float) -> void:
 		_pulse(at, 2.0, power, Color("#dce89c"))
 
 
+static func _slow_multiplier(victim: BaseEnemy) -> float:
+	return BOSS_SLOW_MULTIPLIER if victim.data.is_boss else SLOW_MULTIPLIER
+
+
 func _frost(at: Vector3, duration: float) -> bool:
 	var nearby: Array[BaseEnemy] = _targets(at, 4.0)
 	for i: int in mini(nearby.size(), 2):
 		var victim: BaseEnemy = nearby[i]
 		var id: int = victim.get_instance_id()
 		if not _slowed.has(id):
-			victim.move_speed_multiplier *= SLOW_MULTIPLIER
+			victim.move_speed_multiplier *= _slow_multiplier(victim)
 		_slowed[id] = maxf(_slowed.get(id, 0.0), _clock + duration)
 		_ring(victim.global_position, 0.75, Color("#91d8ee"), 0.44)
 	return not nearby.is_empty()

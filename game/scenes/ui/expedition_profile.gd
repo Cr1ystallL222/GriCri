@@ -10,16 +10,16 @@ const LOADING := "res://scenes/ui/expedition_loading.tscn"
 const ROUTE := "res://scenes/arenas/arena_crypt_route.tscn"
 
 const ITEMS := {
-	"short_sword": ["Короткий меч", "weapon", 30, "Лёгкий клинок для прямых атак."],
-	"skeleton_blade": ["Погребальный фальшион", "weapon", 35, "Широкий клинок гарнизона Твердыни."],
-	"rapier": ["Рапира дуэлянта", "weapon", 65, "Быстрые колющие атаки и ритмическая серия."],
-	"greataxe": ["Тяжёлый топор", "weapon", 78, "Широкий замах для боя с группой."],
-	"warhammer": ["Боевой молот", "weapon", 92, "Тяжёлое оружие с сильным ударом."],
-	"warden_mail": ["Кольчуга дозорного", "armor", 46, "+25 к максимальному здоровью."],
-	"pilgrim_coat": ["Куртка пилигрима", "armor", 36, "+12 к максимальному здоровью."],
-	"copper_ring": ["Медное кольцо", "jewel", 32, "+12 к максимальной выносливости."],
-	"iron_signet": ["Железная печатка", "jewel", 54, "+24 к максимальной выносливости."],
-	"bone_tonic": ["Костяной настой", "supply", 20, "Восстанавливает до 35 ОЗ. Одно применение."],
+	"short_sword": ["Короткий меч", "weapon", 0, "Лёгкий клинок для прямых атак."],
+	"skeleton_blade": ["Погребальный фальшион", "weapon", 0, "Широкий клинок гарнизона. Отсекает конечности лучше короткого меча, но расходует больше сил."],
+	"rapier": ["Рапира дуэлянта", "weapon", 54, "Быстрые колющие атаки и ритмическая серия."],
+	"greataxe": ["Тяжёлый топор", "weapon", 68, "Широкий замах для боя с группой."],
+	"warhammer": ["Боевой молот", "weapon", 84, "Тяжёлое оружие с сильным ударом."],
+	"warden_mail": ["Кольчуга дозорного", "armor", 44, "+25 к максимальному здоровью."],
+	"pilgrim_coat": ["Куртка пилигрима", "armor", 24, "+12 к максимальному здоровью."],
+	"copper_ring": ["Медное кольцо", "jewel", 26, "+12 к максимальной выносливости."],
+	"iron_signet": ["Железная печатка", "jewel", 44, "+24 к максимальной выносливости."],
+	"bone_tonic": ["Костяной настой", "supply", 16, "Восстанавливает до 35 ОЗ. Одно применение."],
 }
 const LOOT: Array[String] = ["skeleton_blade", "rapier", "greataxe", "warden_mail",
 	"pilgrim_coat", "copper_ring", "iron_signet", "bone_tonic", "bone_tonic", "bone_tonic"]
@@ -30,6 +30,8 @@ const WEAPONS := {
 	"greataxe": preload("res://data/weapons/greataxe.tres"),
 	"warhammer": preload("res://data/weapons/warhammer.tres"),
 }
+static var _expedition_falchion: WeaponData
+
 const SLOT_NAMES := {"main": "Оружие 1", "side": "Оружие 2", "armor": "Доспех", "jewel": "Украшение"}
 const KIND_NAMES := {"weapon": "Оружие", "armor": "Доспех", "jewel": "Украшение",
 	"supply": "Расходник", "relic": "Реликвия"}
@@ -160,15 +162,45 @@ static func prepare_player(player: Node3D) -> void:
 	var combat := player.get_node("Head/Camera3D/CombatController") as CombatController
 	combat.weapons = _weapons()
 
+static func weapon(id: String) -> WeaponData:
+	if id != "skeleton_blade":
+		return WEAPONS.get(id) as WeaponData
+	if _expedition_falchion == null:
+		_expedition_falchion = WEAPONS[id].duplicate() as WeaponData
+		_expedition_falchion.display_name = title(id)
+		_expedition_falchion.description = description(id)
+		_expedition_falchion.light_damage = 28.0
+		_expedition_falchion.heavy_damage = 62.0
+		_expedition_falchion.attack_speed = 1.04
+		_expedition_falchion.light_stamina_cost = 13.0
+		_expedition_falchion.heavy_stamina_cost = 28.0
+		_expedition_falchion.dismember_chance = 0.57
+		_expedition_falchion.set_meta(&"expedition_falchion", true)
+	return _expedition_falchion
+
+
 static func _weapons() -> Array[WeaponData]:
-	return [WEAPONS.get(equipped("main"), WEAPONS[STARTER]) as WeaponData,
-		WEAPONS.get(equipped("side")) as WeaponData]
+	var main: WeaponData = weapon(equipped("main"))
+	return [main if main != null else WEAPONS[STARTER], weapon(equipped("side"))]
+
+static func weapon_on_ground(player: PlayerController, id: StringName) -> bool:
+	for node: Node in player.get_tree().get_nodes_in_group(&"loose_player_weapon"):
+		var thrown := node as ThrownWeapon
+		if thrown != null and not thrown.is_queued_for_deletion() and thrown.source_player == player \
+				and thrown.weapon_data != null and thrown.weapon_data.id == id:
+			return true
+	return false
+
 
 static func apply_weapons(player: PlayerController, preferred: int = 0) -> void:
 	var combat: CombatController = player.combat
 	combat.weapons = _weapons()
+	for index: int in combat.weapons.size():
+		var configured: WeaponData = combat.weapons[index]
+		if configured != null and weapon_on_ground(player, configured.id):
+			combat.weapons[index] = null
 	if combat.weapons[preferred] == null:
-		preferred = 0
-	if combat.current_weapon != combat.weapons[preferred]:
+		preferred = 1 - preferred
+	if combat.weapons[preferred] != null and combat.current_weapon != combat.weapons[preferred]:
 		# The normal slot switch skips a refresh when replacing the active slot.
 		combat._apply_equip_immediate(preferred, false)

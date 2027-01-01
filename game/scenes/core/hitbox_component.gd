@@ -9,6 +9,7 @@ signal hit_landed(hurtbox: HurtboxComponent, damage_data: DamageData)
 @export var damage_data: DamageData = DamageData.new()
 @export var owner_actor: Node
 
+var _active: bool = false
 var _hit_actors: Dictionary = {}
 
 
@@ -20,7 +21,9 @@ func _ready() -> void:
 
 
 func set_active(active: bool) -> void:
-	monitoring = active
+	_active = active
+	# Hit callbacks can disable this area during a physics query flush.
+	set_deferred(&"monitoring", active)
 	if active:
 		reset_hits()
 
@@ -30,7 +33,7 @@ func reset_hits() -> void:
 
 
 func _on_area_entered(area: Area3D) -> void:
-	if not (area is HurtboxComponent):
+	if not _active or not (area is HurtboxComponent):
 		return
 	var hurtbox: HurtboxComponent = area as HurtboxComponent
 	if hurtbox.owner_actor == owner_actor:
